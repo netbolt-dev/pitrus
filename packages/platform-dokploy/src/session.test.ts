@@ -810,7 +810,8 @@ function snapshot(fake: FakeDokploy): unknown {
 }
 
 describe("an interrupted procedure", () => {
-  it("resumes after any call that took effect, and ends as an uninterrupted one", async () => {
+  // Over thirty whole procedures: a second or two at rest, over five on a loaded machine of the CI.
+  it("resumes after any call that took effect, and ends as an uninterrupted one", { timeout: 30_000 }, async () => {
     const reference = setUp();
     const steps = (original: FakePostgres): PlatformStep[] => procedure(original);
     const counts: number[] = [];

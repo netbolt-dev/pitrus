@@ -43,6 +43,8 @@ describe("the receiver", () => {
         body: JSON.stringify(alert),
       });
       expect(posted.status).toBe(200);
+      // The answer may arrive before the line, which comes through another pipe.
+      await expect.poll(() => parseReceived(output.split("\n")).length, { timeout: 4000 }).toBeGreaterThanOrEqual(2);
       const received = parseReceived(output.split("\n"));
       expect(received.map(({ method, channel, token }) => ({ method, channel, token }))).toEqual([
         { method: "GET", channel: "heartbeat", token: tokenDigest("s3cr3t-token") },
