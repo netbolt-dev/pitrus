@@ -32,7 +32,7 @@ export const en: SiteTexts = {
     status: "In development, no release yet",
     release: "Version {version}, {date}",
     license: "Apache License 2.0",
-    platforms: "Dokploy v0.31.12, PostgreSQL 15 to 19",
+    platforms: "Dokploy v0.31.13, PostgreSQL 15 to 19",
   },
   beforeRelease: {
     text: "No release yet: until the first one, {link} says how to build the template's image from the repository.",

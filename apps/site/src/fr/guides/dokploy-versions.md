@@ -1,5 +1,5 @@
 ---
-sourceHash: 44434b4069ed2c79
+sourceHash: d051e57187e4a514
 ---
 
 # Versions de Dokploy prises en charge {#supported-dokploy-versions}
@@ -10,7 +10,7 @@ charge les versions de Dokploy sur lesquelles il a été vérifié, et seulement
 
 | Pitrus | Dokploy  |
 | ------ | -------- |
-| 1.0.0  | v0.31.12 |
+| 1.0.0  | v0.31.13 |
 
 La liste se trouve dans le code : `SUPPORTED_DOKPLOY_RELEASES` dans
 [`packages/platform-dokploy/src/version.ts`](../../packages/platform-dokploy/src/version.ts), qui contient la version à
@@ -51,20 +51,31 @@ Pour les contributeurs, les étapes pour prendre en charge une version de Dokplo
    l'interface) et `long-chain` (une restauration à une minute tardive d'une longue chaîne, qui a déjà échoué à
    cause de la façon dont Dokploy déploie un gros service compose), sur le serveur du panneau et sur un serveur distant
    (`PITRUS_LIVE_SERVER`).
-4. Ajoutez la version à `SUPPORTED_DOKPLOY_RELEASES`, et au tableau ci-dessus.
+4. Inscrivez la version dans le tableau ci-dessus. `SUPPORTED_DOKPLOY_RELEASES` reprend la version à partir de
+   laquelle le client a été généré : la version précédente quitte la liste, sauf si on l'y ajoute à la main et que ses
+   essais passent toujours.
 
 ## Ce sur quoi l'adaptateur s'appuie dans Dokploy {#what-the-adapter-relies-on-in-dokploy}
 
-Ces comportements de Dokploy v0.31.12 façonnent l'adaptateur, et sont les premiers à vérifier sur une nouvelle
+Ces comportements de Dokploy v0.31.13 façonnent l'adaptateur, et sont les premiers à vérifier sur une nouvelle
 version :
 
 - **Les droits d'un membre.** Un membre est limité aux projets, environnements et services qu'on lui a donnés, et ne
   peut pas s'en donner davantage. Dokploy donne à un membre les services qu'il crée en réécrivant sa liste de
   services : deux créations simultanées peuvent en oublier une, si bien que l'adaptateur crée un service à la fois et
   relit chacun.
-- **La taille d'un service compose.** Dokploy déploie un service compose par des commandes shell qui portent son
-  fichier et son environnement, encodés en base64, en un seul argument, que Linux borne : au-delà d'environ 95 Ko, le
-  déploiement échoue sans la moindre ligne de journal. L'adaptateur refuse un service de plus de 80 000 octets.
+- **La taille d'un service compose.** Dokploy écrit le fichier et l'environnement d'un service compose sur le serveur
+  par des commandes shell qui portent chacun, encodé en base64, en un seul argument, que Linux borne : au-delà
+  d'environ 95 Ko, le déploiement échoue sans la moindre ligne de journal. L'adaptateur refuse un service dont le
+  fichier et l'environnement pèsent ensemble plus de 80 000 octets.
+- **Le dossier de données d'une base.** Dokploy choisit où monter le volume de données d'une base d'après son image, une
+  seule fois, quand il crée la base : `/var/lib/postgresql/<version>/docker` à partir de PostgreSQL 18,
+  `/var/lib/postgresql/data` avant. Depuis v0.31.13, il le fait aussi pour PostGIS, pgvector et TimescaleDB, que
+  v0.31.12 montait sur `/var/lib/postgresql/data` quelle que soit la version. Une base restaurée est une nouvelle
+  base : elle reçoit le dossier de la version qui la crée, alors que la restauration attend celui de l'original. Sur
+  l'une de ces trois images à partir de PostgreSQL 18, une base créée avant v0.31.13 dont le `PGDATA` se trouve dans
+  `/var/lib/postgresql/data` reçoit une base restaurée montée ailleurs, que la restauration refuse à son dernier
+  contrôle.
 - **L'environnement d'une base.** Dokploy le lit avec dotenv 16.4.5. L'adaptateur le lit de la même façon, et refuse ce
   qu'il ne peut pas lire à l'identique.
 - **La suppression sur un serveur distant hors d'atteinte.** `compose.delete` ignore l'échec de la suppression du

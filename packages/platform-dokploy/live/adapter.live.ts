@@ -165,7 +165,7 @@ describe("the Dokploy adapter, on the test Dokploy with the member's key", () =>
   });
 
   it("reads the release of Dokploy and supports it", async () => {
-    expect(await session.version()).toEqual({ release: "v0.31.12", supported: true });
+    expect(await session.version()).toEqual({ release: "v0.31.13", supported: true });
   });
 
   it("tells a database the member was not given, one that does not exist, and a key Dokploy refuses", async () => {

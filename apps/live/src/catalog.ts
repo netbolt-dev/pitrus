@@ -1,7 +1,7 @@
 // The catalog template of Dokploy (catalog/dokploy/blueprints/pitrus, docs/adr/0038), as the trial installs it: its
 // files read as they are, the image reference of its service the only thing changed, since the published image does
 // not exist before S25. Dokploy's own way to try a template before it is in the catalog is the "Import" of a compose
-// service: a base64 of `{ compose, config }`, the docker-compose.yml and the template.toml (`compose.import`, v0.31.12,
+// service: a base64 of `{ compose, config }`, the docker-compose.yml and the template.toml (`compose.import`, v0.31.13,
 // apps/dokploy/server/api/routers/compose.ts), which processes the template exactly as `compose.deployTemplate` does.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -63,7 +63,7 @@ export function readBlueprint(folder = BLUEPRINT): Blueprint {
   };
 }
 
-/** template.toml parsed by the library and version Dokploy v0.31.12 parses it with (`toml` 5.0.1). */
+/** template.toml parsed by the library and version Dokploy v0.31.13 parses it with (`toml` 5.0.1). */
 export function parseConfig(config: string): TemplateConfig {
   return parseToml(config) as TemplateConfig;
 }

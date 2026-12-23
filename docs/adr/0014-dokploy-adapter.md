@@ -22,6 +22,9 @@
   for what a deletion left (see "Amendment of 2026-12-21: deletions name their server" below)
 - Amended: 2026-12-21, the member's rights changed under the trials' lock, and the live tests' run taking back only
   what it was given (see "Amendment of 2026-12-21: the member's rights across the trials" below)
+- Amended: 2026-12-23, Dokploy v0.31.13 the supported release, what changed since v0.31.12 in what the adapter, the
+  tools and the template rely on (see "Amendment of 2026-12-23: Dokploy v0.31.13"
+  below)
 
 ## Context
 
@@ -573,3 +576,80 @@ meanwhile were taken from it, and each of its restores failed, its key no longer
 - **Tests.** A unit test of the live tests plays a run against a fake Dokploy: a grant of another trial made during
   the run stays after its clean-up, the run's own is taken back, and each write is made while the lock is held. With
   the list written back from the run's start, it fails.
+
+## Amendment of 2026-12-23: Dokploy v0.31.13
+
+Dokploy v0.31.13 was released on 2026-12-19 (revision `3a4b5aeb9249`). Pitrus supports it, and only it:
+`SUPPORTED_DOKPLOY_RELEASES` takes the release the client is generated from, so v0.31.12 leaves the list, and Pitrus
+warns on it as on any release it does not support. The code of both tags was read wherever the adapter, the tools of
+`apps/live` and the catalog template rely on it.
+
+The test Dokploy was moved to v0.31.13 by its own updater on 2026-12-23, its 83 services kept. Tried there: the
+contract and the adapter's own checks (`live`, its 14 tests), then, on 2026-12-24, Pitrus installed from its template
+and a database of each version, 15 to 19, protected, restored to a minute and its rows counted (`journeys`, its
+phases up to `restore`). Not tried on v0.31.13, and proven on v0.31.12 only: the switchovers, the alert and the
+deactivation, the large database, the long chain, and a remote server, none being attached to the test Dokploy.
+
+- **The client.** The `openapi.json` of v0.31.13 is the same, byte for byte, as v0.31.12's: Dokploy did not generate
+  it again for the release. The generated client changes only in its header (`GENERATED_FROM`), and what follows was
+  read in the code of the routers, not in that description.
+- **The routes the adapter calls.** `postgres.*`, `mounts.*`, `deployment.allByCompose`,
+  `docker.getContainersByAppNameMatch`, `project.all`, `server.withSSHKey` and `settings.getDokployVersion` read the
+  same. Of `compose.*`, `create`, `deploy`, `delete` and `readLogs` read the same; `one` adds Azure DevOps to the
+  sources its access check knows, and `update` refuses a Git repository newly chosen that the organization excludes
+  (`assertRepositorySourceAllowed`), which a service of a raw compose file, as Pitrus deploys, never meets. The
+  environment of a database is still read with dotenv 16.4.5, as the adapter reads it.
+- **The server's row.** `postgres.one` and `compose.one` still give the whole row of a database's server, which now
+  holds the settings of Dokploy's new monitoring agent and its token (`agentConfig`, in place of `metricsConfig`).
+  The adapter still keeps only the server's name; the fake Dokploy holds the new row, so the test that no secret of a
+  server reaches what a session lists still means something. `server.one` and `server.all` now leave those settings
+  out: `s13` reads the token and the address it searches Pitrus's outputs for from the row `postgres.one` gives with
+  its database.
+- **The routes the tools call.** `environment.one`, `domain.*`, `swarm.getContainerStats`, `project.create`,
+  `user.*` (rights and keys), `application.create`, `saveBuildType`, `dropDeployment` and `deploy`, and
+  `compose.import`, `stop` and `start` read the same. `application.delete` now refuses an application whose build is
+  running: `clean` deletes a build only once it has ended, and the clean-up of a run stopped during a build fails on
+  it until the build ends. Six routes are gone (`application.readAppMonitoring`, `notification.receiveNotification`,
+  `server.getServerMetrics`, `settings.cleanMonitoring`, `user.getContainerMetrics`, `user.getMetricsToken`) and
+  others came (Azure DevOps, the exclusion of Git repositories, the monitoring agent's settings and metrics): none is
+  one Pitrus or its tools call.
+- **The restore check the site cites.** `assertBackupFileInService` (`apps/dokploy/server/api/routers/backup.ts`)
+  reads the same, now at lines 656 to 679, and `getPostgresRestoreCommand` is still at line 14 of
+  `packages/server/src/utils/restore/utils.ts`: the site's comparison cites them at v0.31.13.
+- **The bound of a compose service** ([ADR 0040](0040-give-a-restore-s-lists-through-the-repository.md)). Dokploy now
+  writes the domains of a compose service into its file directly (`writeDomainsToCompose`: a file written on the
+  panel, written over SSH on a remote server), no longer by an `echo` of that file in base64 in the command that
+  deploys the service, beside its environment. The file is still carried in base64 as one argument of a command of
+  its own (`getCreateComposeFileCommand`), and the environment in another (`getCreateEnvFileCommand`): they are now
+  bounded apart, at about 95 KB each, where v0.31.12 bounded them together. The adapter's bound of 80,000 bytes for
+  both together holds, stricter than it needs to be.
+- **The data folder of a database.** `getMountPath` became `getPostgresDataPath`
+  (`packages/server/src/utils/databases/mount-path.ts`). From PostgreSQL 18, Dokploy now mounts the data volume of
+  the PostGIS (`postgis/postgis`), pgvector (`pgvector/pgvector`) and TimescaleDB (`timescale/timescaledb`) images on
+  `/var/lib/postgresql/<version>/docker`, as it does for `postgres:<version>`. v0.31.12 mounted them on
+  `/var/lib/postgresql/data` at any version, above the folder their image gives `PGDATA` from 18, so that such a
+  database kept its data outside its volume unless its `PGDATA` was set inside it. Dokploy derives the folder once,
+  when it creates a database, and never moves it. A restore creates the restored database, which gets the folder of
+  the release that creates it, while the restore job mounts the data volume on the original's folder (`dataPath`)
+  and the restored start-up is checked against it. For an original on one of these three images from 18 (read in
+  the code, not tried):
+  - created on v0.31.13, both have the same folder, and nothing changes;
+  - created on v0.31.12 with its image's `PGDATA`, the restore job fills the volume at its root, where the restored
+    database, mounted on that `PGDATA`, now finds it: on v0.31.12, it started on an empty folder and the restore
+    refused it;
+  - created on v0.31.12 with a `PGDATA` set inside `/var/lib/postgresql/data`, the restore job fills that folder in
+    the volume, but the restored database, mounted elsewhere, starts on an empty folder outside it: `FINISH_RESTORE`
+    finds another system identifier and refuses, the original untouched. Such a restore fails, closed, until the
+    restored database gets its original's folder (`mounts.update` on its data volume before its first start, which
+    Dokploy writes to the volume's row only), a change of the seam's copy left to a later step.
+
+  The official image, the only one the trials run on Dokploy, keeps its folder.
+
+- **Remote servers.** Setting a server up now deploys Dokploy's new monitoring agent, the Swarm service
+  `dokploy-agent`, in place of `dokploy-monitoring`. The container by which the adapter tells that a server answers
+  (`dokploy-traefik`) is unchanged.
+- **The template.** The processors of `packages/server/src/templates/`, `compose.import`, `compose.deployTemplate`
+  and `templateDomainInput` read the same, with the same `toml` (5.0.1) and `yaml` (2.8.3), and Traefik is still
+  3.8.0: `catalog/dokploy/README.md` pins its rules to v0.31.13.
+- **Tests.** The fake Dokploy holds the server's row of v0.31.13, the unit tests of the release support v0.31.13 and
+  no longer v0.31.12, and the live tests expect `v0.31.13`.

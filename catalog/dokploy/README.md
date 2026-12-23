@@ -29,9 +29,10 @@ Each rule is checked by `apps/live/src/catalog.test.ts`, part of `pnpm check`, u
   `README.md`, `CONTRIBUTING.md`, `AGENTS.md`, `.github/copilot-instructions.md`, `.github/workflows/validate.yml`,
   `build-scripts/generate-meta.js`, `build-scripts/validate-docker-compose.ts` and
   `build-scripts/validate-template.ts`.
-- **D**: Dokploy v0.31.12, revision `62552c32d3f70d9fd07f790e5bc278154ecb1fbe`: `packages/server/src/templates/`
+- **D**: Dokploy v0.31.13, revision `3a4b5aeb9249dd0e3209394fd04cf6625d5ab0b0`: `packages/server/src/templates/`
   (`index.ts`, `processors.ts`), `apps/dokploy/server/api/routers/compose.ts` (`deployTemplate`, `import`) and
-  `packages/server/src/services/permission.ts` (`templateDomainInput`).
+  `packages/server/src/services/permission.ts` (`templateDomainInput`). They read the same as at v0.31.12
+  (revision `62552c32d3f70d9fd07f790e5bc278154ecb1fbe`), where the rules were first read.
 - **P**: Pitrus itself (ADR 0038, ADR 0039).
 
 | Rule | What                                                                                                          | Source                                                     | How the template meets it                                                                                                     |

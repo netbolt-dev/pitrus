@@ -19,7 +19,7 @@ import {
 // The rules of the catalog of Dokploy, each checked on the template (catalog/dokploy/README.md lists them with their
 // sources): R1 to R13 come from the repository Dokploy/templates at 21888459 (README.md, CONTRIBUTING.md, AGENTS.md,
 // .github/copilot-instructions.md, build-scripts/generate-meta.js, build-scripts/validate-docker-compose.ts,
-// build-scripts/validate-template.ts, .github/workflows/validate.yml), R14 to R17 from how Dokploy v0.31.12 reads a
+// build-scripts/validate-template.ts, .github/workflows/validate.yml), R14 to R17 from how Dokploy v0.31.13 reads a
 // template (packages/server/src/templates), and from Pitrus (docs/adr/0038).
 
 const blueprint = readBlueprint();
@@ -31,7 +31,7 @@ const service = services[TEMPLATE_ID] ?? {};
 /** Every `${...}` of a text. */
 const references = (text: string): string[] => [...text.matchAll(/\$\{([^}]+)\}/gu)].map((match) => match[1] ?? "");
 
-/** The helpers of Dokploy v0.31.12 (processValue, packages/server/src/templates/processors.ts). */
+/** The helpers of Dokploy v0.31.13 (processValue, packages/server/src/templates/processors.ts). */
 const HELPERS =
   /^(domain|base64(:\d+)?|password(:\d+)?|hash(:\d+)?|uuid|timestamps?(ms)?(:.+)?|randomPort|jwt(:.+)?|username|email)$/u;
 

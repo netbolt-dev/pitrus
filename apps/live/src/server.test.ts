@@ -27,12 +27,12 @@ describe("the trial's remote server", () => {
 });
 
 describe("the secrets of a remote server", () => {
-  it("are its monitoring token and its address, from the row `server.one` gives the owner", () => {
+  it("are its monitoring agent's token and its address, from the server's row a database gives", () => {
     const found = serverSecrets({
       serverId: "s1",
       name: "second",
       ipAddress: "192.0.2.10",
-      metricsConfig: { server: { token: "a-token-of-the-monitoring", port: 4500 } },
+      agentConfig: { url: "https://panel.invalid/api/agent/metrics", token: "a-token-of-the-monitoring", interval: 60 },
     });
     expect(found).toEqual([
       { what: "the remote server's monitoring token", value: "a-token-of-the-monitoring" },
@@ -41,7 +41,7 @@ describe("the secrets of a remote server", () => {
   });
 
   it("leave out what the row does not give", () => {
-    expect(serverSecrets({ serverId: "s1", ipAddress: "", metricsConfig: { server: { token: "" } } })).toEqual([]);
+    expect(serverSecrets({ serverId: "s1", ipAddress: "", agentConfig: { token: "" } })).toEqual([]);
     expect(serverSecrets({ serverId: "s1" })).toEqual([]);
   });
 });

@@ -1,5 +1,5 @@
 // A Dokploy in memory behind `fetch`, for the offline tests of the adapter: the routes the adapter calls, with the
-// behaviors of Dokploy v0.31.12 it relies on (docs/adr/0014-dokploy-adapter.md, architecture section 5.5):
+// behaviors of Dokploy v0.31.13 it relies on (docs/adr/0014-dokploy-adapter.md, architecture section 5.5):
 // - 404 for a service that does not exist, 401 for one the key's user was not given and for a key it refuses;
 // - an `appName` suffixed with 6 characters, a data volume that exists only once something mounts it, a database
 //   deleted without its volume, a compose service deleted before its containers;
@@ -679,7 +679,15 @@ export class FakeDokploy {
               username: "root",
               serverStatus: "active",
               serverType: "deploy",
-              metricsConfig: { server: { token: SERVER_METRICS_TOKEN, port: 4500 } },
+              // The settings of Dokploy's monitoring agent, since v0.31.13 (`metricsConfig` before).
+              agentConfig: {
+                url: "https://panel.invalid/api/agent/metrics",
+                token: SERVER_METRICS_TOKEN,
+                interval: 60,
+                headers: "",
+                retentionDays: 30,
+                thresholds: { cpu: 0, memory: 0 },
+              },
             },
       applicationStatus: database.applicationStatus,
       // Dokploy's findPostgresById also loads the shared variables of the project and the environment.

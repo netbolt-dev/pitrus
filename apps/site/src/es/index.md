@@ -1,5 +1,5 @@
 ---
-sourceHash: 65db1526d9e7f716
+sourceHash: 9d0ba870b133e90f
 layout: home
 title: Restauración a un momento dado de PostgreSQL para Dokploy
 description: Pitrus restaura las bases PostgreSQL de Dokploy al minuto exacto, junto a la original, desde copias cifradas en su bucket. Sin imagen que construir, sin SSH.
@@ -43,7 +43,7 @@ elija.
   bucket, pero la interfaz restaura una base de datos junto a su original:
   [cuando el servidor ya no existe](/guides/recover-the-tool#when-the-tool-was-on-the-same-server-as-the-databases).
 - **No ofrece alta disponibilidad.** Una restauración tarda minutos, no segundos: devuelve los datos, no toma el relevo.
-- **PostgreSQL 15 a 19, comprobado en Dokploy v0.31.12.** En otra versión de Dokploy, las copias continúan, pero una
+- **PostgreSQL 15 a 19, comprobado en Dokploy v0.31.13.** En otra versión de Dokploy, las copias continúan, pero una
   operación, restauración incluida, puede fallar a medio camino; con una clave de Dokploy, Pitrus lo advierte.
 - **Una sola copia, en su bucket.** Perder el bucket o su cuenta es perder las copias: una segunda copia en otro lugar,
   como los volcados de la pestaña **Backups** de Dokploy, protege contra ello.

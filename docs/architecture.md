@@ -700,7 +700,12 @@ other engines (MySQL, MariaDB, MongoDB).
   one click; event sourcing, when the S3 repository is already the authority; the aggregates, domain events and CQRS
   of a full DDD.
 
-## 5. What Dokploy provides (as verified on Dokploy v0.31.12)
+## 5. What Dokploy provides (as verified on Dokploy v0.31.12, then v0.31.13)
+
+Pitrus supports Dokploy v0.31.13. What this document says was verified on v0.31.12 was read again in the code of
+v0.31.13, where it reads the same unless the document says otherwise
+([ADR 0014](adr/0014-dokploy-adapter.md)). The adapter's contract and a restore of each version of PostgreSQL were
+tried again there; the switchovers, the large database, the long chain and a remote server were not.
 
 ### 5.1 The API
 
@@ -727,7 +732,7 @@ limited to the projects and services concerned. Custom roles are in the paid par
 
 - **Template catalog**: the repository `Dokploy/templates`, folder `blueprints/<id>/` with `docker-compose.yml`,
   `template.toml`, `meta.json` and the logo (for example `blueprints/databasus`). Its rules were read in that
-  repository at revision `21888459` and in the code of Dokploy v0.31.12
+  repository at revision `21888459` and in the code of Dokploy v0.31.12, the same at v0.31.13
   ([ADR 0038](adr/0038-install-pitrus-from-a-catalog-template-of-one-image.md)), each with its source in
   `catalog/dokploy/README.md` and checked by `pnpm check`: the folder named as the template's id; the four files; a
   complete `meta.json`, the links `github`, `website` and `docs` included; an SVG logo; no `version`, no
@@ -742,10 +747,16 @@ dashes>.sslip.io`, served over HTTP only (`https: false`, no certificate). `${pa
 - **Default image of a new PostgreSQL database**: `postgres:15` from July 2024 to 2026-01-03, `postgres:18` since
   (`apps/dokploy/src/components/dashboard/project/add-database.tsx`). A large share of the existing databases is
   therefore probably on 15.
-- **Mounted data folder**: Dokploy derives it from the image's name (`getPostgresDataPath`,
-  `packages/server/src/utils/databases/mount-path.ts`). `/var/lib/postgresql/<version>/docker` from 18 for
-  `postgres:<version>` and for the PostGIS, pgvector and TimescaleDB variants; `/var/lib/postgresql/data` otherwise,
-  an image with an unknown name included. v0.31.12 still has the simpler derivation (section 5.5, "Creation").
+- **Mounted data folder**: Dokploy derives it from the image's name when it creates the database
+  (`getPostgresDataPath`, `packages/server/src/utils/databases/mount-path.ts`, since v0.31.13).
+  `/var/lib/postgresql/<version>/docker` from 18 for `postgres:<version>` and for the PostGIS, pgvector and
+  TimescaleDB variants; `/var/lib/postgresql/data` otherwise, an image with an unknown name included. v0.31.12 had
+  the simpler derivation (section 5.5, "Creation"), and Dokploy never moves the mount of a database it created. A
+  restored database is created, so it gets the folder of the release that creates it, while the restore job and the
+  restored start-up take the original's: on one of the three variants from 18, a database created before v0.31.13
+  whose `PGDATA` lies in `/var/lib/postgresql/data` gets a restored database mounted elsewhere, which starts on an
+  empty folder and which the restore refuses at its last check. Open: giving a restored database its original's
+  data folder.
 - **Deployment address (webhook)**: it starts the service again as it is configured, and reads only the branch and the
   commit the git provider sends (`apps/dokploy/server/routes/deploy/compose.ts`): it cannot pass parameters.
 
@@ -779,7 +790,8 @@ and 19, and a dedicated member.
 - **Creation**: `project.create` also creates a "production" environment. `postgres.create` creates the data volume at
   once, at the location derived from the image at that moment; `postgres.update` does not touch the mounts, and the
   deployment does not compute the location again. In v0.31.12, the derivation is still the simple version
-  (`getMountPath`, `packages/server/src/services/postgres.ts`: only `postgres:<version>` is recognized).
+  (`getMountPath`, `packages/server/src/services/postgres.ts`: only `postgres:<version>` is recognized), which
+  v0.31.13 extends to the PostGIS, pgvector and TimescaleDB images (section 5.3).
 - **Deployment**: `postgres.deploy` answers only once the database is deployed; `compose.deploy` goes through a queue,
   to follow with `deployment.allByCompose`.
 - **Reading**: `postgres.one` returns the password of the main user; `environment.one` lists the compose services
@@ -1233,12 +1245,12 @@ The tool can read all the data of the databases and replace it: it is treated as
   before writing it ([ADR 0021](adr/0021-start-a-restored-copy-from-the-original-s-start-up.md)). A new release of
   Dokploy is checked with `live`.
 - **Size of a job**: the variables of a job go into one environment, which a kernel bounds at 128 KiB per variable.
-  Dokploy writes the compose file and the environment of a service by shell commands that carry them in base64, each
-  as one argument that Linux bounds at 131,072 bytes: past about 95 KB of compose, the deployment fails without a
-  line of log, on the panel as on a remote server (measured on Dokploy v0.31.12). The lists of a restore therefore go
-  through its restore inputs in the repository, never in the job, and the adapter refuses a compose service of more
-  than 80,000 bytes, file and environment together, before it creates or changes it
-  ([ADR 0040](adr/0040-give-a-restore-s-lists-through-the-repository.md)).
+  Dokploy writes the compose file and the environment of a service by shell commands that carry them in base64, each as
+  one argument that Linux bounds at 131,072 bytes: past about 95 KB of compose, the deployment fails without a line of
+  log, on the panel as on a remote server (measured on Dokploy v0.31.12; since v0.31.13, the file and the environment go
+  in two commands, bounded apart). The lists of a restore therefore go through its restore inputs in the repository,
+  never in the job, and the adapter refuses a compose service of more than 80,000 bytes, file and environment together,
+  before it creates or changes it ([ADR 0040](adr/0040-give-a-restore-s-lists-through-the-repository.md)).
 - **Deleting a compose service on a server out of reach**: `compose.delete` deletes the service's row, then ignores the
   failure of the command that removes its folder, and the `.env` it holds, on the server. A restore job deleted while
   the server is down therefore leaves the chain keys there: the interface says so.

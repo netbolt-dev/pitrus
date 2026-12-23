@@ -1,4 +1,4 @@
-// Translated from en.ts, source hash 1b2ffc04335901cd.
+// Translated from en.ts, source hash e983e5d8bccf051a.
 import type { SiteTexts } from "./texts.ts";
 
 export const es: SiteTexts = {
@@ -32,7 +32,7 @@ export const es: SiteTexts = {
     status: "En desarrollo, sin versión publicada",
     release: "Versión {version}, {date}",
     license: "Licencia Apache 2.0",
-    platforms: "Dokploy v0.31.12, PostgreSQL 15 a 19",
+    platforms: "Dokploy v0.31.13, PostgreSQL 15 a 19",
   },
   beforeRelease: {
     text: "Aún no hay ninguna versión publicada: hasta la primera, {link} explica cómo construir la imagen de la plantilla desde el repositorio.",

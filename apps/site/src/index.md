@@ -39,7 +39,7 @@ written, and restores the database as it was at the minute you choose.
   but the interface restores a database next to its original:
   [when the server is gone](/guides/recover-the-tool#when-the-tool-was-on-the-same-server-as-the-databases).
 - **No high availability.** A restore takes minutes, not seconds: it brings data back, it does not take over.
-- **PostgreSQL 15 to 19, checked on Dokploy v0.31.12.** On another release of Dokploy, the backups go on, but a
+- **PostgreSQL 15 to 19, checked on Dokploy v0.31.13.** On another release of Dokploy, the backups go on, but a
   procedure, a restore included, may fail midway; with a Dokploy key, Pitrus warns of it.
 - **One copy, in your bucket.** Losing the bucket or its account loses the backups: a second copy elsewhere, such as
   the dumps of Dokploy's **Backups** tab, guards against it.

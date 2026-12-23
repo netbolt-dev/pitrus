@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 
 type Schema = Readonly<Record<string, unknown>>;
 
-const release = process.argv[2] ?? "v0.31.12";
+const release = process.argv[2] ?? "v0.31.13";
 const localPath = process.argv[3];
 const source = `https://raw.githubusercontent.com/Dokploy/dokploy/${release}/openapi.json`;
 const output = fileURLToPath(new URL("../src/generated/routes.ts", import.meta.url));

@@ -67,15 +67,14 @@ export async function liveServer(
 }
 
 /**
- * What Dokploy holds of a remote server that no output of Pitrus may show: the token of its monitoring and its
- * address, read with the owner's key (`server.one`, refused to a member), to search for, never to print.
+ * What Dokploy holds of a remote server that no output of Pitrus may show: the token of its monitoring agent
+ * (`agentConfig`, since Dokploy v0.31.13) and its address, from the server's row, to search for, never to print.
  */
 export function serverSecrets(server: Json): KnownSecret[] {
-  const metrics = isRecord(server.metricsConfig) ? server.metricsConfig : {};
-  const monitoring = isRecord(metrics.server) ? metrics.server : {};
+  const agent = isRecord(server.agentConfig) ? server.agentConfig : {};
   const found: KnownSecret[] = [];
-  if (typeof monitoring.token === "string" && monitoring.token !== "") {
-    found.push({ what: "the remote server's monitoring token", value: monitoring.token });
+  if (typeof agent.token === "string" && agent.token !== "") {
+    found.push({ what: "the remote server's monitoring token", value: agent.token });
   }
   if (typeof server.ipAddress === "string" && server.ipAddress !== "") {
     found.push({ what: "the remote server's address", value: server.ipAddress });
@@ -83,7 +82,20 @@ export function serverSecrets(server: Json): KnownSecret[] {
   return found;
 }
 
-/** The secrets of a remote server (`serverSecrets`), read with the owner's key. */
-export async function readServerSecrets(owner: LiveClient, serverId: string): Promise<KnownSecret[]> {
-  return serverSecrets(record(await owner.get("server.one", { serverId }), "server"));
+/**
+ * The secrets of a remote server (`serverSecrets`), read with the owner's key: from the row `postgres.one` gives with
+ * a database of that server, the very row the adapter reads. `server.one` and `server.all`, refused to a member, leave
+ * the monitoring's settings out since Dokploy v0.31.13.
+ */
+export async function readServerSecrets(
+  owner: LiveClient,
+  serverId: string,
+  postgresId: string,
+): Promise<KnownSecret[]> {
+  const database = record(await owner.get("postgres.one", { postgresId }), "database");
+  const server = isRecord(database.server) ? database.server : {};
+  if (server.serverId !== serverId) {
+    throw new Error("The database whose server's secrets are read is not on that server.");
+  }
+  return serverSecrets(server);
 }

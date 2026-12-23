@@ -90,10 +90,10 @@ const PGBR_CONFIG = "https://pgbackrest.org/configuration.html";
  * written without a prefix, whose folder is that app name.
  */
 const DOKPLOY_RESTORE_CHECK =
-  "https://github.com/Dokploy/dokploy/blob/v0.31.12/apps/dokploy/server/api/routers/backup.ts#L661-L684";
+  "https://github.com/Dokploy/dokploy/blob/v0.31.13/apps/dokploy/server/api/routers/backup.ts#L656-L679";
 /** The restore itself: `pg_restore` into the database the person names, in the service's container. */
 const DOKPLOY_RESTORE_INTO =
-  "https://github.com/Dokploy/dokploy/blob/v0.31.12/packages/server/src/utils/restore/utils.ts#L14";
+  "https://github.com/Dokploy/dokploy/blob/v0.31.13/packages/server/src/utils/restore/utils.ts#L14";
 
 export const CELLS: Record<RowId, Record<ToolId, Cell>> = {
   anyImage: {

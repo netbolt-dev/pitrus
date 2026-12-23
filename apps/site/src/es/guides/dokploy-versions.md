@@ -1,5 +1,5 @@
 ---
-sourceHash: 44434b4069ed2c79
+sourceHash: d051e57187e4a514
 ---
 
 # Versiones de Dokploy compatibles {#supported-dokploy-versions}
@@ -10,7 +10,7 @@ de Dokploy con las que se comprobó, y solo esas.
 
 | Pitrus | Dokploy  |
 | ------ | -------- |
-| 1.0.0  | v0.31.12 |
+| 1.0.0  | v0.31.13 |
 
 La lista está en el código: `SUPPORTED_DOKPLOY_RELEASES` en
 [`packages/platform-dokploy/src/version.ts`](../../packages/platform-dokploy/src/version.ts), que incluye la versión a
@@ -50,20 +50,30 @@ Para quienes contribuyen, los pasos para admitir una versión de Dokploy:
    menos `s22` (instalar desde la plantilla del catálogo, proteger, restaurar a un minuto y descartar, desde la
    interfaz) y `long-chain` (una restauración a un minuto tardío de una cadena larga, que falló una vez por la forma en
    que Dokploy despliega un servicio compose grande), en el panel y en un servidor remoto (`PITRUS_LIVE_SERVER`).
-4. Añadir la versión a `SUPPORTED_DOKPLOY_RELEASES` y a la tabla anterior.
+4. Anotar la versión en la tabla anterior. `SUPPORTED_DOKPLOY_RELEASES` toma la versión a partir de la que se generó
+   el cliente: la versión anterior sale de la lista, salvo que se añada a mano y sus ensayos sigan pasando.
 
 ## En qué se apoya el adaptador en Dokploy {#what-the-adapter-relies-on-in-dokploy}
 
-Estos comportamientos de Dokploy v0.31.12 dan forma al adaptador, y son los primeros que comprobar en una nueva
+Estos comportamientos de Dokploy v0.31.13 dan forma al adaptador, y son los primeros que comprobar en una nueva
 versión:
 
 - **Los permisos de un miembro.** Un miembro está limitado a los proyectos, entornos y servicios que se le asignaron,
   y no puede concederse más. Dokploy asigna a un miembro los servicios que crea reescribiendo su lista de servicios:
   dos creaciones simultáneas pueden dejar fuera una de ellas, así que el adaptador crea los servicios de uno en uno y
   vuelve a leer cada uno.
-- **El tamaño de un servicio compose.** Dokploy despliega un servicio compose mediante comandos de shell que llevan su
-  archivo y su entorno, codificados en base64, como un único argumento, que Linux limita: a partir de unos 95 KB, el
-  despliegue falla sin una sola línea de log. El adaptador rechaza un servicio de más de 80 000 bytes.
+- **El tamaño de un servicio compose.** Dokploy escribe el archivo y el entorno de un servicio compose en el servidor
+  mediante comandos de shell que llevan cada uno, codificado en base64, como un único argumento, que Linux limita: a
+  partir de unos 95 KB, el despliegue falla sin una sola línea de log. El adaptador rechaza un servicio cuyo archivo y
+  cuyo entorno pesan juntos más de 80 000 bytes.
+- **La carpeta de datos de una base de datos.** Dokploy elige dónde se monta el volumen de datos de una base de datos
+  según su imagen, una sola vez, cuando crea la base de datos: `/var/lib/postgresql/<version>/docker` a partir de
+  PostgreSQL 18, `/var/lib/postgresql/data` antes. Desde v0.31.13, lo hace también para PostGIS, pgvector y
+  TimescaleDB, que v0.31.12 montaba en `/var/lib/postgresql/data` en cualquier versión. Una base de datos restaurada
+  es una base de datos nueva: recibe la carpeta de la versión que la crea, mientras que la restauración espera la del
+  original. En una de estas tres imágenes a partir de PostgreSQL 18, una base de datos creada antes de v0.31.13 cuyo
+  `PGDATA` está en `/var/lib/postgresql/data` recibe una base de datos restaurada montada en otro lugar, que la
+  restauración rechaza en su última comprobación.
 - **El entorno de una base de datos.** Dokploy lo lee con dotenv 16.4.5. El adaptador lo lee de la misma manera, y
   rechaza lo que no puede leer igual.
 - **Eliminar en un servidor remoto inaccesible.** `compose.delete` ignora el fallo al quitar la carpeta del servicio

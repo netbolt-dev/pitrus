@@ -50,7 +50,7 @@ it(
       const serverId = trial.serverId;
       if (serverId === undefined) throw new Error("The trial is not on a remote server.");
       // What Dokploy holds of the server and Pitrus must never show, searched for at the end, never printed.
-      const serverSecrets = await readServerSecrets(owner, serverId);
+      const serverSecrets = await readServerSecrets(owner, serverId, database.postgresId);
       report.push(`Secrets of the server searched for: ${serverSecrets.map((secret) => secret.what).join(", ")}`);
       // Their names only: a failed expectation prints what it compared. The address always; the token of the
       // monitoring only once its owner set the monitoring up, which Dokploy leaves empty until then.

@@ -18,14 +18,15 @@ function client(answer: (() => Response) | Error): { client: DokployClient; requ
 
 describe("the release of Dokploy", () => {
   it("supports the release the client was generated from, written either way", () => {
-    expect(releaseTag("0.31.12")).toBe("v0.31.12");
-    expect(supportsRelease("v0.31.12")).toBe(true);
-    expect(supportsRelease("0.31.13")).toBe(false);
+    expect(releaseTag("0.31.13")).toBe("v0.31.13");
+    expect(supportsRelease("v0.31.13")).toBe(true);
+    expect(supportsRelease("0.31.13")).toBe(true);
+    expect(supportsRelease("0.31.12")).toBe(false);
   });
 
   it("reads the panel's release, and warns of one it does not support", async () => {
-    const { client: supported, requests } = client(() => Response.json("v0.31.12"));
-    expect(await readDokployVersion(supported)).toEqual({ release: "v0.31.12", supported: true });
+    const { client: supported, requests } = client(() => Response.json("v0.31.13"));
+    expect(await readDokployVersion(supported)).toEqual({ release: "v0.31.13", supported: true });
     expect(requests[0]?.url).toBe("https://panel.invalid/api/settings.getDokployVersion");
     expect(requests[0]?.headers.get("x-api-key")).toBe("key-1");
     const { client: newer } = client(() => Response.json("v0.32.0"));
