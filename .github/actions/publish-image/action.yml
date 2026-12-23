@@ -1,0 +1,217 @@
+# Builds one image of a release from the tag checked out, pushes it to the GitHub Container Registry, signs it with
+# cosign, and attests its SBOMs and its provenance. Called by release.yml only, once per image: the signatures and the
+# attestations carry the identity of that workflow, which SECURITY.md tells how to check. The versions of the build
+# tools are variables of the workflow, where Renovate and the CI read them.
+name: Publish an image
+description: Build, push, sign and attest one image of a release.
+
+inputs:
+  image:
+    description: The image, agent or server, as its folder of apps is named.
+    required: true
+  tag:
+    description: The tag of the release, which gives the version of the image.
+    required: true
+  token:
+    description: The token that pushes to the registry.
+    required: true
+  build-args:
+    description: Build arguments besides the commit, one NAME=value per line.
+    required: false
+    default: ""
+
+outputs:
+  reference:
+    description: The image published, by its version and its digest.
+    value: ${{ steps.reference.outputs.reference }}
+
+runs:
+  using: composite
+  steps:
+    - name: Name the image
+      id: name
+      env:
+        OWNER: ${{ github.repository_owner }}
+        IMAGE: ${{ inputs.image }}
+      # Image names are lowercase.
+      # On GitHub's registry, under the organization that owns the repository, as the catalog template names it.
+      shell: bash
+      run: |
+        echo "image=ghcr.io/${OWNER,,}/pitrus-${IMAGE}" >> "$GITHUB_OUTPUT"
+        echo "revision=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+    - name: Set up QEMU
+      uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      with:
+        image: ${{ env.BINFMT_IMAGE }}
+        # The runner is amd64: only arm64 is emulated.
+        platforms: arm64
+        # A publication workflow restores nothing from the Actions cache, which other workflows can write.
+        cache-image: false
+
+    - name: Install Docker Buildx
+      # Checked against its SHA-256, then installed as the Docker CLI plugin of the runner's user, which the CLI
+      # takes before the runner's own: the next step, given no version, uses it and downloads nothing.
+      shell: bash
+      run: |
+        plugins="${DOCKER_CONFIG:-$HOME/.docker}/cli-plugins"
+        mkdir -p "$plugins"
+        curl --fail --silent --show-error --location --retry 3 --output "$RUNNER_TEMP/docker-buildx" \
+          "https://github.com/docker/buildx/releases/download/${BUILDX_VERSION}/buildx-${BUILDX_VERSION}.linux-amd64"
+        echo "$BUILDX_SHA256  $RUNNER_TEMP/docker-buildx" | sha256sum --check --strict
+        install -m 0755 "$RUNNER_TEMP/docker-buildx" "$plugins/docker-buildx"
+        installed=$(docker buildx version)
+        if ! grep -q -F -e " $BUILDX_VERSION " <<< "$installed"; then
+          echo "$installed"
+          echo "::error::Docker does not run the buildx just installed."
+          exit 1
+        fi
+
+    - name: Set up Docker Buildx
+      uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      with:
+        driver-opts: image=${{ env.BUILDKIT_IMAGE }}
+
+    - name: Log in to the GitHub Container Registry
+      uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+      with:
+        # The registry of the step "Name the image".
+        registry: ghcr.io
+        username: ${{ github.actor }}
+        password: ${{ inputs.token }}
+
+    - name: Compute the tags and labels
+      id: meta
+      uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+      with:
+        images: ${{ steps.name.outputs.image }}
+        # Precise versions only, never latest: the Dokploy template points to one version.
+        flavor: latest=false
+        tags: |
+          type=semver,pattern={{version}},value=${{ inputs.tag }}
+          type=semver,pattern={{major}}.{{minor}},value=${{ inputs.tag }}
+
+    - name: Build and push the image
+      id: build
+      uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+      with:
+        context: .
+        file: apps/${{ inputs.image }}/Dockerfile
+        platforms: linux/amd64,linux/arm64
+        push: true
+        tags: ${{ steps.meta.outputs.tags }}
+        labels: ${{ steps.meta.outputs.labels }}
+        build-args: |
+          PITRUS_REVISION=${{ steps.name.outputs.revision }}
+          ${{ inputs.build-args }}
+        # The SBOM and the provenance are attested below, signed with the identity of this workflow.
+        provenance: false
+        sbom: false
+
+    - name: Install cosign
+      uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+    - name: Sign the image
+      env:
+        IMAGE: ${{ steps.name.outputs.image }}
+        DIGEST: ${{ steps.build.outputs.digest }}
+      shell: bash
+      run: cosign sign --yes "$IMAGE@$DIGEST"
+
+    - name: Find the image of each platform
+      # The build pushes an index of one image per platform. syft reads a single platform: each platform
+      # gets its own SBOM, from its own image, attested on that image and on the index.
+      id: platforms
+      env:
+        IMAGE: ${{ steps.name.outputs.image }}
+        DIGEST: ${{ steps.build.outputs.digest }}
+      shell: bash
+      run: |
+        docker buildx imagetools inspect --raw "$IMAGE@$DIGEST" > "$RUNNER_TEMP/index.json"
+        for arch in amd64 arm64; do
+          platform_digest=$(jq -r --arg arch "$arch" \
+            '.manifests[] | select(.platform.os == "linux" and .platform.architecture == $arch) | .digest' \
+            "$RUNNER_TEMP/index.json")
+          if [[ ! "$platform_digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::The index has no single linux/$arch image."
+            exit 1
+          fi
+          echo "$arch=$platform_digest" >> "$GITHUB_OUTPUT"
+        done
+
+    - name: Generate the SBOM of linux/amd64
+      uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+      with:
+        image: ${{ steps.name.outputs.image }}@${{ steps.platforms.outputs.amd64 }}
+        format: spdx-json
+        output-file: sbom-linux-amd64.spdx.json
+        upload-artifact: false
+        upload-release-assets: false
+
+    - name: Generate the SBOM of linux/arm64
+      uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+      with:
+        image: ${{ steps.name.outputs.image }}@${{ steps.platforms.outputs.arm64 }}
+        format: spdx-json
+        output-file: sbom-linux-arm64.spdx.json
+        upload-artifact: false
+        upload-release-assets: false
+
+    - name: Attest the SBOM of linux/amd64 on its image
+      uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+      with:
+        subject-name: ${{ steps.name.outputs.image }}
+        subject-digest: ${{ steps.platforms.outputs.amd64 }}
+        sbom-path: sbom-linux-amd64.spdx.json
+        push-to-registry: true
+        create-storage-record: false
+
+    - name: Attest the SBOM of linux/amd64 on the index
+      uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+      with:
+        subject-name: ${{ steps.name.outputs.image }}
+        subject-digest: ${{ steps.build.outputs.digest }}
+        sbom-path: sbom-linux-amd64.spdx.json
+        push-to-registry: true
+        create-storage-record: false
+
+    - name: Attest the SBOM of linux/arm64 on its image
+      uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+      with:
+        subject-name: ${{ steps.name.outputs.image }}
+        subject-digest: ${{ steps.platforms.outputs.arm64 }}
+        sbom-path: sbom-linux-arm64.spdx.json
+        push-to-registry: true
+        create-storage-record: false
+
+    - name: Attest the SBOM of linux/arm64 on the index
+      uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+      with:
+        subject-name: ${{ steps.name.outputs.image }}
+        subject-digest: ${{ steps.build.outputs.digest }}
+        sbom-path: sbom-linux-arm64.spdx.json
+        push-to-registry: true
+        create-storage-record: false
+
+    - name: Attest the build provenance
+      uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+      with:
+        subject-name: ${{ steps.name.outputs.image }}
+        subject-digest: ${{ steps.build.outputs.digest }}
+        push-to-registry: true
+        create-storage-record: false
+
+    - name: Give the reference of the image
+      id: reference
+      env:
+        IMAGE: ${{ steps.name.outputs.image }}
+        VERSION: ${{ steps.meta.outputs.version }}
+        DIGEST: ${{ steps.build.outputs.digest }}
+      shell: bash
+      run: |
+        if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+ || ! "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+          echo "::error::The image has no version or no digest."
+          exit 1
+        fi
+        echo "reference=$IMAGE:$VERSION@$DIGEST" >> "$GITHUB_OUTPUT"
+        echo "$IMAGE:$VERSION@$DIGEST" >> "$GITHUB_STEP_SUMMARY"

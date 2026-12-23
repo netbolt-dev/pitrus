@@ -119,3 +119,11 @@ names the image it will have, `ghcr.io/netbolt-dev/pitrus-server:1.0.0`, on GitH
 workflow pushes, and its links lead to the repository, the site and its guides. One placeholder is left for step S25:
 the digest of the image, all zeros until the release exists, so that the template still cannot be pulled before it.
 `apps/live/src/catalog.test.ts` checks that this placeholder, and only it, is left.
+
+## Amendment of 2026-12-23: the release builds the agent's image, then the interface's
+
+The release workflow built both images side by side and gave the interface's none of its build arguments: published so,
+an interface would have installed no agent. It now builds the agent's image first, and gives its reference, by version
+and digest, to the build of the interface's (`PITRUS_AGENT_IMAGE`), with the commit (`PITRUS_REVISION`) to both. The
+steps they share are an action of the repository, `.github/actions/publish-image`, called by the workflow: the
+signatures and the attestations keep its identity, the one `SECURITY.md` tells how to check.

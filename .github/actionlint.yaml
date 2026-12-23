@@ -1,0 +1,6 @@
+# actionlint 1.7 does not know the reference of an action of the same repository, `$/<path>`, which GitHub resolves at
+# the commit of the running workflow (July 2026) and zizmor asks for: it reads it as an action without its version.
+paths:
+  .github/workflows/release.yml:
+    ignore:
+      - 'specifying action "\$/.+" in invalid format because ref is missing'

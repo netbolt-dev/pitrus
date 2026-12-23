@@ -325,3 +325,9 @@ publishes the site still refuses the placeholder left, the publisher of the lega
 
 The legal notice names its publisher, the maintainer, in each language: no placeholder is left. The workflow keeps its
 check, for the next text that would wait for one.
+
+## Amendment of 2026-12-23: the site opens after the first version is tried
+
+The site is not deployed yet: the maintainer opens it once the first version runs on their own servers. The workflow
+builds and checks it on every push, and deploys it only once the repository variable `PITRUS_SITE` is `enabled`, as
+`PITRUS_RELEASES` does for the images.

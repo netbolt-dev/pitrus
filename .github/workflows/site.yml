@@ -2,7 +2,8 @@
 # pitrus.dev, is set in the repository's settings (Settings, Pages): a deployment by a workflow reads no CNAME file.
 # The build runs the site's checks first (its unit tests and the check of its translations), and refuses to publish
 # a site that still carries a placeholder to set before publication. No secret: the deployment authenticates with
-# the workflow's OIDC token.
+# the workflow's OIDC token. The site is built and checked on every push, and deployed only once the repository variable
+# PITRUS_SITE is "enabled", which happens when the site opens.
 name: Site
 
 on:
@@ -74,6 +75,7 @@ jobs:
   deploy:
     name: Deploy to GitHub Pages
     needs: build
+    if: vars.PITRUS_SITE == 'enabled'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
