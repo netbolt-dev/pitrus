@@ -6,9 +6,7 @@ description: The publisher and the host of the Pitrus website, the personal data
 
 ## Publisher
 
-<!-- TODO(V7): the publisher of the site. -->
-
-[PUBLISHER TO BE SET BEFORE PUBLICATION]
+Florian Maffre
 
 Contact: [contact@pitrus.dev](mailto:contact@pitrus.dev)
 

@@ -320,3 +320,8 @@ The GitHub organization exists: `netbolt-dev`. `REPOSITORY_URL` in `.vitepress/s
 repository, `https://github.com/netbolt-dev/pitrus`, and its placeholder is gone. The contact address of the project,
 in the legal notice and in the code of conduct, is `contact@pitrus.dev`, on the domain of the site. The workflow that
 publishes the site still refuses the placeholder left, the publisher of the legal notice.
+
+## Amendment of 2026-12-23: the publisher
+
+The legal notice names its publisher, the maintainer, in each language: no placeholder is left. The workflow keeps its
+check, for the next text that would wait for one.

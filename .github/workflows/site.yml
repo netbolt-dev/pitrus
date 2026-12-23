@@ -59,7 +59,7 @@ jobs:
         run: pnpm -w turbo run build test --filter=@pitrus/site
 
       - name: Refuse the placeholders to set before publication
-        # The publisher of the legal notice (TODO(V7) in the sources).
+        # None is left; a text that waits for a decision before it is published carries these words.
         run: |
           if grep -rIl -e "TO BE SET BEFORE PUBLICATION" apps/site/dist; then
             echo "::error::The site still carries a placeholder to set before publication (files above)."

@@ -1,5 +1,5 @@
 ---
-sourceHash: 150d5e4e6d1144e5
+sourceHash: 3e430f33028314d5
 description: L'éditeur et l'hébergeur du site de Pitrus, les données personnelles qu'il ne collecte pas, sa licence et les marques qu'il cite.
 ---
 
@@ -7,9 +7,7 @@ description: L'éditeur et l'hébergeur du site de Pitrus, les données personne
 
 ## Éditeur {#publisher}
 
-<!-- TODO(V7): the publisher of the site. -->
-
-[PUBLISHER TO BE SET BEFORE PUBLICATION]
+Florian Maffre
 
 Contact : [contact@pitrus.dev](mailto:contact@pitrus.dev)
 

@@ -47,4 +47,6 @@ Each architecture decision is recorded as an architecture decision record (ADR) 
 The specification, in French, was translated as `docs/architecture.md`, which keeps its section numbers, and left the
 repository before it was published, with the plan of the first version. In the records, "the specification, section N"
 is the section N of `docs/architecture.md`; the steps (S00 to S31) and the locks (V1 to V12, what a step waited for from
-the maintainer) are those of that plan. The published history starts from the state of the project on that day.
+the maintainer) are those of that plan. The published history starts from the state of the project on that day: what a
+record says stays in the history of the repository, such as the German and Portuguese translations of ADR 0043 and 0051,
+is in the history before it, which the maintainer keeps.
