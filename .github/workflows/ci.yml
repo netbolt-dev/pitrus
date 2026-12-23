@@ -127,13 +127,19 @@ jobs:
         run: pnpm e2e
 
   engine-postgres:
-    name: PostgreSQL engine on PostgreSQL 15 to 19
+    name: PostgreSQL engine on PostgreSQL 15 to 19 (${{ matrix.shard }}/8)
     # The integration tests of packages/engine-postgres, minutes long, apart from pnpm check: Docker and the
     # official postgres images, pinned by digest in the tests. No secret: the databases are created by the tests.
+    # On eight runners, three test files at most on each: the images and the databases of all of them together fill
+    # the disk of one. Vitest shares the files out, so that a new one always runs.
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
       contents: read # check out the repository
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -157,7 +163,9 @@ jobs:
         run: pnpm -w turbo run build --filter=@pitrus/core
 
       - name: Run the integration tests
-        run: pnpm --filter @pitrus/engine-postgres test:integration
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: pnpm --filter @pitrus/engine-postgres test:integration --shard="$SHARD/8"
 
   workflows-online:
     name: Online audit of the workflows
