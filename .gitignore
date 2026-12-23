@@ -1,0 +1,25 @@
+.DS_Store
+.env
+.env.*
+!.env.example
+.claude/settings.local.json
+# Personal instructions and notes of a contributor, never committed.
+*.local.md
+# Worktrees of the Claude Code sessions, nested in the main checkout.
+.claude/worktrees/
+
+node_modules/
+dist/
+# The gallery of the interface kit, built for the end-to-end tests (apps/web). Listed here, where Prettier reads it.
+dist-gallery/
+# The server with its development entry, built for the end-to-end tests (apps/server).
+dist-e2e/
+coverage/
+.turbo/
+*.tsbuildinfo
+# What Playwright writes when the end-to-end tests run (apps/web/e2e, apps/site/e2e).
+apps/web/test-results/
+apps/web/playwright-report/
+apps/site/test-results/
+# The cache of VitePress, beside the build of the site (apps/site).
+dist-cache/

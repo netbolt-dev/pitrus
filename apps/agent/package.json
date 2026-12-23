@@ -1,0 +1,36 @@
+{
+  "name": "@pitrus/agent",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Agent: captures the write-ahead log and takes the backups of the protected databases of a server, encrypted and signed, to S3",
+  "license": "Apache-2.0",
+  "type": "module",
+  "bin": {
+    "pitrus-agent": "./dist/index.js"
+  },
+  "files": [
+    "dist",
+    "bench/*.ts"
+  ],
+  "scripts": {
+    "build": "tsc --project tsconfig.build.json",
+    "typecheck": "tsc --project tsconfig.json",
+    "lint": "eslint --max-warnings=0 .",
+    "test": "vitest run",
+    "bench:encryption": "pnpm -w turbo run build --filter=@pitrus/core --output-logs=errors-only && node bench/encryption.ts",
+    "start": "node dist/index.js",
+    "test:integration": "pnpm -w turbo run build --filter=@pitrus/agent --output-logs=errors-only && vitest run --config vitest.integration.config.ts"
+  },
+  "dependencies": {
+    "@pitrus/core": "workspace:*",
+    "@pitrus/engine-postgres": "workspace:*",
+    "@pitrus/storage-s3": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "testcontainers": "12.2.3",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vitest": "catalog:"
+  }
+}

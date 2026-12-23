@@ -1,0 +1,41 @@
+{
+  "name": "@pitrus/core",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Functional core of Pitrus: model, repository format, encryption, signing, planning, retention and administration steps, with the interfaces of the platform and engine seams",
+  "license": "Apache-2.0",
+  "type": "module",
+  "files": [
+    "dist"
+  ],
+  "exports": {
+    ".": {
+      "@pitrus/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./testing": {
+      "@pitrus/source": "./src/testing/index.ts",
+      "types": "./dist/testing/index.d.ts",
+      "default": "./dist/testing/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc --project tsconfig.build.json",
+    "typecheck": "tsc --project tsconfig.json",
+    "lint": "eslint --max-warnings=0 .",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vitest": "catalog:"
+  },
+  "dependencies": {
+    "@noble/curves": "2.5.0",
+    "@noble/hashes": "2.5.0",
+    "@scure/base": "2.5.1",
+    "age-encryption": "0.3.1"
+  }
+}

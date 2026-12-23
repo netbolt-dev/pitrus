@@ -1,0 +1,1 @@
+ALTER TABLE `procedures` ADD `finished_at` text;

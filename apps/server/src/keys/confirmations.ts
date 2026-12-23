@@ -1,0 +1,146 @@
+import {
+  applyDecorators,
+  type CanActivate,
+  type ExecutionContext,
+  Inject,
+  Injectable,
+  SetMetadata,
+  UseGuards,
+} from "@nestjs/common";
+import { Reflector } from "@nestjs/core";
+
+import { CLOCK, type Clock } from "../clock.js";
+import { ApiError } from "../security/api-error.js";
+import type { SignedInRequest } from "../security/request.js";
+import { hashToken, newToken } from "../tokens.js";
+
+/** How long a confirmation stays usable: long enough for a passkey prompt or a passphrase, then one request. */
+export const CONFIRMATION_LIFETIME = 5 * 60 * 1000;
+
+/** The header that carries a confirmation, on every request that changes a key or a setting with a secret. */
+export const CONFIRMATION_HEADER = "pitrus-confirmation";
+
+/** A session opened by a recovery code may add a passkey without a confirmation for this long. */
+export const RECOVERY_GRACE = 15 * 60 * 1000;
+
+interface Pending {
+  readonly accountId: string;
+  readonly sessionHash: string;
+  readonly expiresAt: number;
+}
+
+/**
+ * Fresh confirmations (docs/adr/0011): a session alone does not change the keys. A passkey of the account answers an
+ * account-bound ceremony with user verification, and the server gives back a token that one request may use, from
+ * the same session, within a few minutes. Kept in memory: a restart only asks for the passkey again.
+ */
+@Injectable()
+export class Confirmations {
+  readonly #pending = new Map<string, Pending>();
+
+  constructor(@Inject(CLOCK) private readonly clock: Clock) {}
+
+  /** A token for one change, after a passkey of the account confirmed in this session. */
+  issue(accountId: string, sessionToken: string): { confirmation: string; expiresAt: string } {
+    this.prune();
+    const token = newToken();
+    const expiresAt = this.clock.now().getTime() + CONFIRMATION_LIFETIME;
+    this.#pending.set(hashToken(token), { accountId, sessionHash: hashToken(sessionToken), expiresAt });
+    return { confirmation: token, expiresAt: new Date(expiresAt).toISOString() };
+  }
+
+  /**
+   * Uses up the confirmation the request carries.
+   *
+   * @throws {ApiError} `confirmation_required` if it carries none, or one that is unknown, used, expired, or of another
+   *   account or session.
+   */
+  take(request: SignedInRequest): void {
+    const header = request.headers[CONFIRMATION_HEADER];
+    const token = typeof header === "string" ? header : undefined;
+    const pending = token === undefined ? undefined : this.#pending.get(hashToken(token));
+    if (token !== undefined) {
+      this.#pending.delete(hashToken(token));
+    }
+    if (
+      pending === undefined ||
+      pending.expiresAt <= this.clock.now().getTime() ||
+      pending.accountId !== request.account.id ||
+      pending.sessionHash !== hashToken(request.sessionToken)
+    ) {
+      throw new ApiError("confirmation_required");
+    }
+  }
+
+  /**
+   * As {@link take}, but a session opened by a recovery code a short while ago passes without one: the person lost
+   * their passkeys, and adds one.
+   */
+  takeUnlessRecovering(request: SignedInRequest): void {
+    const recovering =
+      request.account.method === "recovery_code" &&
+      this.clock.now().getTime() - Date.parse(request.account.signedInAt) < RECOVERY_GRACE;
+    if (!recovering) {
+      this.take(request);
+    }
+  }
+
+  private prune(): void {
+    const now = this.clock.now().getTime();
+    for (const [hash, pending] of this.#pending) {
+      if (pending.expiresAt <= now) {
+        this.#pending.delete(hash);
+      }
+    }
+  }
+}
+
+/** What a route that writes says of confirmations: it needs one, or it does without, for a reason. */
+export type ConfirmationRule =
+  | { readonly kind: "confirmed"; readonly unlessRecovering: boolean }
+  | { readonly kind: "exempt"; readonly reason: string };
+
+export const CONFIRMATION_RULE = "pitrus:confirmation-rule";
+
+/**
+ * Takes the confirmation of the request before the handler runs, so that no route can forget it once it says it
+ * needs one. Placed after the guard that resolves the session.
+ */
+@Injectable()
+export class ConfirmationGuard implements CanActivate {
+  constructor(
+    @Inject(Reflector) private readonly reflector: Reflector,
+    @Inject(Confirmations) private readonly confirmations: Confirmations,
+  ) {}
+
+  canActivate(context: ExecutionContext): boolean {
+    const rule = this.reflector.get<ConfirmationRule | undefined>(CONFIRMATION_RULE, context.getHandler());
+    const request = context.switchToHttp().getRequest<Partial<SignedInRequest>>();
+    if (request.account === undefined || request.sessionToken === undefined) {
+      throw new ApiError("not_signed_in");
+    }
+    if (rule?.kind === "confirmed" && rule.unlessRecovering) {
+      this.confirmations.takeUnlessRecovering(request as SignedInRequest);
+    } else {
+      this.confirmations.take(request as SignedInRequest);
+    }
+    return true;
+  }
+}
+
+/**
+ * The route changes a key, a sealed copy, a setting with a secret, or who may do so: it needs a fresh confirmation
+ * (docs/adr/0011), taken before anything else. With `unlessRecovering`, a session opened by a recovery code a short
+ * while ago passes without one.
+ */
+export function Confirmed({ unlessRecovering = false } = {}) {
+  return applyDecorators(
+    SetMetadata(CONFIRMATION_RULE, { kind: "confirmed", unlessRecovering } satisfies ConfirmationRule),
+    UseGuards(ConfirmationGuard),
+  );
+}
+
+/** The route writes, but needs no confirmation, for the reason given: read by the test of every route. */
+export function WithoutConfirmation(reason: string) {
+  return SetMetadata(CONFIRMATION_RULE, { kind: "exempt", reason } satisfies ConfirmationRule);
+}

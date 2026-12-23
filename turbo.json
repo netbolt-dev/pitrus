@@ -1,0 +1,53 @@
+{
+  "$schema": "./node_modules/turbo/schema.json",
+  // Local cache only: no remote cache, and no update check. Telemetry is turned off by scripts/turbo.sh, which
+  // `pnpm check` and `pnpm -w turbo` run: never call turbo directly.
+  // Each worktree keeps its own cache: without cacheDir, a linked worktree would write into the cache
+  // of the main checkout, which every session shares.
+  "ui": "stream",
+  "noUpdateNotifier": true,
+  "remoteCache": { "enabled": false },
+  "cacheDir": ".turbo/cache",
+  "globalDependencies": [".nvmrc"],
+  "tasks": {
+    // Package tasks. Each one reads the dist/ of the packages it depends on, hence "^build", whose hash
+    // covers their sources: a change in a package reruns the tasks of every package that depends on it.
+    // Shared configurations are inputs of the tasks they drive.
+    "build": {
+      "dependsOn": ["^build"],
+      "inputs": ["$TURBO_DEFAULT$", "!src/**/*.test.ts", "$TURBO_ROOT$/tsconfig.base.json"],
+      "outputs": ["dist/**"]
+    },
+    "typecheck": {
+      "dependsOn": ["^build"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/tsconfig.base.json"]
+    },
+    "lint": {
+      "dependsOn": ["^build"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/tsconfig.base.json", "$TURBO_ROOT$/eslint.config.js"]
+    },
+    "test": {
+      "dependsOn": ["^build"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/tsconfig.base.json"]
+    },
+    // Repository tasks, scripts of the root package.json. "$TURBO_DEFAULT$" is every file git does not
+    // ignore; local Claude Code files (.claude/) are left out of the formatting check. The dependency check
+    // keeps every file: an import can reach any of them.
+    "//#format:check": {
+      "inputs": ["$TURBO_DEFAULT$", "!.claude/**"]
+    },
+    "//#deps:check": {
+      "inputs": ["$TURBO_DEFAULT$"]
+    },
+    // The secrets check scans the git history, not the files: hashed on the commit it scans. Both tasks
+    // run tools that are not npm packages, hashed on their versions. scripts/turbo.sh sets these variables.
+    "//#secrets:check": {
+      "env": ["PITRUS_GIT_HEAD", "PITRUS_GITLEAKS_VERSION"],
+      "inputs": [".gitleaks.toml", "scripts/secrets.sh"]
+    },
+    "//#workflows:check": {
+      "env": ["PITRUS_ACTIONLINT_VERSION", "PITRUS_ZIZMOR_VERSION", "PITRUS_SHELLCHECK_VERSION"],
+      "inputs": [".github/**", "scripts/workflows.sh"]
+    }
+  }
+}

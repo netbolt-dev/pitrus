@@ -1,0 +1,37 @@
+{
+  "$schema": "../../node_modules/turbo/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    // The interface shows the logo of docs/logo, outside the package.
+    "build": {
+      "inputs": ["$TURBO_DEFAULT$", "!src/**/*.test.ts", "$TURBO_ROOT$/tsconfig.base.json", "$TURBO_ROOT$/docs/logo/**"]
+    },
+    // The interface with the gallery of the kit (src/gallery), for the end-to-end tests of the kit: never shipped.
+    "build:gallery": {
+      "dependsOn": ["^build"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "!src/**/*.test.ts",
+        "$TURBO_ROOT$/tsconfig.base.json",
+        "$TURBO_ROOT$/docs/logo/**"
+      ],
+      "outputs": ["dist-gallery/**"]
+    },
+    // test/eslint-config.test.ts runs the configuration of ESLint at the root.
+    "test": {
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/tsconfig.base.json", "$TURBO_ROOT$/eslint.config.js"]
+    },
+    // The end-to-end tests: the built server serving the built interface, in Chromium (e2e/playwright.config.ts).
+    // Apart from `pnpm check`, which stays fast: `pnpm e2e`. Never cached: they test a running system.
+    "e2e": {
+      "dependsOn": ["build", "build:gallery", "@pitrus/server#build", "@pitrus/server#build:e2e"],
+      "cache": false
+    },
+    // The screenshots of the public site (e2e/screenshots.spec.ts), written into apps/site/src/public/screens:
+    // `pnpm screenshots`. Never cached: they picture a running system.
+    "screenshots": {
+      "dependsOn": ["build", "@pitrus/server#build:e2e"],
+      "cache": false
+    }
+  }
+}

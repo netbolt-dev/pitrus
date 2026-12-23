@@ -1,0 +1,18 @@
+# Pitrus, the interface alone: it installs the agent of each server itself, from the first database protected there.
+services:
+  pitrus:
+    # TODO(V7): the digest of the release.
+    image: ghcr.io/netbolt-dev/pitrus-server:1.0.0@sha256:0000000000000000000000000000000000000000000000000000000000000000
+    restart: unless-stopped
+    expose:
+      - "3000"
+    environment:
+      - PITRUS_ORIGIN=${PITRUS_ORIGIN}
+      - PITRUS_SETUP_TOKEN=${PITRUS_SETUP_TOKEN}
+      # Only the proxy of Dokploy may tell the address of a client.
+      - PITRUS_TRUST_PROXY=dokploy-traefik
+    volumes:
+      - pitrus-data:/var/lib/pitrus
+
+volumes:
+  pitrus-data: {}

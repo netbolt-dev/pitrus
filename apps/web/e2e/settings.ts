@@ -1,0 +1,118 @@
+// Shared by the configuration and the tests: each language runs against its own server.
+import { fileURLToPath } from "node:url";
+
+export const SETUP_TOKEN = "e2e-setup-token-0123456789abcdefghijklmnopqrstuvwxyz";
+
+/** The languages of the whole suite. */
+export const LANGUAGES = [
+  { name: "en", locale: "en-US", port: 4301 },
+  { name: "fr", locale: "fr-FR", port: 4302 },
+] as const;
+
+/** Every language of the interface: the suites that open each screen run in all of them (docs/adr/0043). */
+export const EVERY_LANGUAGE = [...LANGUAGES, { name: "es", locale: "es-ES", port: 4303 }] as const;
+
+/**
+ * The suites, each against servers of its own, one per language, on an empty tool data: the journeys of one suite
+ * do not see the accounts of the other. A project is named after its language, and its suite after the first. A
+ * suite runs in the languages of the whole suite, or in every language.
+ */
+export const SUITES = [
+  { prefix: "", file: "interface.spec.ts", portOffset: 0, webRoot: "dist", entry: "dist/main.js" },
+  { prefix: "keys-", file: "keys.spec.ts", portOffset: 10, webRoot: "dist", entry: "dist/main.js" },
+  { prefix: "tool-backup-", file: "tool-backup.spec.ts", portOffset: 50, webRoot: "dist", entry: "dist/main.js" },
+  // The kit, on its gallery: the build of the interface made with it (build:gallery), served by the same server.
+  { prefix: "kit-", file: "kit.spec.ts", portOffset: 20, webRoot: "dist-gallery", entry: "dist/main.js" },
+  // The procedures, against the development entry of the server: a fake platform, a bucket in memory, a fake agent.
+  { prefix: "procedures-", file: "procedures.spec.ts", portOffset: 30, webRoot: "dist", entry: "dist-e2e/e2e.js" },
+  { prefix: "manual-", file: "manual.spec.ts", portOffset: 40, webRoot: "dist", entry: "dist-e2e/e2e.js" },
+  // The switchovers of a restored database, against the same development entry.
+  { prefix: "switchovers-", file: "switchovers.spec.ts", portOffset: 80, webRoot: "dist", entry: "dist-e2e/e2e.js" },
+  // A development server that calls one public host in clear (docs/adr/0034), which every page warns of.
+  {
+    prefix: "clear-",
+    file: "clear-outbound.spec.ts",
+    portOffset: 60,
+    webRoot: "dist",
+    entry: "dist/main.js",
+    env: { PITRUS_ALLOW_CLEAR_OUTBOUND_HOSTS: "203.0.113.7" },
+  },
+  // A server that refuses to start (docs/adr/0038): the origin over plain HTTP that the domain of a template is.
+  {
+    prefix: "refused-",
+    file: "refused.spec.ts",
+    portOffset: 70,
+    webRoot: "dist",
+    entry: "dist/main.js",
+    env: { PITRUS_ORIGIN: "http://pitrus-0a1b2c-203-0-113-5.sslip.io" },
+    every: true,
+  },
+  // Each screen in each language, none with a text left in English or past its place, against the development entry.
+  {
+    prefix: "screens-",
+    file: "screens.spec.ts",
+    portOffset: 90,
+    webRoot: "dist",
+    entry: "dist-e2e/e2e.js",
+    every: true,
+  },
+] as const;
+
+type Language = (typeof EVERY_LANGUAGE)[number];
+
+/** The languages a suite runs in. */
+export function languagesOf(suite: (typeof SUITES)[number]): readonly Language[] {
+  return "every" in suite ? EVERY_LANGUAGE : LANGUAGES;
+}
+
+/** The platform key of the fake platform of the procedures' server. */
+export const PLATFORM_KEY = "e2e-platform-key-0123456789abcdefghij";
+
+/** The suite of a project, from its name. */
+function suiteOf(project: string): (typeof SUITES)[number] {
+  return SUITES.find((suite) => suite.prefix !== "" && project.startsWith(suite.prefix)) ?? SUITES[0];
+}
+
+/** The language of a project, from its name. */
+export function languageOf(project: string): Language {
+  const name = project.slice(suiteOf(project).prefix.length);
+  return EVERY_LANGUAGE.find((language) => language.name === name) ?? EVERY_LANGUAGE[0];
+}
+
+/** The port of the server of a project. */
+export function portOf(project: string): number {
+  return languageOf(project).port + suiteOf(project).portOffset;
+}
+
+/**
+ * Where the screenshots of the public site go (screenshots.spec.ts): the public folder of the site, served at /screens/,
+ * or PITRUS_SCREENS_DIR.
+ */
+export const SCREENS_DIR =
+  process.env.PITRUS_SCREENS_DIR ?? fileURLToPath(new URL("../../site/src/public/screens", import.meta.url));
+
+/**
+ * Where the sizes of the screenshots go, in CSS pixels, by screen: beside the site's configuration, which gives them to
+ * its images, or into PITRUS_SCREENS_DIR with the pictures.
+ */
+export const SCREENS_SIZES =
+  process.env.PITRUS_SCREENS_DIR === undefined
+    ? fileURLToPath(new URL("../../site/.vitepress/screens.json", import.meta.url))
+    : `${process.env.PITRUS_SCREENS_DIR}/screens.json`;
+
+/**
+ * The size of the window of the screenshots, in CSS pixels: tall enough for the tallest slide of the restore's
+ * carousel under the top bar, its dialog in the middle of it.
+ */
+export const SCREENS_VIEWPORT = { width: 1280, height: 1000 };
+
+/**
+ * Has Playwright stop its servers when it is told to end (SIGTERM), as by turbo cancelling a task or a script stopping
+ * the run, as it does when it is interrupted (SIGINT): otherwise they outlive it and keep their ports. For the main
+ * process alone, called from a configuration, which the workers read too.
+ */
+export function stopServersOnTerm(): void {
+  if (process.env.TEST_WORKER_INDEX === undefined) {
+    process.once("SIGTERM", () => process.kill(process.pid, "SIGINT"));
+  }
+}

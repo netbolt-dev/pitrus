@@ -1,0 +1,50 @@
+// Renovate keeps the dependencies, the pinned actions, the tools and images of the workflows, and the images of the
+// PostgreSQL engine's integration tests up to date.
+{
+  $schema: "https://docs.renovatebot.com/renovate-schema.json",
+  // customManagers:githubActionsVersions reads each "<NAME>_VERSION" variable of a workflow that follows a
+  // "# renovate:" comment: the tools of ci.yml, buildx in release.yml. Renovate cannot compute a checksum: when it
+  // raises one of them, the CI fails until the SHA-256 next to it is updated by hand, from the release.
+  extends: ["config:best-practices", "customManagers:githubActionsVersions"],
+  // Same delay as minimumReleaseAge in pnpm-workspace.yaml: no version younger than three days.
+  minimumReleaseAge: "3 days",
+  // The prototype is frozen: never update it.
+  ignorePaths: ["**/node_modules/**", "prototype/**"],
+  postUpdateOptions: ["pnpmDedupe"],
+  lockFileMaintenance: { enabled: true },
+  customManagers: [
+    {
+      // Each "<NAME>_IMAGE: <image>:<tag>@<digest>" variable of a workflow that follows a "# renovate:" comment: the
+      // build tools of release.yml. Renovate raises the tag and the digest together.
+      customType: "regex",
+      managerFilePatterns: ["/(^|/)\\.github/workflows/[^/]+\\.ya?ml$/"],
+      matchStrings: [
+        "# renovate: datasource=(?<datasource>docker) depName=(?<depName>\\S+?)(?: versioning=(?<versioning>\\S+?))?\\s+[A-Z0-9_]+_IMAGE:\\s*\\S+?:(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[a-f0-9]{64})\\s",
+      ],
+    },
+    {
+      // The PostgreSQL images of the integration tests of the PostgreSQL engine and of the agent, the official ones
+      // and the PostGIS, pgvector and TimescaleDB ones, "<image>:<tag>@<digest>" in their test/images.ts. Renovate
+      // raises the digest of each tag; the tag, a major version the tests cover, changes by hand only (rule below).
+      customType: "regex",
+      managerFilePatterns: ["/(^|/)packages/engine-postgres/test/images\\.ts$/", "/(^|/)apps/agent/test/images\\.ts$/"],
+      matchStrings: [
+        '"(?<depName>postgres|postgis/postgis|pgvector/pgvector|timescale/timescaledb):(?<currentValue>[^@"]+)@(?<currentDigest>sha256:[a-f0-9]{64})"',
+      ],
+      datasourceTemplate: "docker",
+      versioningTemplate: "docker",
+    },
+  ],
+  packageRules: [
+    {
+      matchFileNames: ["packages/engine-postgres/test/images.ts", "apps/agent/test/images.ts"],
+      matchUpdateTypes: ["major", "minor", "patch"],
+      enabled: false,
+    },
+    {
+      // typescript-eslint supports TypeScript below 6.1 only.
+      matchPackageNames: ["typescript"],
+      allowedVersions: "<6.1.0",
+    },
+  ],
+}

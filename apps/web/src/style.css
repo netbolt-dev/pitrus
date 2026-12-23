@@ -1,0 +1,337 @@
+/*
+ * The theme of the interface (docs/architecture.md, section 9.1; docs/adr/0025): the two tones of the logo on warm
+ * neutrals, dark and light, Geist for the interface and Geist Mono for the data. Every colour, radius and shadow is a
+ * custom property here, one set per theme; the components of src/kit read them and nothing else.
+ *
+ * The theme follows the system until the person picks one (src/kit/theme.ts sets data-theme on <html>).
+ */
+
+:root,
+:root[data-theme="dark"] {
+  --bg: #0d0c0b;
+  --surface: #141210;
+  --raised: #1b1916;
+  --hover: #221f1c;
+  --line: #2a2622;
+  --line-strong: #3b3631;
+  --text: #eeeae6;
+  /*
+   * Two greys, one rule for the whole kit: --muted for every text a person reads beside the main one (labels, notes,
+   * counts, the heads of a table, tags, hints); --subtle only for what is not read as text (icons, separators,
+   * placeholders, values that cannot be chosen).
+   */
+  --muted: #a59d95;
+  --subtle: #8c847c;
+  /* The orange of the logo as text and links: on a dark ground, the orange itself. */
+  --accent-text: #e8731f;
+  --accent-hover: #f5b27a;
+  --ok: #4cc38a;
+  --warn: #e5b53b;
+  --err: #f27a70;
+  --info: #6ea8f7;
+  --overlay: rgb(0 0 0 / 62%);
+  --shadow: 0 16px 48px rgb(0 0 0 / 55%);
+  --tooltip-bg: #eeeae6;
+  --tooltip-text: #0d0c0b;
+  color-scheme: dark;
+}
+
+:root[data-theme="light"] {
+  --bg: #faf9f7;
+  --surface: #ffffff;
+  --raised: #f4f2ef;
+  --hover: #efece8;
+  --line: #e6e2dd;
+  --line-strong: #d3cdc6;
+  --text: #1a1714;
+  --muted: #625b54;
+  --subtle: #776f67;
+  /* On a light ground, orange text goes to the 700 of the scale to keep 4.5:1. */
+  --accent-text: #a54b0e;
+  --accent-hover: #7c390d;
+  --ok: #1e7f4f;
+  --warn: #8a5e00;
+  --err: #c0362c;
+  --info: #2160c4;
+  --overlay: rgb(26 23 20 / 34%);
+  --shadow: 0 16px 48px rgb(26 23 20 / 18%);
+  --tooltip-bg: #1a1714;
+  --tooltip-text: #faf9f7;
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) {
+    --bg: #faf9f7;
+    --surface: #ffffff;
+    --raised: #f4f2ef;
+    --hover: #efece8;
+    --line: #e6e2dd;
+    --line-strong: #d3cdc6;
+    --text: #1a1714;
+    --muted: #625b54;
+    --subtle: #776f67;
+    --accent-text: #a54b0e;
+    --accent-hover: #7c390d;
+    --ok: #1e7f4f;
+    --warn: #8a5e00;
+    --err: #c0362c;
+    --info: #2160c4;
+    --overlay: rgb(26 23 20 / 34%);
+    --shadow: 0 16px 48px rgb(26 23 20 / 18%);
+    --tooltip-bg: #1a1714;
+    --tooltip-text: #faf9f7;
+    color-scheme: light;
+  }
+}
+
+:root {
+  /* The same in both themes: the fill of the logo's orange, and the ink set on it. */
+  --accent: #e8731f;
+  --accent-soft: #f5b27a;
+  --on-accent: #1a0f06;
+  --radius-sm: 4px;
+  --radius: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --font: "Geist Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, "SFMono-Regular", monospace;
+  font-family: var(--font);
+  font-size: 14px;
+  line-height: 22px;
+  color: var(--text);
+  background: var(--bg);
+  -webkit-font-smoothing: antialiased;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+}
+
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+
+a {
+  color: var(--accent-text);
+}
+
+a:hover {
+  color: var(--accent-hover);
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+code,
+kbd,
+samp {
+  font-family: var(--font-mono);
+}
+
+/* Data in a fixed pitch, with tabular figures: times, sizes, identifiers. */
+.mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.subtle {
+  color: var(--subtle);
+}
+
+.small {
+  font-size: 13px;
+  line-height: 20px;
+}
+
+/* For assistive technologies only. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* A text of a page that explains, at most one or two lines. */
+/* The link that skips to the content, first in the page, seen only once focused. */
+.skip {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 100;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--accent);
+  color: var(--on-accent);
+  transform: translateY(-200%);
+}
+
+.skip:focus {
+  transform: none;
+}
+
+.lead {
+  color: var(--muted);
+  max-width: 640px;
+}
+
+/* A row of actions: the main one last, at the right of the others. */
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.stack-sm {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 16px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Shared by the floating parts of the kit (src/kit): menus, lists, popovers, dialogs. The only shadow allowed. */
+.ui-floating {
+  z-index: 50;
+  min-width: 180px;
+  padding: 4px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow);
+}
+
+.ui-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 32px;
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  cursor: pointer;
+  user-select: none;
+  outline: none;
+}
+
+.ui-option[data-highlighted] {
+  background: var(--hover);
+}
+
+.ui-option[data-disabled] {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.ui-option__label {
+  flex: 1;
+  min-width: 0;
+}
+
+.ui-option__meta {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.ui-option__check {
+  width: 14px;
+  color: var(--accent-text);
+}
+
+.ui-separator {
+  height: 1px;
+  margin: 4px 0;
+  background: var(--line);
+}
+
+/* The part of an option that matches what was typed. */
+.ui-match {
+  background: none;
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
+/* A button with an icon alone (UiIconButton), also the close button of dialogs and the trigger of menus. */
+.ui-icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.ui-icon-button--sm {
+  width: 28px;
+  height: 28px;
+}
+
+.ui-icon-button--bordered {
+  border-color: var(--line);
+}
+
+.ui-icon-button:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.ui-icon-button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}

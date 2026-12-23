@@ -1,0 +1,35 @@
+# Git hooks, installed into .git/hooks by `pnpm install` (the prepare script).
+#
+# .git/hooks is shared by every worktree of the repository. Each hook runs the lefthook of the
+# checkout it fires in, from that checkout's node_modules. Where dependencies are not installed,
+# it says so and lets git go on: a hook never downloads anything.
+lefthook: "test -x node_modules/.bin/lefthook || { echo 'lefthook: dependencies not installed in this checkout, git hooks skipped' >&2; exit 0; }; OTEL_SDK_DISABLED=true node_modules/.bin/lefthook"
+# Hooks change only through `pnpm install`, never on their own while running.
+no_auto_install: true
+glob_matcher: doublestar
+telemetry:
+  metrics: false
+
+pre-commit:
+  # A merge or a rebase replays commits that were checked when they were made.
+  skip:
+    - merge
+    - rebase
+  parallel: true
+  jobs:
+    - name: format
+      glob: "**/*.{cjs,css,cts,html,js,json,json5,jsonc,md,mjs,mts,ts,tsx,vue,yaml,yml}"
+      run: node_modules/.bin/prettier --check --no-error-on-unmatched-pattern {staged_files}
+      fail_text: "Run pnpm format, stage the result and commit again."
+    - name: secrets
+      run: >-
+        command -v gitleaks >/dev/null 2>&1 || { echo 'gitleaks is required: see CONTRIBUTING.md' >&2; exit 1; };
+        gitleaks git --pre-commit --staged --redact --no-banner --verbose
+
+commit-msg:
+  # A merge commit is never refused, whatever its message.
+  skip:
+    - merge
+  jobs:
+    - name: commitlint
+      run: node_modules/.bin/commitlint --edit {1}

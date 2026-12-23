@@ -1,0 +1,36 @@
+{
+  "name": "@pitrus/storage-s3",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Object storage port for S3-compatible buckets: a minimal client signed with AWS Signature Version 4, streamed multipart uploads",
+  "license": "Apache-2.0",
+  "type": "module",
+  "files": [
+    "dist"
+  ],
+  "exports": {
+    ".": {
+      "@pitrus/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc --project tsconfig.build.json",
+    "typecheck": "tsc --project tsconfig.json",
+    "lint": "eslint --max-warnings=0 .",
+    "test": "vitest run",
+    "test:integration": "vitest run --config vitest.integration.config.ts"
+  },
+  "dependencies": {
+    "@pitrus/core": "workspace:*",
+    "undici": "8.14.1"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "testcontainers": "12.2.3",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vitest": "catalog:"
+  }
+}

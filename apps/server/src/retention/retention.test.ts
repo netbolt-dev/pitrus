@@ -1,0 +1,1017 @@
+import {
+  ageStreamEncryption,
+  agentId,
+  agentKey,
+  backupKey,
+  basisKey,
+  certifyAgent,
+  type ChainId,
+  chainId,
+  ChainIndexWriter,
+  databaseId,
+  deriveCertificationKey,
+  type IndexEntry,
+  indexPartKey,
+  type KeyPair,
+  lineage,
+  logPosition,
+  parseDigest,
+  sealedKeyKey,
+  segmentKey,
+  SigningKey,
+  stateKey,
+  type StorageInspection,
+  timeRange,
+  writeAgentState,
+} from "@pitrus/core";
+import { FakeEngine, MemoryObjectStorage } from "@pitrus/core/testing";
+import { S3StorageError } from "@pitrus/storage-s3";
+import { eq } from "drizzle-orm";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import type { Database } from "../database/database.js";
+import { DATABASE as TOOL_DATA } from "../database/database.module.js";
+import { agents, monitoring as monitoring_, protectedDatabases } from "../database/schema.js";
+import { AuditLogService } from "../audit/audit-log.service.js";
+
+import {
+  code,
+  confirmed,
+  createAccountKey,
+  createMasterKey,
+  firstAdmin,
+  type Admin,
+} from "../keys/keys.test-support.js";
+import type { MonitoringPorts } from "../monitoring/monitoring.ports.js";
+import { MonitoringService } from "../monitoring/monitoring.service.js";
+import { app, clock, startServerWith, stopServer } from "../server.test-support.js";
+import { SettingsService } from "../settings/settings.service.js";
+import { RETENTION_EVERY, RETENTION_GRACE, RetentionService } from "./retention.service.js";
+
+// The retention of the interface against a repository written in memory as an agent writes it (docs/adr/0035): what
+// it deletes when Pitrus deletes, and when it deletes nothing; what it tells the monitoring of the absences; what a
+// change of the retention would delete, and the confirmation it then asks for.
+
+const AGENT = agentId("agent-1");
+const DATABASE = databaseId("orders");
+const LINEAGE = lineage("1");
+const DIGEST = parseDigest(`sha256:${"ab".repeat(32)}`);
+const DAY = 86_400_000;
+const engine = new FakeEngine({ versions: ["1"] });
+const chainKey = await ageStreamEncryption.generateKeyPair();
+
+const storage = { current: new MemoryObjectStorage() };
+/** What the check of the key finds, as the test sets it. */
+let found: Omit<StorageInspection, "checkedAt"> = {};
+let inspections = 0;
+let inspectionFails = false;
+const ports: MonitoringPorts = {
+  storage: () => storage.current,
+  inspect: (_access, _rule, now) => {
+    inspections += 1;
+    if (inspectionFails) return Promise.reject(new Error("The storage could not be reached."));
+    return Promise.resolve({ ...found, checkedAt: now });
+  },
+  send: () => Promise.resolve(),
+  engine: (name) => (name === engine.name ? engine : undefined),
+};
+
+let admin: Admin;
+let master: KeyPair;
+let signingKey: SigningKey;
+
+beforeEach(async () => {
+  storage.current = new MemoryObjectStorage();
+  found = { deletes: true, erases: false, versioning: "enabled" };
+  inspections = 0;
+  inspectionFails = false;
+  signingKey = SigningKey.generate();
+  await startServerWith(ports);
+  admin = await firstAdmin();
+  master = await createMasterKey(admin, await createAccountKey(admin));
+});
+afterEach(stopServer);
+
+const ACTOR = { account: { id: "account-test", name: "Test" }, ipAddress: "127.0.0.1" };
+const STORAGE = {
+  endpoint: "https://storage.invalid",
+  region: "test",
+  bucket: "bucket",
+  prefix: "pitrus",
+  pathStyle: true,
+  accessKeyId: "access",
+  secretAccessKey: "secret-key-of-the-storage",
+} as const;
+
+/** The path of the installation in its bucket, typed when Pitrus cannot tell which databases a change deletes from. */
+const PATH = `${STORAGE.bucket}/${STORAGE.prefix}`;
+
+async function configure(retention: "lifecycle_rules" | "pitrus_deletes" | "keep_everything", keepDays = 1) {
+  await app.get(SettingsService).setStorage(ACTOR, { ...STORAGE, retention, keepDays });
+}
+
+function retention(): RetentionService {
+  return app.get(RetentionService);
+}
+
+function monitoring(): MonitoringService {
+  return app.get(MonitoringService);
+}
+
+function before(minutes: number): Date {
+  return new Date(clock.now().getTime() - minutes * 60_000);
+}
+
+const position = (at: number) => logPosition(`${LINEAGE}/${String(at).padStart(12, "0")}`);
+
+/**
+ * Writes a chain as the agent writes it: a full backup from `from` minutes before now, two minutes long, then
+ * `segments` segments a minute each, its index written a minute after the last; closed or not. Returns its keys.
+ */
+async function writeChain(options: {
+  readonly chain: ChainId;
+  readonly from: number;
+  readonly segments: number;
+  readonly firstPosition: number;
+  readonly closed: boolean;
+}): Promise<string[]> {
+  const { chain, from } = options;
+  const keys: string[] = [];
+  const put = async (key: string) => {
+    await storage.current.put(key, new Uint8Array([1, 2, 3]));
+    keys.push(key);
+  };
+  const object = { size: 3, digest: DIGEST, encryptedWith: chain };
+  await put(sealedKeyKey(AGENT, DATABASE, chain));
+  const start = options.firstPosition;
+  const entries: IndexEntry[] = [
+    {
+      place: "backup",
+      number: 0,
+      kind: "full",
+      form: "physical",
+      start: position(start),
+      end: position(start + 5),
+      times: timeRange(before(from), before(from - 2)),
+      ...object,
+    },
+    { place: "basis", number: 0, ...object },
+  ];
+  await put(backupKey(AGENT, DATABASE, chain, 0));
+  await put(basisKey(AGENT, DATABASE, chain, 0));
+  for (let minute = 0; minute < options.segments; minute++) {
+    const name = `seg-${String(start + minute).padStart(6, "0")}`;
+    await put(segmentKey(AGENT, DATABASE, LINEAGE, name, chain));
+    const received = timeRange(before(from - 2 - minute), before(from - 3 - minute));
+    entries.push({
+      place: "segment",
+      name,
+      start: position(start + minute * 10),
+      end: position(start + minute * 10 + 10),
+      received,
+      changes: received,
+      ...object,
+    });
+  }
+  const writer = ChainIndexWriter.start(
+    { agent: AGENT, database: DATABASE, chain },
+    {
+      engine: { name: engine.name, version: "1" },
+      lineage: LINEAGE,
+      chainKey: chainKey.publicKey,
+      sealedKey: { size: 3, digest: DIGEST },
+      databaseName: "Orders",
+    },
+    signingKey,
+  );
+  const part = writer.write(entries, before(from - 3 - options.segments), options.closed);
+  await storage.current.put(part.key, part.bytes);
+  keys.push(part.key);
+  return keys;
+}
+
+/** Writes the agent, certified, and its state naming the chains given. */
+async function writeAgent(chains: readonly ChainId[]): Promise<void> {
+  await storage.current.put(
+    agentKey(AGENT),
+    certifyAgent(
+      { agent: AGENT, signingKey: signingKey.verifyingKey, issued: before(10 * 24 * 60) },
+      deriveCertificationKey(master.privateKey),
+    ),
+  );
+  await storage.current.put(
+    stateKey(AGENT),
+    writeAgentState(
+      {
+        agent: AGENT,
+        sequence: Math.floor(clock.now().getTime() / 1000),
+        written: before(1),
+        databases: [
+          {
+            database: DATABASE,
+            chains: chains.map((chain) => ({ chain, parts: 1 })),
+            lastUpload: before(1),
+            uploadLagSeconds: 4,
+          },
+        ],
+      },
+      signingKey,
+    ),
+  );
+}
+
+const OLD = chainId("c-old");
+const NEW = chainId("c-new");
+
+/** An old chain, closed two days ago, and the current one, open since an hour: with a day kept, the old one goes. */
+async function twoChains(): Promise<{ old: string[]; current: string[] }> {
+  const old = await writeChain({ chain: OLD, from: 2 * 24 * 60 + 60, segments: 10, firstPosition: 0, closed: true });
+  const current = await writeChain({ chain: NEW, from: 60, segments: 50, firstPosition: 1000, closed: false });
+  await writeAgent([OLD, NEW]);
+  return { old, current };
+}
+
+/** A storage that fails to delete a key given, or calls a test's hook before each deletion. */
+class FailingStorage extends MemoryObjectStorage {
+  failOn: string | undefined;
+  failWith: Error = new Error("The storage failed.");
+  beforeDelete: ((key: string) => Promise<void>) | undefined;
+  override async delete(key: string): Promise<void> {
+    await this.beforeDelete?.(key);
+    if (key === this.failOn) throw this.failWith;
+    return super.delete(key);
+  }
+}
+
+/** The registry's agent and its database, protected, as the procedures write them. */
+function registered(state: "protected" | "abandoned"): void {
+  const tool = app.get<Database>(TOOL_DATA);
+  const at = clock.now().toISOString();
+  tool
+    .insert(agents)
+    .values({
+      id: AGENT,
+      resourceName: `pitrus-agent-${AGENT}`,
+      serverRef: "server-1",
+      serverName: "server",
+      verifyingKey: "unused",
+      image: "registry.test/pitrus/agent:1",
+      state: "installed",
+      createdAt: at,
+      updatedAt: at,
+    })
+    .run();
+  tool
+    .insert(protectedDatabases)
+    .values({
+      id: DATABASE,
+      agentId: AGENT,
+      platformRef: "orders-ref",
+      name: "orders",
+      engine: engine.name,
+      version: "1",
+      host: "orders",
+      port: 5432,
+      replicationUser: "pitrus",
+      passwordGeneration: 0,
+      state,
+      createdAt: at,
+      updatedAt: at,
+    })
+    .run();
+}
+
+/** An only chain, closed two days ago: of a database still protected, it stays. */
+async function onlyChain(): Promise<string[]> {
+  const keys = await writeChain({ chain: OLD, from: 2 * 24 * 60 + 60, segments: 10, firstPosition: 0, closed: true });
+  await writeAgent([OLD]);
+  return keys;
+}
+
+async function present(keys: readonly string[]): Promise<string[]> {
+  const listed = new Set<string>();
+  for await (const key of storage.current.list("")) listed.add(key);
+  return keys.filter((key) => listed.has(key));
+}
+
+describe("the retention, when Pitrus deletes", () => {
+  it("deletes nothing in the 24 hours after the choice, then the chains the kept duration lets go", async () => {
+    await configure("pitrus_deletes");
+    clock.advance(23 * 60 * 60_000);
+    const { old, current } = await twoChains();
+
+    await monitoring().check();
+    expect(await present(old)).toEqual(old);
+    expect(retention().status().deletingFrom).toEqual(new Date(clock.now().getTime() + 60 * 60_000));
+
+    clock.advance(60 * 60_000);
+    await writeAgent([OLD, NEW]);
+    await monitoring().check();
+
+    expect(await present(old)).toEqual([]);
+    expect(await present(current)).toEqual(current);
+    const status = retention().status();
+    expect(status.lastRunAt).toEqual(clock.now());
+    expect(status.failure).toBeUndefined();
+  });
+
+  it("explains the chain it deleted to the monitoring, which neither shows nor alerts on it", async () => {
+    await configure("pitrus_deletes");
+    clock.advance(DAY);
+    await twoChains();
+    await monitoring().check();
+    // The agent has not noticed yet: its state still names the chain deleted.
+    clock.advance(60_000);
+    await writeAgent([OLD, NEW]);
+
+    const snapshot = await monitoring().check();
+
+    expect(snapshot.watch?.issues).toEqual([]);
+    expect(snapshot.alerts.filter((alert) => alert.kind === "repository-damaged")).toEqual([]);
+    expect(snapshot.watch?.agents[0]?.databases[0]?.window?.ranges.length).toBe(1);
+
+    expect(deletedChains()).toEqual([`${AGENT}/${DATABASE}/${OLD}`]);
+
+    // Once the agent forgot it, so does the record of the chains deleted.
+    clock.advance(60_000);
+    await writeAgent([NEW]);
+    expect((await monitoring().check()).watch?.issues).toEqual([]);
+    expect(deletedChains()).toEqual([]);
+  });
+
+  it("deletes once a day", async () => {
+    await configure("pitrus_deletes");
+    clock.advance(DAY);
+    await writeChain({ chain: NEW, from: 60, segments: 50, firstPosition: 1000, closed: false });
+    await writeAgent([NEW]);
+    await monitoring().check();
+    const first = retention().status().lastRunAt;
+    expect(first).toEqual(clock.now());
+
+    clock.advance(RETENTION_EVERY - 60_000);
+    await writeAgent([NEW]);
+    await monitoring().check();
+    expect(retention().status().lastRunAt).toEqual(first);
+
+    clock.advance(60_000);
+    await writeAgent([NEW]);
+    await monitoring().check();
+    expect(retention().status().lastRunAt).toEqual(clock.now());
+  });
+
+  it("deletes nothing with a key that may not delete, and says so", async () => {
+    found = { deletes: false };
+    await configure("pitrus_deletes");
+    clock.advance(DAY);
+    const { old } = await twoChains();
+
+    await monitoring().check();
+
+    expect(await present(old)).toEqual(old);
+    expect(retention().status().failure).toBe("refused");
+    expect(retention().historyUnprotected()).toBe(true);
+  });
+
+  it("deletes nothing past an old chain left open, and names its database", async () => {
+    await configure("pitrus_deletes");
+    clock.advance(DAY);
+    const old = await writeChain({ chain: OLD, from: 2 * 24 * 60 + 60, segments: 10, firstPosition: 0, closed: false });
+    await writeChain({ chain: NEW, from: 60, segments: 50, firstPosition: 1000, closed: false });
+    await writeAgent([OLD, NEW]);
+
+    await monitoring().check();
+
+    expect(await present(old)).toEqual(old);
+    expect(retention().status().blocked).toEqual([{ agent: AGENT, database: DATABASE, chains: [OLD] }]);
+  });
+});
+
+describe("the retention, when Pitrus deletes, cut short or changed", () => {
+  it("resumes a deletion cut short between the parts of an index, and explains what it left", async () => {
+    const failing = new FailingStorage();
+    storage.current = failing;
+    await configure("pitrus_deletes");
+    clock.advance(DAY);
+    // An old chain of two parts, the second closing it; the current one, open.
+    const writer = ChainIndexWriter.start(
+      { agent: AGENT, database: DATABASE, chain: OLD },
+      {
+        engine: { name: engine.name, version: "1" },
+        lineage: LINEAGE,
+        chainKey: chainKey.publicKey,
+        sealedKey: { size: 3, digest: DIGEST },
+        databaseName: "Orders",
+      },
+      signingKey,
+    );
+    const object = { size: 3, digest: DIGEST, encryptedWith: OLD };
+    await failing.put(sealedKeyKey(AGENT, DATABASE, OLD), new Uint8Array([1, 2, 3]));
+    await failing.put(backupKey(AGENT, DATABASE, OLD, 0), new Uint8Array([1, 2, 3]));
+    await failing.put(basisKey(AGENT, DATABASE, OLD, 0), new Uint8Array([1, 2, 3]));
+    const from = 3 * 24 * 60;
+    const part0 = writer.write(
+      [
+        {
+          place: "backup",
+          number: 0,
+          kind: "full",
+          form: "physical",
+          start: position(0),
+          end: position(5),
+          times: timeRange(before(from), before(from - 2)),
+          ...object,
+        },
+        { place: "basis", number: 0, ...object },
+      ],
+      before(from - 3),
+      false,
+    );
+    await failing.put(part0.key, part0.bytes);
+    const part1 = writer.write([], before(from - 4), true);
+    await failing.put(part1.key, part1.bytes);
+    await writeChain({ chain: NEW, from: 60, segments: 50, firstPosition: 1000, closed: false });
+    await writeAgent([OLD, NEW]);
+
+    failing.failOn = part0.key;
+    await monitoring().check();
+    expect(retention().status().failure).toBe("storage");
+    expect(await present([part0.key, part1.key])).toEqual([part0.key]);
+
+    failing.failOn = undefined;
+    clock.advance(RETENTION_EVERY);
+    await writeAgent([OLD, NEW]);
+    const after = await monitoring().check();
+    expect(after.watch?.issues).toEqual([]);
+    expect(after.alerts).toEqual([]);
+    expect(await present([part0.key])).toEqual([]);
+    expect(retention().status()).toMatchObject({ blocked: [] });
+    expect(retention().status().failure).toBeUndefined();
+
+    clock.advance(60_000);
+    await writeAgent([NEW]);
+    expect((await monitoring().check()).watch?.issues).toEqual([]);
+  });
+
+  it("stops between two chains once Pitrus no longer deletes: a change of settings deletes nothing", async () => {
+    const hooked = new FailingStorage();
+    storage.current = hooked;
+    await configure("pitrus_deletes");
+    clock.advance(DAY);
+    const first = await writeChain({ chain: OLD, from: 4 * 24 * 60, segments: 5, firstPosition: 0, closed: true });
+    const second = await writeChain({
+      chain: chainId("c-older"),
+      from: 3 * 24 * 60,
+      segments: 5,
+      firstPosition: 100,
+      closed: true,
+    });
+    await writeChain({ chain: NEW, from: 60, segments: 50, firstPosition: 1000, closed: false });
+    await writeAgent([OLD, chainId("c-older"), NEW]);
+    let switched = false;
+    hooked.beforeDelete = async () => {
+      if (switched) return;
+      switched = true;
+      await configure("keep_everything");
+    };
+    await monitoring().check();
+    // The chain begun is finished, the next one is left alone.
+    expect((await present(first)).length + (await present(second)).length).toBe(first.length);
+  });
+
+  it("never finishes, under settings that keep the chain, a deletion recorded that deleted nothing", async () => {
+    const failing = new FailingStorage();
+    storage.current = failing;
+    await configure("pitrus_deletes", 1);
+    clock.advance(DAY);
+    const { old } = await twoChains();
+    failing.failOn = backupKey(AGENT, DATABASE, OLD, 0);
+    await monitoring().check();
+    expect(retention().status().failure).toBe("storage");
+    expect(await present(old)).toEqual(old);
+    // The person now keeps 30 days: the old chain, closed two days ago, is kept by the settings.
+    await configure("pitrus_deletes", 30);
+    failing.failOn = undefined;
+    clock.advance(RETENTION_GRACE + RETENTION_EVERY);
+    await writeAgent([OLD, NEW]);
+    await monitoring().check();
+    expect(await present(old)).toEqual(old);
+    expect(deletedChains()).toEqual([]);
+  });
+
+  it("resumes no deletion recorded whose full backup is still there, even through a round blind to the agent", async () => {
+    const failing = new FailingStorage();
+    storage.current = failing;
+    await configure("pitrus_deletes", 1);
+    clock.advance(DAY);
+    const { old } = await twoChains();
+    failing.failOn = backupKey(AGENT, DATABASE, OLD, 0);
+    await monitoring().check();
+    expect(await present(old)).toEqual(old);
+    await configure("pitrus_deletes", 30);
+    failing.failOn = undefined;
+    // The run falls due at a round that cannot read the agent, which shows none of its chains: the record stays,
+    // nothing goes.
+    clock.advance(RETENTION_GRACE + RETENTION_EVERY);
+    await storage.current.delete(stateKey(AGENT));
+    await storage.current.delete(agentKey(AGENT));
+    await monitoring().check();
+    expect(retention().status().failure).toBeUndefined();
+    expect(await present(old)).toEqual(old);
+    // The next round reads it: the record goes, and the settings keep the chain.
+    clock.advance(RETENTION_EVERY);
+    await writeAgent([OLD, NEW]);
+    const snapshot = await monitoring().check();
+    expect(snapshot.watch?.issues).toEqual([]);
+    expect(await present(old)).toEqual(old);
+    expect(deletedChains()).toEqual([]);
+  });
+
+  it("explains, without an alert, a chain recorded whose last object went though its answer was lost", async () => {
+    const failing = new FailingStorage();
+    storage.current = failing;
+    await configure("pitrus_deletes", 1);
+    clock.advance(DAY);
+    const { old } = await twoChains();
+    // The deletion of the index's part 0, the chain's last key, takes effect, but its answer is lost: the run fails
+    // after it, before it marks the chain done.
+    const last = indexPartKey(AGENT, DATABASE, OLD, 0);
+    expect(old).toContain(last);
+    failing.failOn = last;
+    failing.beforeDelete = async (key) => {
+      if (key === last) await MemoryObjectStorage.prototype.delete.call(failing, key);
+    };
+    await monitoring().check();
+    expect(retention().status().failure).toBe("storage");
+    expect(await present(old)).toEqual([]);
+    failing.failOn = undefined;
+    failing.beforeDelete = undefined;
+    clock.advance(RETENTION_EVERY);
+    await writeAgent([OLD, NEW]);
+    const after = await monitoring().check();
+    expect(after.watch?.issues).toEqual([]);
+    expect(after.alerts).toEqual([]);
+  });
+
+  it("alerts on an object gone of a chain recorded but intact, once Pitrus no longer deletes", async () => {
+    const failing = new FailingStorage();
+    storage.current = failing;
+    await configure("pitrus_deletes", 1);
+    clock.advance(DAY);
+    const { old } = await twoChains();
+    failing.failOn = backupKey(AGENT, DATABASE, OLD, 0);
+    await monitoring().check();
+    expect(await present(old)).toEqual(old);
+    await configure("keep_everything", 30);
+    // Someone else deletes a segment of the old chain, which Pitrus no longer deletes.
+    const segment = old.find((key) => key.includes("seg-"));
+    if (segment === undefined) throw new Error("No segment.");
+    await storage.current.delete(segment);
+    clock.advance(RETENTION_EVERY);
+    await writeAgent([OLD, NEW]);
+    const snapshot = await monitoring().check();
+    expect(snapshot.watch?.issues.map((issue) => issue.kind)).toContain("missing-object");
+  });
+
+  it("forgets no chain it deleted through a round that could not read the agent's state", async () => {
+    await configure("pitrus_deletes");
+    clock.advance(DAY);
+    await twoChains();
+    await monitoring().check();
+    expect(deletedChains()).toEqual([`${AGENT}/${DATABASE}/${OLD}`]);
+    clock.advance(60_000);
+    await storage.current.delete(stateKey(AGENT));
+    await monitoring().check();
+    clock.advance(60_000);
+    await writeAgent([OLD, NEW]);
+    const snapshot = await monitoring().check();
+    expect(snapshot.watch?.issues).toEqual([]);
+    expect(deletedChains()).toEqual([`${AGENT}/${DATABASE}/${OLD}`]);
+  });
+
+  it("tells a refusal of access from another failure of the storage", async () => {
+    const failing = new FailingStorage();
+    storage.current = failing;
+    await configure("pitrus_deletes");
+    clock.advance(DAY);
+    const { old } = await twoChains();
+    failing.failOn = old[0];
+    failing.failWith = new S3StorageError("the deletion", 403, "RequestTimeTooSkewed", "key");
+    await monitoring().check();
+    expect(retention().status().failure).toBe("storage");
+    clock.advance(RETENTION_EVERY);
+    await writeAgent([OLD, NEW]);
+    failing.failWith = new S3StorageError("the deletion", 403, "AccessDenied", "key");
+    await monitoring().check();
+    expect(retention().status().failure).toBe("refused");
+  });
+
+  it("deletes nothing in the 24 hours after a restore of the tool data, which brings back older settings", async () => {
+    await configure("pitrus_deletes");
+    clock.advance(2 * DAY);
+    const { old } = await twoChains();
+    app.get(AuditLogService).record(
+      "tool_restored",
+      { account: null, ipAddress: "127.0.0.1" },
+      {
+        backup: "backup-1",
+        created: clock.now().toISOString(),
+      },
+    );
+    await monitoring().check();
+    expect(await present(old)).toEqual(old);
+    clock.advance(RETENTION_GRACE);
+    await writeAgent([OLD, NEW]);
+    await monitoring().check();
+    expect(await present(old)).toEqual([]);
+  });
+});
+
+describe("the retention of a database no agent writes any more", () => {
+  it("deletes the only chain of an agent retired once the kept duration is past", async () => {
+    registered("protected");
+    await configure("pitrus_deletes");
+    clock.advance(DAY);
+    const old = await onlyChain();
+    await monitoring().check();
+    expect(await present(old)).toEqual(old);
+
+    monitoring().retireAgent(AGENT);
+    expect(app.get<Database>(TOOL_DATA).select({ state: agents.state }).from(agents).get()).toEqual({
+      state: "retired",
+    });
+    clock.advance(RETENTION_EVERY);
+    await writeAgent([OLD]);
+    await monitoring().check();
+    expect(await present(old)).toEqual([]);
+  });
+
+  it("deletes the only chain of a database deactivated once the kept duration is past", async () => {
+    registered("abandoned");
+    await configure("pitrus_deletes");
+    clock.advance(DAY);
+    const old = await onlyChain();
+    await monitoring().check();
+    expect(await present(old)).toEqual([]);
+  });
+});
+
+describe("the retention, when Pitrus does not delete", () => {
+  for (const choice of ["lifecycle_rules", "keep_everything"] as const) {
+    it(`deletes nothing with ${choice}`, async () => {
+      await configure(choice);
+      clock.advance(2 * DAY);
+      const { old } = await twoChains();
+
+      await monitoring().check();
+      clock.advance(RETENTION_EVERY);
+      await writeAgent([OLD, NEW]);
+      await monitoring().check();
+
+      expect(await present(old)).toEqual(old);
+      expect(retention().status().lastRunAt).toBeUndefined();
+    });
+  }
+
+  it("warns of a history unprotected until a check proves that the key may not erase it", async () => {
+    found = { deletes: true, erases: true, versioning: "enabled" };
+    await configure("lifecycle_rules");
+    // No check yet: unprotected, by prudence.
+    expect(retention().exposure()).toBe("key-unchecked");
+    await retention().inspect();
+    expect(retention().exposure()).toBe("key-erases");
+    found = { deletes: false, versioning: "enabled" };
+    await retention().inspect();
+    expect(retention().historyUnprotected()).toBe(false);
+    // A check that tells nothing of what the key may delete, an answer the storage does not give, proves nothing.
+    found = { versioning: "enabled" };
+    await retention().inspect();
+    expect(retention().exposure()).toBe("key-unchecked");
+    // A bucket that keeps no versions: a key that only writes erases by writing over.
+    found = { deletes: false, versioning: "off" };
+    await retention().inspect();
+    expect(retention().exposure()).toBe("overwrites");
+    await configure("pitrus_deletes");
+    expect(retention().exposure()).toBe("pitrus-deletes");
+    expect(await (await admin.browser.get("/api/installation")).json()).toMatchObject({ historyUnprotected: true });
+  });
+
+  it("keeps warning while the key may erase, even after a check that failed", async () => {
+    found = { deletes: true, erases: true };
+    await configure("lifecycle_rules");
+    await retention().inspect();
+    expect(retention().historyUnprotected()).toBe(true);
+    inspectionFails = true;
+    await retention().inspect();
+    expect(retention().historyUnprotected()).toBe(true);
+    expect(retention().inspection()).toMatchObject({ failed: true, deletes: true, erases: true });
+  });
+
+  it("warns after a check that failed before any concluded, and of a key not checked at its new place", async () => {
+    inspectionFails = true;
+    await configure("lifecycle_rules");
+    await retention().inspect();
+    expect(retention().exposure()).toBe("key-unchecked");
+    inspectionFails = false;
+    found = { deletes: false, versioning: "enabled" };
+    await retention().inspect();
+    expect(retention().historyUnprotected()).toBe(false);
+    // Another key: what the check found of the last one tells nothing of it.
+    await app.get(SettingsService).setStorage(ACTOR, {
+      ...STORAGE,
+      accessKeyId: "another",
+      retention: "lifecycle_rules",
+      keepDays: 1,
+    });
+    expect(retention().exposure()).toBe("key-unchecked");
+  });
+
+  it("counts a check of the same key at another bucket or prefix as no check, failed or not", async () => {
+    found = { deletes: false, versioning: "enabled" };
+    for (const place of [{ bucket: "other-bucket" }, { prefix: "other" }]) {
+      inspectionFails = false;
+      await configure("lifecycle_rules");
+      await retention().inspect();
+      expect(retention().historyUnprotected()).toBe(false);
+      await app
+        .get(SettingsService)
+        .setStorage(ACTOR, { ...STORAGE, ...place, retention: "lifecycle_rules", keepDays: 1 });
+      expect(retention().exposure()).toBe("key-unchecked");
+      // A check that fails at the new place keeps nothing of the old one.
+      inspectionFails = true;
+      await retention().inspect();
+      expect(retention().exposure()).toBe("key-unchecked");
+    }
+  });
+
+  it("checks the key once a day, and again at the next round after a check that failed", async () => {
+    await configure("lifecycle_rules");
+    await writeChain({ chain: NEW, from: 60, segments: 50, firstPosition: 1000, closed: false });
+    await writeAgent([NEW]);
+    await monitoring().check();
+    expect(inspections).toBe(1);
+    clock.advance(60 * 60_000);
+    await writeAgent([NEW]);
+    await monitoring().check();
+    expect(inspections).toBe(1);
+
+    inspectionFails = true;
+    clock.advance(DAY);
+    await writeAgent([NEW]);
+    await monitoring().check();
+    expect(inspections).toBe(2);
+    expect(retention().inspection()).toEqual({
+      checkedAt: clock.now(),
+      failed: true,
+      deletes: true,
+      erases: false,
+      versioning: "enabled",
+    });
+    inspectionFails = false;
+    clock.advance(60_000);
+    await writeAgent([NEW]);
+    await monitoring().check();
+    expect(inspections).toBe(3);
+    expect(retention().inspection()?.failed).toBeUndefined();
+  });
+
+  it("explains what the lifecycle rules expired from the first round after a start", async () => {
+    await configure("lifecycle_rules", 1);
+    found = { deletes: false, versioning: "enabled" };
+    const old = await writeChain({ chain: OLD, from: 20 * 24 * 60, segments: 10, firstPosition: 0, closed: true });
+    await writeChain({ chain: NEW, from: 60, segments: 50, firstPosition: 1000, closed: false });
+    await writeAgent([OLD, NEW]);
+    // The bucket expired the old chain's backups and segments.
+    for (const key of old.filter((key) => key.includes("/backup") || key.includes("/basis") || key.includes("seg-"))) {
+      await storage.current.delete(key);
+    }
+    const first = await monitoring().check();
+    expect(first.watch?.issues).toEqual([]);
+    expect(first.alerts).toEqual([]);
+    clock.advance(60_000);
+    await writeAgent([OLD, NEW]);
+    expect((await monitoring().check()).watch?.issues).toEqual([]);
+  });
+});
+
+describe("a change of the retention", () => {
+  it("asks for the name of each database that would lose backups the established one keeps", async () => {
+    await configure("keep_everything", 30);
+    await twoChains();
+    await monitoring().check();
+
+    const preview = await admin.browser.post("/api/retention/preview", { retention: "pitrus_deletes", keepDays: 1 });
+    expect(preview.status).toBe(200);
+    expect(await preview.json()).toMatchObject({
+      confirmation: ["Orders"],
+      databases: [{ agent: AGENT, database: DATABASE, databaseName: "Orders", chains: 1 }],
+    });
+
+    const change = { ...STORAGE, retention: "pitrus_deletes", keepDays: 1 };
+    const refused = await admin.browser.put("/api/settings/storage", change, await confirmed(admin));
+    expect(refused.status).toBe(409);
+    expect(await code(refused)).toBe("retention_confirmation_required");
+    // The bucket's name no longer confirms: every backup of the installation is in the same bucket.
+    for (const deletionConfirmation of [["other"], [STORAGE.bucket], [PATH], ["Orders", "Orders"], []]) {
+      const wrong = { ...change, deletionConfirmation };
+      expect((await admin.browser.put("/api/settings/storage", wrong, await confirmed(admin))).status).toBe(409);
+    }
+
+    const typed = { ...change, deletionConfirmation: [" Orders "] };
+    expect((await admin.browser.put("/api/settings/storage", typed, await confirmed(admin))).status).toBe(204);
+    expect(app.get(SettingsService).storage()).toMatchObject({ retention: "pitrus_deletes", keepDays: 1 });
+    // The log records that the names were typed, never the names.
+    const [entry] = app.get(AuditLogService).list({ before: undefined, limit: 1 });
+    expect(entry).toMatchObject({ action: "storage_changed", details: { namesConfirmed: true } });
+    expect(JSON.stringify(entry?.details)).not.toContain("Orders");
+  });
+
+  it("asks nothing to type when no database would lose backups, however much more Pitrus may delete", async () => {
+    await configure("keep_everything", 30);
+    await twoChains();
+    await monitoring().check();
+
+    const preview = await admin.browser.post("/api/retention/preview", { retention: "pitrus_deletes", keepDays: 3650 });
+    expect(await preview.json()).toEqual({ confirmation: [], known: true, databases: [] });
+    const change = { ...STORAGE, retention: "pitrus_deletes", keepDays: 3650 };
+    expect((await admin.browser.put("/api/settings/storage", change, await confirmed(admin))).status).toBe(204);
+    const [entry] = app.get(AuditLogService).list({ before: undefined, limit: 1 });
+    expect(entry?.details).not.toHaveProperty("namesConfirmed");
+  });
+
+  it("needs no confirmation when it deletes nothing more", async () => {
+    await configure("pitrus_deletes", 1);
+    await twoChains();
+    await monitoring().check();
+
+    const longer = { ...STORAGE, retention: "pitrus_deletes", keepDays: 30 };
+    expect((await admin.browser.put("/api/settings/storage", longer, await confirmed(admin))).status).toBe(204);
+    expect(
+      await (await admin.browser.post("/api/retention/preview", { retention: "keep_everything", keepDays: 30 })).json(),
+    ).toEqual({ confirmation: [], known: true, databases: [] });
+  });
+
+  it("asks for the path of the installation before the first round since the start, when the chains are not known", async () => {
+    await configure("keep_everything", 30);
+    await twoChains();
+    const preview = await admin.browser.post("/api/retention/preview", { retention: "pitrus_deletes", keepDays: 1 });
+    expect(await preview.json()).toEqual({ confirmation: [PATH], known: false, databases: [] });
+    const change = { ...STORAGE, retention: "pitrus_deletes", keepDays: 1 };
+    const response = await admin.browser.put("/api/settings/storage", change, await confirmed(admin));
+    expect(response.status).toBe(409);
+    const typed = { ...change, deletionConfirmation: [PATH] };
+    expect((await admin.browser.put("/api/settings/storage", typed, await confirmed(admin))).status).toBe(204);
+  });
+
+  it("asks for the confirmation of a shorter kept duration while Pitrus deletes, before any round", async () => {
+    await configure("pitrus_deletes", 30);
+    const shorter = { ...STORAGE, retention: "pitrus_deletes", keepDays: 1 };
+    const refused = await admin.browser.put("/api/settings/storage", shorter, await confirmed(admin));
+    expect(await code(refused)).toBe("retention_confirmation_required");
+    const typed = { ...shorter, deletionConfirmation: [PATH] };
+    expect((await admin.browser.put("/api/settings/storage", typed, await confirmed(admin))).status).toBe(204);
+  });
+
+  it("asks for the confirmation of a change of place saved while Pitrus deletes, either way", async () => {
+    await configure("pitrus_deletes", 1);
+    const elsewhere = { ...STORAGE, prefix: "other", retention: "pitrus_deletes", keepDays: 1 };
+    const refused = await admin.browser.put("/api/settings/storage", elsewhere, await confirmed(admin));
+    expect(await code(refused)).toBe("retention_confirmation_required");
+    // The path of the new place, whose chains no preview ever showed.
+    const typed = { ...elsewhere, deletionConfirmation: [`${STORAGE.bucket}/other`] };
+    expect((await admin.browser.put("/api/settings/storage", typed, await confirmed(admin))).status).toBe(204);
+    const back = { ...STORAGE, retention: "pitrus_deletes", keepDays: 1 };
+    const again = await admin.browser.put("/api/settings/storage", back, await confirmed(admin));
+    expect(await code(again)).toBe("retention_confirmation_required");
+  });
+
+  it("starts the 24 hours again when the place changes", async () => {
+    await configure("pitrus_deletes", 1);
+    clock.advance(2 * DAY);
+    const { old } = await twoChains();
+    await app
+      .get(SettingsService)
+      .setStorage(ACTOR, { ...STORAGE, prefix: "other", retention: "pitrus_deletes", keepDays: 1 });
+    await app.get(SettingsService).setStorage(ACTOR, { ...STORAGE, retention: "pitrus_deletes", keepDays: 1 });
+    await monitoring().check();
+    expect(await present(old)).toEqual(old);
+    clock.advance(RETENTION_GRACE);
+    await writeAgent([OLD, NEW]);
+    await monitoring().check();
+    expect(await present(old)).toEqual([]);
+  });
+
+  it("checks the key at once when the storage is saved with another key", async () => {
+    await configure("lifecycle_rules");
+    const before = inspections;
+    const change = { ...STORAGE, accessKeyId: "another", retention: "lifecycle_rules", keepDays: 1 };
+    expect((await admin.browser.put("/api/settings/storage", change, await confirmed(admin))).status).toBe(204);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(inspections).toBe(before + 1);
+  });
+
+  it("starts the 24 hours again: a change of the kept duration deletes nothing at once", async () => {
+    await configure("pitrus_deletes", 30);
+    clock.advance(2 * DAY);
+    const { old } = await twoChains();
+    await configure("pitrus_deletes", 1);
+
+    clock.advance(RETENTION_GRACE - 60 * 60_000);
+    await writeAgent([OLD, NEW]);
+    await monitoring().check();
+    expect(await present(old)).toEqual(old);
+
+    clock.advance(60 * 60_000);
+    await writeAgent([OLD, NEW]);
+    await monitoring().check();
+    expect(await present(old)).toEqual([]);
+  });
+});
+
+describe("the retention saved alone", () => {
+  it("is refused before the storage is saved", async () => {
+    const refused = await admin.browser.put(
+      "/api/settings/retention",
+      { retention: "keep_everything", keepDays: 30 },
+      await confirmed(admin),
+    );
+    expect(refused.status).toBe(409);
+    expect(await code(refused)).toBe("storage_missing");
+    expect(app.get(SettingsService).storage()).toBeUndefined();
+  });
+
+  it("keeps the rest of the storage, and its secret key, as saved", async () => {
+    await configure("lifecycle_rules", 30);
+    const saved = await admin.browser.put(
+      "/api/settings/retention",
+      { retention: "keep_everything", keepDays: 14 },
+      await confirmed(admin),
+    );
+    expect(saved.status).toBe(204);
+    expect(app.get(SettingsService).storage()).toEqual({
+      ...STORAGE,
+      secretAccessKey: undefined,
+      secretAccessKeySet: true,
+      retention: "keep_everything",
+      keepDays: 14,
+    });
+    expect(app.get(SettingsService).storageAccess()?.secretAccessKey.reveal()).toBe(STORAGE.secretAccessKey);
+  });
+
+  it("asks for the names typed when it would let Pitrus delete more, as the whole storage does", async () => {
+    await configure("keep_everything", 30);
+    const change = { retention: "pitrus_deletes", keepDays: 7 };
+    const refused = await admin.browser.put("/api/settings/retention", change, await confirmed(admin));
+    expect(await code(refused)).toBe("retention_confirmation_required");
+    const wrong = { ...change, deletionConfirmation: [STORAGE.bucket] };
+    expect((await admin.browser.put("/api/settings/retention", wrong, await confirmed(admin))).status).toBe(409);
+    const typed = { ...change, deletionConfirmation: [PATH] };
+    expect((await admin.browser.put("/api/settings/retention", typed, await confirmed(admin))).status).toBe(204);
+    expect(app.get(SettingsService).storage()).toMatchObject({ retention: "pitrus_deletes", keepDays: 7 });
+  });
+
+  it("starts the 24 hours again, as any change of the kept duration", async () => {
+    await configure("pitrus_deletes", 30);
+    clock.advance(60 * 60_000);
+    const change = { retention: "pitrus_deletes", keepDays: 60 };
+    expect((await admin.browser.put("/api/settings/retention", change, await confirmed(admin))).status).toBe(204);
+    expect(app.get(SettingsService).deletingSince()?.toISOString()).toBe(clock.now().toISOString());
+  });
+});
+
+describe("the routes of the retention", () => {
+  it("give the status and the documents to set at the provider, never a secret", async () => {
+    await configure("lifecycle_rules", 30);
+    await retention().inspect();
+
+    const response = await admin.browser.get("/api/retention");
+    const text = await response.text();
+    const body = JSON.parse(text) as {
+      mode: string;
+      inspection: { deletes: boolean };
+      guide: { lifecycleConfiguration: string };
+    };
+    expect(body.mode).toBe("lifecycle_rules");
+    expect(body.inspection.deletes).toBe(true);
+    expect((JSON.parse(body.guide.lifecycleConfiguration) as { Rules: unknown[] }).Rules.length).toBeGreaterThan(0);
+    expect(text).not.toContain(STORAGE.secretAccessKey);
+  });
+
+  it("check the key on demand, once the storage is set", async () => {
+    const missing = await admin.browser.post("/api/retention/check", {});
+    expect(await code(missing)).toBe("storage_missing");
+    await configure("lifecycle_rules");
+    expect((await admin.browser.post("/api/retention/check", {})).status).toBe(200);
+    expect(inspections).toBe(1);
+  });
+});
+
+/** The chains the record of the deletions holds. */
+function deletedChains(): string[] {
+  const row = app
+    .get<Database>(TOOL_DATA)
+    .select({ value: monitoring_.value })
+    .from(monitoring_)
+    .where(eq(monitoring_.name, "retention_deleted"))
+    .get();
+  return Object.keys(row?.value ?? {});
+}

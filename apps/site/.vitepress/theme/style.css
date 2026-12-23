@@ -1,0 +1,561 @@
+/*
+ * The theme of the site: the theme of the interface (apps/web/src/style.css), whose tokens the build reads
+ * (.vitepress/tokens.ts), given to the variables of VitePress's default theme. Geist and Geist Mono are served by the
+ * site itself. Lines rather than shadows, and almost no motion (docs/adr/0051).
+ */
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/geist-mono";
+
+:root,
+.dark {
+  --vp-font-family-base: var(--font);
+  --vp-font-family-mono: var(--font-mono);
+
+  --vp-c-bg: var(--bg);
+  --vp-c-bg-alt: var(--surface);
+  --vp-c-bg-elv: var(--surface);
+  --vp-c-bg-soft: var(--raised);
+
+  --vp-c-divider: var(--line);
+  --vp-c-border: var(--line-strong);
+  --vp-c-gutter: var(--line);
+
+  --vp-c-text-1: var(--text);
+  --vp-c-text-2: var(--muted);
+  --vp-c-text-3: var(--subtle);
+
+  --vp-c-brand-1: var(--accent-text);
+  --vp-c-brand-2: var(--accent-hover);
+  --vp-c-brand-3: var(--accent);
+  --vp-c-brand-soft: color-mix(in srgb, var(--accent) 14%, transparent);
+
+  --vp-c-default-1: var(--line-strong);
+  --vp-c-default-2: var(--line);
+  --vp-c-default-3: var(--line);
+  --vp-c-default-soft: var(--raised);
+
+  --vp-c-tip-1: var(--info);
+  --vp-c-tip-2: var(--info);
+  --vp-c-tip-3: var(--info);
+  --vp-c-tip-soft: color-mix(in srgb, var(--info) 12%, transparent);
+  --vp-c-note-1: var(--muted);
+  --vp-c-note-soft: var(--raised);
+  --vp-c-success-1: var(--ok);
+  --vp-c-success-soft: color-mix(in srgb, var(--ok) 12%, transparent);
+  --vp-c-warning-1: var(--warn);
+  --vp-c-warning-2: var(--warn);
+  --vp-c-warning-3: var(--warn);
+  --vp-c-warning-soft: color-mix(in srgb, var(--warn) 12%, transparent);
+  --vp-c-danger-1: var(--err);
+  --vp-c-danger-2: var(--err);
+  --vp-c-danger-3: var(--err);
+  --vp-c-danger-soft: color-mix(in srgb, var(--err) 12%, transparent);
+
+  --vp-button-brand-border: transparent;
+  --vp-button-brand-text: var(--on-accent);
+  --vp-button-brand-bg: var(--accent);
+  --vp-button-brand-hover-border: transparent;
+  --vp-button-brand-hover-text: var(--on-accent);
+  /* Under the pointer, the accent a little lighter, as the interface's primary button (UiButton.vue). */
+  --vp-button-brand-hover-bg: color-mix(in srgb, var(--accent) 88%, white);
+  --vp-button-brand-active-border: transparent;
+  --vp-button-brand-active-text: var(--on-accent);
+  --vp-button-brand-active-bg: color-mix(in srgb, var(--accent) 88%, white);
+  --vp-button-alt-border: var(--line-strong);
+  --vp-button-alt-text: var(--text);
+  --vp-button-alt-bg: var(--surface);
+  --vp-button-alt-hover-border: var(--line-strong);
+  --vp-button-alt-hover-text: var(--text);
+  --vp-button-alt-hover-bg: var(--hover);
+  --vp-button-alt-active-border: var(--line-strong);
+  --vp-button-alt-active-text: var(--text);
+  --vp-button-alt-active-bg: var(--hover);
+
+  --vp-code-color: var(--text);
+  --vp-code-bg: var(--raised);
+  --vp-code-block-bg: var(--surface);
+  --vp-code-copy-code-bg: var(--raised);
+  --vp-code-copy-code-hover-bg: var(--hover);
+  --vp-code-copy-code-border-color: var(--line);
+
+  --vp-home-hero-image-background-image: none;
+
+  /* The horizontal logo at 28 px high, 121 px wide: not narrower than its 120 px (ADR 0052). */
+  --vp-nav-logo-height: 28px;
+  --vp-nav-bg-color: var(--bg);
+  --vp-nav-screen-bg-color: var(--bg);
+  --vp-sidebar-bg-color: var(--bg);
+  --vp-local-search-bg: var(--bg);
+  --vp-local-search-result-bg: var(--surface);
+  --vp-local-search-result-border: var(--line);
+  --vp-local-search-highlight-bg: var(--accent);
+  --vp-local-search-highlight-text: var(--on-accent);
+
+  /* Lines rather than shadows. */
+  --vp-shadow-1: none;
+  --vp-shadow-2: none;
+  --vp-shadow-3: 0 0 0 1px var(--line);
+  --vp-shadow-4: 0 0 0 1px var(--line);
+  --vp-shadow-5: 0 0 0 1px var(--line);
+}
+
+/*
+ * The callouts of the guides, GitHub's `> [!NOTE]` and its kin: a panel of the interface with a line on its left and
+ * a title in the colour of its kind, blue for a note, green for a tip, orange for what is important, amber for a
+ * warning, red for a caution. Their text, links and code read as in the rest of the page, so that each keeps the
+ * contrast of the page's own.
+ */
+.vp-doc .custom-block.github-alert {
+  --callout: var(--info);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--callout);
+  border-radius: 0 var(--radius-md) var(--radius-md) 0;
+  background: var(--surface);
+  color: var(--text);
+}
+
+.vp-doc .custom-block.github-alert.tip {
+  --callout: var(--ok);
+}
+
+.vp-doc .custom-block.github-alert.important {
+  --callout: var(--accent-text);
+}
+
+.vp-doc .custom-block.github-alert.warning {
+  --callout: var(--warn);
+}
+
+.vp-doc .custom-block.github-alert.caution {
+  --callout: var(--err);
+}
+
+.vp-doc .custom-block.github-alert .custom-block-title {
+  color: var(--callout);
+  font-weight: 600;
+}
+
+.vp-doc .custom-block.github-alert a {
+  color: var(--vp-c-brand-1);
+}
+
+.vp-doc .custom-block.github-alert code {
+  background-color: var(--vp-code-bg);
+  color: var(--vp-code-color);
+}
+
+/* The code blocks: a line around them, as the interface draws its panels. */
+.vp-doc div[class*="language-"] {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+}
+
+.vp-doc a {
+  text-underline-offset: 2px;
+}
+
+.vp-doc table {
+  font-size: 14px;
+}
+
+/*
+ * Inline code on a striped row or in a table's head, whose ground is the code's own (--raised): a ground a step
+ * further, as the code's is a step from the page's.
+ */
+.vp-doc :is(tr:nth-child(2n), th) code {
+  background-color: var(--hover);
+}
+
+/* A name in code in a table's first column, an alert's or a variable's, stays whole on its line. */
+.vp-doc td:first-child code {
+  white-space: nowrap;
+}
+
+/* A short cell stays at the top of its row, beside a cell of three lines. */
+.vp-doc td {
+  vertical-align: top;
+}
+
+/* On a phone, a code block keeps its line and its corners, in a list as in the prose. */
+@media (max-width: 639px) {
+  .vp-doc div[class*="language-"],
+  .vp-doc li div[class*="language-"] {
+    margin: 16px 0;
+    border-radius: var(--radius-md);
+  }
+}
+
+/* The ring of the focus in the darker orange of text: 3 to 1 at least against the page, in both themes. */
+:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+}
+
+/*
+ * A code block wider than its column scrolls, and the browser makes it a stop of the keyboard. Its frame cuts what lies
+ * outside it, the ring of its code too: the ring goes around the frame.
+ */
+.vp-doc div[class*="language-"]:has(> pre:focus-visible) {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+}
+
+.vp-doc div[class*="language-"] > pre:focus-visible {
+  outline: none;
+}
+
+/*
+ * What stays at the top of the window hides what scrolls under it: the site's bar from 960 px, and below 1280 px the
+ * bar of the outline, under the site's from 960 px. The window keeps that height clear when it brings into view what a
+ * key focuses, the heading an anchor leads to, or the page's content after "Skip to content" (WCAG 2.4.11): 8 px under
+ * what stays, the bar of the outline being 48 px high below 960 px and 52 px from 960 px. VitePress counts that bar in
+ * each heading's margin, even where none shows, as on a page without one or beside the comparison; the margin is the
+ * rest of its 24 px.
+ */
+html:has(.VPLocalNav) {
+  scroll-padding-top: calc(3rem + 8px);
+}
+
+@media (min-width: 960px) {
+  html,
+  html:has(.VPLocalNav) {
+    scroll-padding-top: calc(var(--vp-nav-height) + 8px);
+  }
+
+  /* The page's content begins under the place it keeps for the bar: that place may go under the bar. */
+  #VPContent {
+    scroll-margin-top: calc(-1 * var(--vp-nav-height));
+  }
+}
+
+@media (min-width: 960px) and (max-width: 1279.98px) {
+  html:has(.Layout:not(.wide-page) .VPLocalNav:not(.empty)) {
+    scroll-padding-top: calc(var(--vp-nav-height) + 3.25rem + 8px);
+  }
+}
+
+.vp-doc [id] {
+  scroll-margin-top: 16px;
+}
+
+/* The search's field shows its focus by its bar's line, as VitePress draws it. */
+.VPLocalSearchBox .search-input:focus-visible {
+  outline: none;
+}
+
+/* The search's button in the bar: a line around it, which the light theme's white on its page would not show. */
+@media (min-width: 768px) {
+  .VPNavBar .VPNavBarSearch .VPNavBarSearchButton {
+    border: 1px solid var(--line);
+  }
+
+  .VPNavBar .VPNavBarSearch .VPNavBarSearchButton:hover {
+    border-color: var(--line-strong);
+  }
+}
+
+/*
+ * From 768 to 1279 px, the five pages of the menu stay in the bar, in every language, beside a guide's sidebar too, and
+ * so do the languages, the appearance and GitHub where the bar is wide enough for them: VitePress moves into its "..."
+ * menu what the bar cannot hold (nav-overflow), and the sidebar takes 272 px of the bar from 960 to 1279 px. The search
+ * shows its magnifier alone, still named for assistive technologies, as below 768 px, and the menu's links sit closer,
+ * on every page alike: the bar is the same on each. Room is left for a system that draws the font wider, as Linux does.
+ * From 1280 px, the sidebar beside the bar, it holds them all.
+ */
+@media (min-width: 768px) and (max-width: 1279.98px) {
+  .VPNavBar .VPNavBarSearch {
+    padding-inline-start: 12px;
+  }
+
+  .VPNavBar .VPNavBarSearch .VPNavBarSearchButton {
+    padding-inline: 10px;
+  }
+
+  .VPNavBar .VPNavBarSearchButton :is(.text, .keys) {
+    display: none;
+  }
+
+  .VPNavBar .VPNavBarMenuLink {
+    padding: 0 4px;
+  }
+}
+
+/* "Last updated:" and its date, which VitePress writes without a space between them. */
+.VPLastUpdated bdi {
+  margin-inline-end: 0.25em;
+}
+
+/* The link to suggest a change and the date, side by side where they fit, the date under the link where not. */
+@media (min-width: 640px) {
+  .VPDocFooter .edit-info {
+    flex-wrap: wrap;
+    column-gap: 24px;
+  }
+}
+
+/*
+ * The page ends at its last line: the one gap before the footer, which draws its own line, is the footer's margin
+ * (SiteFooter.vue), the same after the home page, a page of text and a guide.
+ */
+.VPContent.is-home .VPHome {
+  margin-bottom: 0;
+}
+
+.VPHome .vp-doc > div > div > :last-child {
+  margin-bottom: 0;
+}
+
+.Layout .VPContent .VPDoc {
+  padding-bottom: 0;
+}
+
+@media (min-width: 960px) {
+  .Layout .VPContent .VPDoc .content {
+    padding-bottom: 0;
+  }
+}
+
+/*
+ * The home page: its title, its line and its buttons centred, without an image, the logo being in the bar above; the
+ * product shows right under it, in the restore's carousel (ADR 0051, amendment of 2026-12-23). Its sections are
+ * separated by lines.
+ */
+.VPHome .VPHero {
+  padding-bottom: 24px;
+}
+
+@media (min-width: 640px) {
+  .VPHome .VPHero {
+    padding-top: calc(var(--vp-nav-height) + var(--vp-layout-top-height, 0px) + 56px);
+  }
+}
+
+/*
+ * The first section follows the hero without a line: the carousel shows as high as it can. The page's Markdown sits a
+ * level deeper on the home page than on the others.
+ */
+.VPHome .vp-doc > div > div > h2:first-child {
+  margin-top: 8px;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.VPHome .VPHero .main {
+  width: 100%;
+  max-width: 800px;
+  margin: 0 auto;
+  text-align: center;
+}
+
+.VPHome .VPHero :is(.name, .text) {
+  max-width: none;
+  margin: 0 auto;
+  font-weight: 600;
+  letter-spacing: -0.035em;
+  text-wrap: balance;
+}
+
+.VPHome .VPHero .tagline {
+  max-width: 640px;
+  margin: 0 auto;
+  font-weight: 400;
+  text-wrap: balance;
+}
+
+@media (min-width: 960px) {
+  .VPHome .VPHero :is(.name, .text) {
+    font-size: 64px;
+    line-height: 68px;
+  }
+
+  .VPHome .VPHero .tagline {
+    font-size: 20px;
+    line-height: 30px;
+  }
+}
+
+.VPHome .vp-doc h2 {
+  border-top: 1px solid var(--line);
+}
+
+/* The sections of the home page are titled larger than a page's, under a title of 64 px. */
+@media (min-width: 960px) {
+  .VPHome .vp-doc h2 {
+    font-size: 28px;
+    line-height: 36px;
+    letter-spacing: -0.025em;
+  }
+}
+
+/*
+ * The headings: Geist a little tighter and lighter than VitePress's bold, as the interface sets its titles, their lines
+ * balanced, so that none leaves a word alone on its last line but where long words leave no other way.
+ */
+.vp-doc :is(h1, h2, h3) {
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+
+.vp-doc h1 {
+  letter-spacing: -0.03em;
+}
+
+/*
+ * The outline beside a page: a long heading wraps rather than being cut. Its column cuts what passes its right edge:
+ * each link ends 4 px before, where the ring of its focus ends.
+ */
+.VPDocAsideOutline .outline-link {
+  overflow: visible;
+  margin-inline-end: 4px;
+  padding: 3px 0;
+  line-height: 20px;
+  white-space: normal;
+  text-overflow: clip;
+}
+
+/*
+ * The same outline in the menu of the bar below 1280 px: its long headings wrap too. From 960 px that bar sits under
+ * the site's, and the menu ends as far above the window's bottom as VitePress has it end below 960 px, scrolling
+ * within.
+ */
+.VPLocalNavOutlineDropdown .outline-link {
+  overflow: visible;
+  padding-block: 6px;
+  line-height: 20px;
+  white-space: normal;
+  text-overflow: clip;
+}
+
+@media (min-width: 960px) {
+  .VPLocalNav .VPLocalNavOutlineDropdown .items {
+    max-height: calc(100vh - var(--vp-nav-height) - 5.375rem);
+  }
+}
+
+/* A screenshot: the one of the visitor's theme. */
+.screen {
+  margin: 24px 0;
+}
+
+.screen img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+}
+
+/* Its link to the picture at full size: the pointer of a zoom, and a mark in its corner, on a phone too. */
+.screen a {
+  position: relative;
+  display: block;
+  cursor: zoom-in;
+}
+
+.screen .expand {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--muted);
+}
+
+.screen a:is(:hover, :focus-visible) .expand {
+  border-color: var(--line-strong);
+  color: var(--text);
+}
+
+.screen .visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.screen .screen-dark,
+.dark .screen .screen-light {
+  display: none;
+}
+
+.dark .screen .screen-dark {
+  display: block;
+}
+
+/* A slide of the restore's carousel: the picture of the visitor's theme. */
+.restore-carousel img.slide-dark,
+.dark .restore-carousel img.slide-light {
+  display: none;
+}
+
+.dark .restore-carousel img.slide-dark {
+  display: block;
+}
+
+/* Almost no motion, and none for whoever asks for less. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/*
+ * A page whose content needs the width, such as the comparison: no outline beside it, nor in the bar VitePress pins
+ * under the site's from 960 to 1279 px, where it would cover the row of the table that sticks there; and a wider
+ * column.
+ */
+@media (min-width: 960px) {
+  .Layout.wide-page .VPLocalNav {
+    display: none;
+  }
+
+  .Layout.wide-page .VPDoc:not(.has-sidebar) .container,
+  .Layout.wide-page .VPDoc:not(.has-sidebar) .content,
+  .Layout.wide-page .VPDoc:not(.has-sidebar) .content-container {
+    max-width: 1104px;
+  }
+}
+
+/*
+ * From 960 to 1279 px, VitePress has the bar of the outline paint the site's bar too, its surface reaching up behind
+ * it, and leaves the site's bar transparent. Without that bar, the site's bar paints its own surface, as it does from
+ * 1280 px, or the table would show through it as it scrolls by.
+ */
+@media (min-width: 960px) and (max-width: 1279.98px) {
+  .Layout.wide-page .VPNavBar.has-local-nav::before {
+    background-color: var(--vp-nav-bg-color);
+    backdrop-filter: var(--vp-nav-backdrop-filter);
+  }
+}
+
+/*
+ * Its text keeps the width of a reading column; the table and the drawings take the whole width, and so do the
+ * headings, whose line above them separates the sections across that width.
+ */
+.Layout.wide-page .vp-doc > div > :is(p, ul, ol),
+.VPHome .vp-doc > div > div > :is(p, ul:not([class]), ol:not([class])) {
+  max-width: 760px;
+}
+
+/*
+ * A list a component of the site lays out, in a row, a grid or a column of cards, carries a class; the prose's lists
+ * never do. VitePress spaces the prose's items (`.vp-doc li + li`), and its rule outweighs a component's own: every item
+ * after the first would sit 8 px lower and 8 px shorter than the first, in a row or a grid. A component spaces its
+ * items itself.
+ */
+.vp-doc :is(ol, ul)[class] > li + li {
+  margin-top: 0;
+}

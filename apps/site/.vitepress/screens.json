@@ -1,0 +1,26 @@
+{
+  "protect": {
+    "width": 1048,
+    "height": 600
+  },
+  "restore": {
+    "width": 1048,
+    "height": 740
+  },
+  "procedure": {
+    "width": 1048,
+    "height": 470
+  },
+  "restored": {
+    "width": 1048,
+    "height": 740
+  },
+  "check": {
+    "width": 1048,
+    "height": 740
+  },
+  "confirm": {
+    "width": 1048,
+    "height": 740
+  }
+}

@@ -1,0 +1,89 @@
+// The remote server a trial puts its databases, its agent and its jobs on: `PITRUS_LIVE_SERVER`, the name of a server
+// attached to the test Dokploy (ADR 0014, remote servers), or the panel's own server without it. S13 runs on one.
+
+import type { LiveClient } from "./access.js";
+import { isRecord, type Json, record, records, text } from "./dokploy.js";
+import type { KnownSecret } from "./secrets.js";
+
+/** The name `PITRUS_LIVE_SERVER` gives, or `undefined` for the panel's own server. */
+export function liveServerName(
+  environment: Readonly<Record<string, string | undefined>> = process.env,
+): string | undefined {
+  const name = environment.PITRUS_LIVE_SERVER?.trim();
+  return name === undefined || name === "" ? undefined : name;
+}
+
+/**
+ * Refuses a service bound for Dokploy's own server while `PITRUS_LIVE_SERVER` names another. Every service a tool
+ * deploys follows that variable; a tool that cannot fails at its first service instead of using the panel, where the
+ * images built on that server are not either. Every creation of a service by the tools goes through here.
+ */
+export function requireLiveServer(
+  serverId: string | undefined,
+  what: string,
+  environment: Readonly<Record<string, string | undefined>> = process.env,
+): void {
+  if (serverId === undefined && liveServerName(environment) !== undefined) {
+    throw new Error(
+      `${what} would go on Dokploy's own server while PITRUS_LIVE_SERVER names another: every service a tool deploys ` +
+        "follows that variable.",
+    );
+  }
+}
+
+/**
+ * The `serverId` of the one deploy server of a name, among the rows of `server.all`: a build server runs no service.
+ * Fails on none, on two, and on a server Dokploy does not show as active.
+ */
+export function pickServer(servers: readonly Json[], name: string): string {
+  const found = servers.filter((server) => server.name === name && server.serverType !== "build");
+  if (found.length !== 1) {
+    throw new Error(`PITRUS_LIVE_SERVER names ${String(found.length)} deploy servers of the test Dokploy, not one.`);
+  }
+  const [server] = found;
+  if (server === undefined) throw new Error("No server.");
+  if (server.serverStatus !== undefined && server.serverStatus !== "active") {
+    throw new Error("The server PITRUS_LIVE_SERVER names is not active in Dokploy.");
+  }
+  return text(server, "serverId");
+}
+
+/**
+ * The trial's remote server, or `undefined` for the panel's own: found by its name with the owner's key, since Dokploy
+ * refuses `server.all` to a member, then looked for in what the member sees of the servers (`server.withSSHKey`),
+ * which the adapter reads to look for the containers a deletion left.
+ */
+export async function liveServer(
+  owner: LiveClient,
+  member: LiveClient,
+  environment: Readonly<Record<string, string | undefined>> = process.env,
+): Promise<string | undefined> {
+  const name = liveServerName(environment);
+  if (name === undefined) return undefined;
+  const serverId = pickServer(records(await owner.get("server.all", {})), name);
+  const seen = records(await member.get("server.withSSHKey", {})).some((server) => server.serverId === serverId);
+  if (!seen) throw new Error("The member does not see the server PITRUS_LIVE_SERVER names (server.withSSHKey).");
+  return serverId;
+}
+
+/**
+ * What Dokploy holds of a remote server that no output of Pitrus may show: the token of its monitoring and its
+ * address, read with the owner's key (`server.one`, refused to a member), to search for, never to print.
+ */
+export function serverSecrets(server: Json): KnownSecret[] {
+  const metrics = isRecord(server.metricsConfig) ? server.metricsConfig : {};
+  const monitoring = isRecord(metrics.server) ? metrics.server : {};
+  const found: KnownSecret[] = [];
+  if (typeof monitoring.token === "string" && monitoring.token !== "") {
+    found.push({ what: "the remote server's monitoring token", value: monitoring.token });
+  }
+  if (typeof server.ipAddress === "string" && server.ipAddress !== "") {
+    found.push({ what: "the remote server's address", value: server.ipAddress });
+  }
+  return found;
+}
+
+/** The secrets of a remote server (`serverSecrets`), read with the owner's key. */
+export async function readServerSecrets(owner: LiveClient, serverId: string): Promise<KnownSecret[]> {
+  return serverSecrets(record(await owner.get("server.one", { serverId }), "server"));
+}

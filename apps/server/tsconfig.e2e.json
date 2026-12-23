@@ -1,0 +1,12 @@
+{
+  // The server with its development entry (src/e2e.ts), for the end-to-end tests of the interface only (apps/web/e2e):
+  // built into dist-e2e, never into the dist that an image ships.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "rootDir": "src",
+    "outDir": "dist-e2e"
+  },
+  "include": ["src"],
+  "exclude": ["src/**/*.test.ts", "src/**/*.test-support.ts"]
+}

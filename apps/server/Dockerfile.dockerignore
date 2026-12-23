@@ -1,0 +1,34 @@
+# What a build of apps/server/Dockerfile takes from the repository (docs/adr/0038): an allowlist, so that no file of
+# the working copy (.env, a file git does not follow, the tests, a local dist/ or node_modules/) enters the image.
+# Docker reads it in place of a .dockerignore at the root, for this Dockerfile only.
+*
+!LICENSE
+!NOTICE
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!tsconfig.base.json
+!packages/*/package.json
+!packages/*/tsconfig.json
+!packages/*/tsconfig.build.json
+!packages/*/src
+!apps/server/package.json
+!apps/server/tsconfig.json
+!apps/server/tsconfig.build.json
+!apps/server/src
+!apps/server/drizzle
+!apps/web/package.json
+!apps/web/tsconfig.json
+!apps/web/tsconfig.node.json
+!apps/web/index.html
+!apps/web/vite.config.ts
+!apps/web/build
+!apps/web/src
+!docs/logo
+!apps/site/.vitepress/site.ts
+**/*.test.ts
+**/*.test-support.ts
+**/node_modules
+**/dist
+**/.env*
+apps/server/src/e2e.ts

@@ -1,0 +1,2 @@
+DROP INDEX `procedures_agent_unfinished`;--> statement-breakpoint
+CREATE UNIQUE INDEX `procedures_agent_unfinished` ON `procedures` (`agent_id`) WHERE state NOT IN ('finished', 'cleaned-up') AND kind NOT IN ('restore', 'copy-back-check') AND (kind <> 'discard' OR json_extract(input, '$.working') = 1);

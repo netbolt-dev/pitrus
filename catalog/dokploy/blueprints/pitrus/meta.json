@@ -1,0 +1,13 @@
+{
+  "id": "pitrus",
+  "name": "Pitrus",
+  "version": "1.0.0",
+  "description": "Point-in-time recovery for the PostgreSQL databases of Dokploy: continuous, encrypted backups to S3, and restores to the minute next to the original.",
+  "logo": "pitrus.svg",
+  "links": {
+    "github": "https://github.com/netbolt-dev/pitrus",
+    "website": "https://pitrus.dev",
+    "docs": "https://pitrus.dev/guides/"
+  },
+  "tags": ["postgres", "backup", "s3"]
+}

@@ -1,0 +1,235 @@
+import { HttpException, HttpStatus } from "@nestjs/common";
+
+/**
+ * The reasons a request is refused, sent as `{ "code": ... }`. The web interface translates each one; a new code
+ * needs its translations there.
+ */
+export type ErrorCode =
+  | "invalid_request"
+  | "forbidden_origin"
+  | "nothing_to_share"
+  | "not_a_guarantor"
+  | "not_signed_in"
+  | "session_ended"
+  | "setup_done"
+  | "setup_token_missing"
+  | "invalid_setup_token"
+  | "invalid_invitation"
+  | "ceremony_expired"
+  | "passkey_refused"
+  | "unknown_passkey"
+  | "invalid_recovery_code"
+  | "passkey_not_found"
+  | "last_passkey"
+  | "last_unlock_method"
+  | "account_key_missing"
+  | "account_key_exists"
+  | "master_key_missing"
+  | "master_key_exists"
+  | "own_copy_missing"
+  | "unknown_recipient"
+  | "possession_refused"
+  | "confirmation_required"
+  | "unlock_method_exists"
+  | "unlock_method_missing"
+  | "key_changed"
+  | "key_not_confirmed"
+  | "panel_address_missing"
+  | "platform_key_not_used"
+  | "storage_secret_missing"
+  | "retention_confirmation_required"
+  | "storage_unreachable"
+  | "certificate_refused"
+  | "restore_not_prepared"
+  | "tool_backup_not_found"
+  | "tool_backup_refused"
+  | "tool_backup_newer"
+  | "tool_backup_foreign"
+  | "outbound_address_refused"
+  | "outbound_address_in_clear"
+  | "account_not_found"
+  | "own_account"
+  | "name_mismatch"
+  | "last_administrator"
+  | "agent_not_found"
+  | "agent_image_missing"
+  | "agent_exists"
+  | "server_ambiguous"
+  | "server_question"
+  | "server_not_asked"
+  | "agent_server_unmatched"
+  | "database_ref_invalid"
+  | "agent_busy"
+  | "agent_not_installed"
+  | "invalid_certificate"
+  | "wrong_signing_key"
+  | "signing_key_needed"
+  | "platform_key_needed"
+  | "platform_access_missing"
+  | "platform_unreachable"
+  | "platform_rate_limited"
+  | "storage_missing"
+  | "manual_mode_not_supported"
+  | "database_not_found"
+  | "database_not_on_platform"
+  | "original_not_on_platform"
+  | "original_changed"
+  | "database_protected"
+  | "detached_database"
+  | "unsupported_version"
+  | "restore_risk_not_accepted"
+  | "procedure_not_found"
+  | "procedure_refused"
+  | "procedure_running"
+  | "procedure_finished"
+  | "procedure_cleaning_up"
+  | "procedure_past_agent"
+  | "deactivation_past_agent"
+  | "procedure_not_waiting"
+  | "manual_mode_only"
+  | "manual_details_needed"
+  | "main_password_needed"
+  | "main_password_unknown"
+  | "outside_window"
+  | "chain_keys_needed"
+  | "wrong_chain_key"
+  | "engine_mismatch"
+  | "unreadable_startup"
+  | "restored_not_found"
+  | "restored_busy"
+  | "chain_keys_not_needed"
+  | "confirmation_mismatch"
+  | "discard_started"
+  | "original_not_protected"
+  | "restored_not_on_platform"
+  | "check_not_finished"
+  | "check_unreadable"
+  | "databases_differ"
+  | "not_enough_space"
+  | "lock_table_too_small"
+  | "roles_missing"
+  | "tool_outdated"
+  | "add_on_versions_differ"
+  | "procedure_not_unconfirmed";
+
+const STATUS: Record<ErrorCode, HttpStatus> = {
+  invalid_request: HttpStatus.BAD_REQUEST,
+  forbidden_origin: HttpStatus.FORBIDDEN,
+  nothing_to_share: HttpStatus.BAD_REQUEST,
+  not_a_guarantor: HttpStatus.FORBIDDEN,
+  not_signed_in: HttpStatus.UNAUTHORIZED,
+  session_ended: HttpStatus.UNAUTHORIZED,
+  setup_done: HttpStatus.CONFLICT,
+  setup_token_missing: HttpStatus.SERVICE_UNAVAILABLE,
+  invalid_setup_token: HttpStatus.UNAUTHORIZED,
+  invalid_invitation: HttpStatus.NOT_FOUND,
+  ceremony_expired: HttpStatus.BAD_REQUEST,
+  passkey_refused: HttpStatus.BAD_REQUEST,
+  unknown_passkey: HttpStatus.UNAUTHORIZED,
+  invalid_recovery_code: HttpStatus.UNAUTHORIZED,
+  passkey_not_found: HttpStatus.NOT_FOUND,
+  last_passkey: HttpStatus.CONFLICT,
+  last_unlock_method: HttpStatus.CONFLICT,
+  account_key_missing: HttpStatus.CONFLICT,
+  account_key_exists: HttpStatus.CONFLICT,
+  master_key_missing: HttpStatus.CONFLICT,
+  master_key_exists: HttpStatus.CONFLICT,
+  own_copy_missing: HttpStatus.BAD_REQUEST,
+  unknown_recipient: HttpStatus.BAD_REQUEST,
+  possession_refused: HttpStatus.FORBIDDEN,
+  confirmation_required: HttpStatus.FORBIDDEN,
+  unlock_method_exists: HttpStatus.CONFLICT,
+  unlock_method_missing: HttpStatus.NOT_FOUND,
+  key_changed: HttpStatus.CONFLICT,
+  key_not_confirmed: HttpStatus.CONFLICT,
+  panel_address_missing: HttpStatus.BAD_REQUEST,
+  platform_key_not_used: HttpStatus.CONFLICT,
+  storage_secret_missing: HttpStatus.BAD_REQUEST,
+  retention_confirmation_required: HttpStatus.CONFLICT,
+  storage_unreachable: HttpStatus.BAD_GATEWAY,
+  certificate_refused: HttpStatus.BAD_REQUEST,
+  restore_not_prepared: HttpStatus.CONFLICT,
+  tool_backup_not_found: HttpStatus.NOT_FOUND,
+  tool_backup_refused: HttpStatus.UNPROCESSABLE_ENTITY,
+  tool_backup_newer: HttpStatus.CONFLICT,
+  tool_backup_foreign: HttpStatus.UNPROCESSABLE_ENTITY,
+  outbound_address_refused: HttpStatus.BAD_REQUEST,
+  outbound_address_in_clear: HttpStatus.BAD_REQUEST,
+  account_not_found: HttpStatus.NOT_FOUND,
+  own_account: HttpStatus.CONFLICT,
+  name_mismatch: HttpStatus.BAD_REQUEST,
+  last_administrator: HttpStatus.CONFLICT,
+  agent_not_found: HttpStatus.NOT_FOUND,
+  agent_image_missing: HttpStatus.SERVICE_UNAVAILABLE,
+  agent_exists: HttpStatus.CONFLICT,
+  server_ambiguous: HttpStatus.CONFLICT,
+  server_question: HttpStatus.CONFLICT,
+  server_not_asked: HttpStatus.CONFLICT,
+  agent_server_unmatched: HttpStatus.CONFLICT,
+  database_ref_invalid: HttpStatus.BAD_REQUEST,
+  agent_busy: HttpStatus.CONFLICT,
+  agent_not_installed: HttpStatus.CONFLICT,
+  invalid_certificate: HttpStatus.BAD_REQUEST,
+  wrong_signing_key: HttpStatus.BAD_REQUEST,
+  signing_key_needed: HttpStatus.CONFLICT,
+  platform_key_needed: HttpStatus.CONFLICT,
+  platform_access_missing: HttpStatus.CONFLICT,
+  platform_unreachable: HttpStatus.BAD_GATEWAY,
+  platform_rate_limited: HttpStatus.BAD_GATEWAY,
+  storage_missing: HttpStatus.CONFLICT,
+  manual_mode_not_supported: HttpStatus.CONFLICT,
+  database_not_found: HttpStatus.NOT_FOUND,
+  database_not_on_platform: HttpStatus.CONFLICT,
+  original_not_on_platform: HttpStatus.CONFLICT,
+  original_changed: HttpStatus.CONFLICT,
+  database_protected: HttpStatus.CONFLICT,
+  detached_database: HttpStatus.CONFLICT,
+  unsupported_version: HttpStatus.BAD_REQUEST,
+  restore_risk_not_accepted: HttpStatus.CONFLICT,
+  procedure_not_found: HttpStatus.NOT_FOUND,
+  procedure_refused: HttpStatus.CONFLICT,
+  procedure_running: HttpStatus.CONFLICT,
+  procedure_finished: HttpStatus.CONFLICT,
+  procedure_cleaning_up: HttpStatus.CONFLICT,
+  procedure_past_agent: HttpStatus.CONFLICT,
+  deactivation_past_agent: HttpStatus.CONFLICT,
+  procedure_not_waiting: HttpStatus.CONFLICT,
+  manual_mode_only: HttpStatus.CONFLICT,
+  manual_details_needed: HttpStatus.BAD_REQUEST,
+  main_password_needed: HttpStatus.CONFLICT,
+  main_password_unknown: HttpStatus.CONFLICT,
+  outside_window: HttpStatus.CONFLICT,
+  chain_keys_needed: HttpStatus.CONFLICT,
+  wrong_chain_key: HttpStatus.BAD_REQUEST,
+  engine_mismatch: HttpStatus.CONFLICT,
+  unreadable_startup: HttpStatus.CONFLICT,
+  restored_not_found: HttpStatus.NOT_FOUND,
+  restored_busy: HttpStatus.CONFLICT,
+  chain_keys_not_needed: HttpStatus.CONFLICT,
+  confirmation_mismatch: HttpStatus.BAD_REQUEST,
+  discard_started: HttpStatus.CONFLICT,
+  original_not_protected: HttpStatus.CONFLICT,
+  restored_not_on_platform: HttpStatus.CONFLICT,
+  check_not_finished: HttpStatus.CONFLICT,
+  check_unreadable: HttpStatus.BAD_REQUEST,
+  databases_differ: HttpStatus.CONFLICT,
+  not_enough_space: HttpStatus.CONFLICT,
+  lock_table_too_small: HttpStatus.CONFLICT,
+  roles_missing: HttpStatus.CONFLICT,
+  tool_outdated: HttpStatus.CONFLICT,
+  add_on_versions_differ: HttpStatus.CONFLICT,
+  procedure_not_unconfirmed: HttpStatus.CONFLICT,
+};
+
+export class ApiError extends HttpException {
+  /**
+   * `procedureId`: the procedure a refusal names, so that the screen leads to it (`agent_busy`). `field`: the field of
+   * the request refused (`invalid_request`), by its name alone.
+   */
+  constructor(
+    readonly code: ErrorCode,
+    readonly detail: { readonly procedureId?: string; readonly field?: string } = {},
+  ) {
+    super({ code, ...detail }, STATUS[code]);
+  }
+}

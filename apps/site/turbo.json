@@ -1,0 +1,38 @@
+{
+  "$schema": "../../node_modules/turbo/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    // The site reads files outside its package: the guides and the other files of the repository its links lead to
+    // (a missing one fails the build), the stylesheet of the interface for its tokens, the logo, the release notes.
+    "build": {
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "!test/**",
+        "!e2e/**",
+        "$TURBO_ROOT$/docs/**",
+        "$TURBO_ROOT$/*.md",
+        "$TURBO_ROOT$/LICENSE",
+        "$TURBO_ROOT$/catalog/**",
+        "$TURBO_ROOT$/packages/*/src/**",
+        "$TURBO_ROOT$/apps/web/src/style.css"
+      ],
+      "outputs": ["dist/**"]
+    },
+    // The unit tests, the check of the translations against the guides of docs/guides, and the check that the share
+    // images were rendered from the logo as it is.
+    "test": {
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/tsconfig.base.json",
+        "$TURBO_ROOT$/docs/guides/**",
+        "$TURBO_ROOT$/docs/logo/**",
+        "$TURBO_ROOT$/apps/web/src/style.css"
+      ]
+    },
+    // The end-to-end tests: every page in every language, in Chromium, against the built site. Never cached.
+    "e2e": {
+      "dependsOn": ["build"],
+      "cache": false
+    }
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "name": "@pitrus/restore-cli",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Development tool: restores a database to a minute through the core's procedure, the Dokploy adapter and the PostgreSQL engine, without the interface. Never shipped in an image.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "build": "tsc --project tsconfig.build.json",
+    "typecheck": "tsc --project tsconfig.json",
+    "lint": "eslint --max-warnings=0 .",
+    "test": "vitest run",
+    "restore": "pnpm -w turbo run build --filter=@pitrus/restore-cli --output-logs=errors-only && node dist/main.js"
+  },
+  "dependencies": {
+    "@pitrus/core": "workspace:*",
+    "@pitrus/engine-postgres": "workspace:*",
+    "@pitrus/platform-dokploy": "workspace:*",
+    "@pitrus/storage-s3": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vitest": "catalog:"
+  }
+}

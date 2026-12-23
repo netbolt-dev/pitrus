@@ -1,0 +1,9 @@
+# gitleaks: the default rules, plus what this repository never scans.
+# `pnpm secrets:check` and CI scan the git history; the pre-commit hook scans staged changes.
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Session worktrees nested in a checkout: other copies of the repository, ignored by git"
+paths = ['''(^|/)\.claude/worktrees/''']

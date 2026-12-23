@@ -1,0 +1,10 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["node"],
+    // NestJS decorators. Dependencies are injected by explicit tokens (@Inject), so no type metadata is emitted.
+    "experimentalDecorators": true,
+    "noEmit": true
+  },
+  "include": ["src", "test", "*.config.ts"]
+}

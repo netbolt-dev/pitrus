@@ -1,0 +1,12 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "rootDir": "src",
+    "outDir": "dist"
+  },
+  "include": ["src"],
+  // The development entry of the end-to-end tests (src/e2e.ts) is built apart, into dist-e2e (tsconfig.e2e.json):
+  // never shipped.
+  "exclude": ["src/**/*.test.ts", "src/**/*.test-support.ts", "src/e2e.ts"]
+}

@@ -1,0 +1,42 @@
+{
+  "name": "@pitrus/web",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Web interface",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "build": "vite build",
+    "build:gallery": "vite build --mode gallery --outDir dist-gallery",
+    "typecheck": "vue-tsc --project tsconfig.json && tsc --project tsconfig.node.json",
+    "lint": "eslint --max-warnings=0 .",
+    "test": "vitest run",
+    "dev": "vite",
+    "e2e": "playwright test --config e2e/playwright.config.ts",
+    "screenshots": "playwright test --config e2e/screenshots.config.ts"
+  },
+  "dependencies": {
+    "@fontsource-variable/geist": "5.3.1",
+    "@fontsource-variable/geist-mono": "5.3.1",
+    "@internationalized/date": "3.12.4",
+    "@noble/hashes": "2.5.0",
+    "@pitrus/core": "workspace:*",
+    "@simplewebauthn/browser": "14.2.0",
+    "reka-ui": "2.12.0",
+    "vue": "3.5.47",
+    "vue-i18n": "11.5.0",
+    "vue-router": "5.7.1"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@playwright/test": "1.66.0",
+    "@types/node": "catalog:",
+    "@vitejs/plugin-vue": "6.1.1",
+    "eslint": "10.17.0",
+    "typescript": "catalog:",
+    "typescript-eslint": "8.76.0",
+    "vite": "catalog:",
+    "vitest": "catalog:",
+    "vue-tsc": "3.4.1"
+  }
+}

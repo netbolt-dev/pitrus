@@ -1,0 +1,16 @@
+export {
+  type AddressKind,
+  addressKind,
+  guardLookup,
+  type LookupAddress,
+  type LookupCallback,
+  type LookupFunction,
+  OutboundAddressRefusedError,
+  outboundAddressRefusal,
+  type OutboundRefusal,
+  type OutboundRule,
+  type OutboundScheme,
+  outboundHostKey,
+  resolvedAddressRefusal,
+  STRICT_OUTBOUND_RULE,
+} from "./addresses.js";

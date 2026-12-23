@@ -1,0 +1,35 @@
+{
+  "name": "@pitrus/platform-dokploy",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Platform seam for Dokploy, driven through its API",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": {
+      "@pitrus/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc --project tsconfig.build.json",
+    "typecheck": "tsc --project tsconfig.json",
+    "lint": "eslint --max-warnings=0 .",
+    "test": "vitest run",
+    "generate:client": "node scripts/generate-client.ts",
+    "live": "vitest run --config vitest.live.config.ts",
+    "live:prepare": "vitest run --config vitest.live.config.ts prepare"
+  },
+  "dependencies": {
+    "@pitrus/core": "workspace:*",
+    "dotenv": "16.4.5",
+    "undici": "8.14.1"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vitest": "catalog:"
+  }
+}

@@ -1,0 +1,87 @@
+# 0041. Prove each release by the user journeys, played at the interface on a test Dokploy
+
+- Status: accepted
+- Date: 2026-12-21
+
+## Context
+
+The release chain asks for real backups and restores of each major version of PostgreSQL before each version of the
+tool (specification, section 6). Each step of the v1 proved its own part on the test Dokploy with a tool of its own:
+the agent and its restarts (`agent`), the restore by the development tool (`restore`), each screen on a Pitrus run on
+the developer's machine (`s16`, `s17`, `s18`), the monitoring through a relay of the trial's (`monitoring`), the
+installation from the catalog template (`s22`). None of them plays what a person does from the installation to the
+last discard, on the Pitrus a person gets, for every version at once.
+
+The interface's alerts were proven by a shell of the trial's that relayed what the interface computed: not by the
+`MonitoringService` of a deployed server posting to the channel itself. The delays of the server are settings
+(ADR 0031), but the template's compose file lists its environment in full: a Pitrus installed from it runs with the
+production delays, and the agent it installs too, since the interface writes none.
+
+The interface lets a restore and a discard run beside the other procedures on one agent, and holds a platform key for
+the session for fifteen minutes; a copy back and a repoint wait for the agent's other procedures (ADR 0033).
+
+## Decision
+
+A suite of `apps/live`, `journeys`, plays the user journeys at the interface, on a Pitrus installed from the files of
+its catalog template as `s22` installs it (ADR 0038): its image built on the server from the commit, the generated
+domain refused over HTTP, then served over HTTPS with the default certificate of Dokploy's proxy, the first visit with
+the setup token. It runs before each version, and its phases are, in order:
+
+- `install`, `settle` (storage, master key, access, and an alert channel in JSON at the trial's receiver), `protect`
+  (the agent installed from the first protection, then one database of each of the five versions);
+- `restore`: each database restored to a minute between two rows, two at a time, its rows counted with SQL in the
+  restored database itself, then discarded;
+- `copy-back` and `repoint` (step S18): each followed by a new restore to the minute, and after the repoint no
+  replication slot left in the original;
+- `alert`: a complete segment an index lists deleted from the repository, and `repository-damaged` received from the
+  deployed server's own monitoring, at the production delays, within five minutes;
+- `deactivate`: each database deactivated, its start-up settings given back as they were;
+- `large-database`, played only when named: the large database of the trials (ADR 0030) protected, restored, switched
+  over and given back, each duration measured.
+
+The suite runs in the sealed mode, the product's default; the two other modes run on demand (`PITRUS_LIVE_MODES`),
+since steps S16 to S18 prove them. A phase played alone plays first, as its set-up, the installation, settings and
+protection it needs. A run passes only if no alert reaches the channel before the alert phase, no secret the trial
+knows shows in Pitrus's logs, and the page logs no error.
+
+A version is released only once `journeys` and `PITRUS_LIVE_ONLY=large-database pnpm --filter @pitrus/live journeys`
+both passed on the test Dokploy, on the commit released.
+
+The suite does not take the lock of the interface's trials (`holdInterfaceTrial`): that lock keeps apart the trials
+that run a Pitrus server on the developer's machine; a Pitrus installed on the test Dokploy names its agents and
+procedures by chance, and the run's own lock (its prefix) keeps two runs of the same lane apart.
+
+## Consequences
+
+- One command says whether a commit can be released, and a failed phase replays alone, with its set-up.
+- What the suite proves: the template's installation path, the first visit, the agent installed and certified by
+  the interface, a restore to the minute to the row of each version, both switchovers and a restore after each, no
+  slot left after a repoint, an alert of the interface by the direct path, the discard and the deactivation, and the
+  durations on a database of a real size, on the release of Dokploy the test server runs.
+- What it does not prove, and what does: the published image, its signature, its SBOM and its provenance (the CI,
+  step S25); a real domain with a certificate of a public authority; the formats of Discord and Slack (unit tests of
+  the core); a hardware passkey, or one without PRF; the agent's alerts and heartbeat (`monitoring`, the agent's
+  integration tests); the tool's backup and its restore elsewhere (S21); the retention (S19); an upgrade from one
+  version of Pitrus to the next, which has no earlier version yet; other releases of Dokploy (`long-chain` and the
+  adapter's `live`, to replay at each); real applications stopped and started again; a long chain (`long-chain`).
+- The suite takes about an hour with the switchovers of five versions, which run one at a time on an agent, and the
+  large database's phase about two hours and a quarter more, its restores near twenty minutes each: it is a gate of a
+  release, not of each change.
+- The trial's own SQL jobs (rows written, rows counted) run with the owner's key: Pitrus creates its services with the
+  member's key outside the lock of the trials, and Dokploy writes the member's whole list of services back at each
+  creation (ADR 0014), so a job of the trial's created with the member's key at the same moment may lose its access.
+- Before the run's services are deleted, Pitrus's logs, its audit log and the logs of the services it left (its
+  jobs) are kept, masked, in the git folder (`.git/pitrus-live/kept-logs/`): a failed phase can be read after the
+  run.
+- A failure of the suite in the product is fixed with a test that proves it, as any defect.
+
+## Alternatives considered
+
+- Chaining the existing trials (`s22`, `s17`, `s18`, `monitoring`): each proves one journey on one version, most on
+  a Pitrus run on the developer's machine, and the alerts through a relay; their sum never plays a person's whole
+  path on the Pitrus a person installs.
+- Shortening the server's delays in the suite by editing the template's environment: the Pitrus tried would not be
+  the one released. An alert the interface raises at once, a damaged repository, proves the direct path at the
+  production delays.
+- Playing every access mode by default: it triples the time, for what steps S16 to S18 already prove; a release that
+  changes the access plays them on demand.

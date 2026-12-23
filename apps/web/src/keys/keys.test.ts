@@ -1,0 +1,77 @@
+import { ageStreamEncryption, deriveCertificationKey, verifySignature } from "@pitrus/core";
+import { describe, expect, it } from "vitest";
+
+import { fromBase64url } from "./encoding.js";
+import { fingerprint, shortFingerprint } from "./fingerprint.js";
+import { masterKeyFile, masterKeyFileName, MasterKeyRefused, readMasterKey } from "./master-key-file.js";
+import { type PossessionContext, possessionMessage, proveHolding } from "./possession.js";
+
+describe("the fingerprint of a public key", () => {
+  it("reads in five groups of four digits, and names the master key file", async () => {
+    const one = await ageStreamEncryption.generateKeyPair();
+    const two = await ageStreamEncryption.generateKeyPair();
+    expect(await fingerprint(one.publicKey)).toMatch(/^[0-9a-f]{4}( [0-9a-f]{4}){4}$/u);
+    expect(await fingerprint(one.publicKey)).not.toBe(await fingerprint(two.publicKey));
+    const short = await shortFingerprint(one.publicKey);
+    expect((await fingerprint(one.publicKey)).replace(" ", "").startsWith(short)).toBe(true);
+    expect(masterKeyFileName("pitrus.example.test", short)).toBe(`pitrus-master-key-pitrus.example.test-${short}.txt`);
+  });
+});
+
+describe("the master key file", () => {
+  it("is an age identity file, which reads back as the installation's key", async () => {
+    const master = await ageStreamEncryption.generateKeyPair();
+    const text = masterKeyFile(master, new Date("2026-12-19T10:00:00.123Z"));
+    expect(text).toBe(
+      `# created: 2026-12-19T10:00:00Z\n# public key: ${master.publicKey}\n${master.privateKey.reveal()}\n`,
+    );
+    expect((await readMasterKey(text, master.publicKey)).reveal()).toBe(master.privateKey.reveal());
+    // Pasted alone, with spaces or Windows line ends.
+    expect((await readMasterKey(`  ${master.privateKey.reveal()}\r\n`, master.publicKey)).reveal()).toBe(
+      master.privateKey.reveal(),
+    );
+  });
+
+  it("is refused when it holds no key, an older key that is not post-quantum, or another installation's key", async () => {
+    const master = await ageStreamEncryption.generateKeyPair();
+    const other = await ageStreamEncryption.generateKeyPair();
+    const cases: [string, string][] = [
+      ["# only a comment\nnothing else", "not_a_key"],
+      ["AGE-SECRET-KEY-PQ-1NOTAVALIDKEY", "not_a_key"],
+      ["AGE-SECRET-KEY-1NOTAREALKEY", "not_hybrid_key"],
+      [masterKeyFile(other, new Date()), "wrong_master_key"],
+    ];
+    for (const [text, reason] of cases) {
+      const refusal = await readMasterKey(text, master.publicKey).catch((error: unknown) => error);
+      expect(refusal).toBeInstanceOf(MasterKeyRefused);
+      expect((refusal as MasterKeyRefused).reason).toBe(reason);
+      expect((refusal as Error).message).not.toContain("SECRET");
+    }
+  });
+});
+
+describe("the proof of holding the master key", () => {
+  it("is a signature of the certification key over the message the server rebuilds, for one action only", async () => {
+    const master = await ageStreamEncryption.generateKeyPair();
+    const context: PossessionContext = {
+      action: "keep",
+      accountId: "account-ada",
+      masterPublicKey: master.publicKey,
+      installationId: "installation-one",
+      challenge: "a-challenge-of-the-server",
+    };
+    const proof = proveHolding(master.privateKey, context);
+    expect(proof.challenge).toBe(context.challenge);
+    const certification = deriveCertificationKey(master.privateKey).verifyingKey;
+    const signature = fromBase64url(proof.signature);
+    expect(verifySignature(certification, possessionMessage(context), signature)).toBe(true);
+    for (const other of [
+      { ...context, action: "stop_keeping" as const },
+      { ...context, accountId: "account-grace" },
+      { ...context, installationId: "installation-two" },
+      { ...context, challenge: "another-challenge" },
+    ]) {
+      expect(verifySignature(certification, possessionMessage(other), signature)).toBe(false);
+    }
+  });
+});

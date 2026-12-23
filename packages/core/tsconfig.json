@@ -1,0 +1,10 @@
+// Types of the tests, which run in Node.js, and of everything ESLint reads. The code that ships is typed by
+// tsconfig.build.json, without the types of Node.js: it runs in browsers too.
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["node"],
+    "noEmit": true
+  },
+  "include": ["src", "*.config.ts"]
+}

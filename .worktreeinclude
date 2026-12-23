@@ -1,0 +1,2 @@
+# Git-ignored files copied into each new worktree: the personal instructions and notes of a contributor.
+*.local.md

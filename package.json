@@ -1,0 +1,40 @@
+{
+  "name": "pitrus",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Point-in-time recovery for the PostgreSQL databases of Dokploy",
+  "license": "Apache-2.0",
+  "type": "module",
+  "packageManager": "pnpm@10.34.10+sha512.d3f54fd81d194586d220d5aeb3989e627aa3cd0ad8a26162bae2a4a6e0a4178d5e99056d8d33f63034b0633da942c7f59f843baba3716a9837a826c9aaa01e4a",
+  "engines": {
+    "node": "^26.15.1",
+    "pnpm": "^10.34.10"
+  },
+  "scripts": {
+    "prepare": "sh scripts/hooks.sh",
+    "check": "sh scripts/turbo.sh run build typecheck lint test format:check deps:check secrets:check workflows:check --continue=dependencies-successful --output-logs=errors-only",
+    "e2e": "sh scripts/turbo.sh run e2e --output-logs=new-only",
+    "screenshots": "sh scripts/turbo.sh run screenshots --filter=@pitrus/web --output-logs=new-only",
+    "turbo": "sh scripts/turbo.sh",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "deps:check": "depcruise apps packages",
+    "secrets:check": "sh scripts/secrets.sh",
+    "workflows:check": "sh scripts/workflows.sh"
+  },
+  "devDependencies": {
+    "@commitlint/cli": "21.3.0",
+    "@commitlint/config-conventional": "21.3.0",
+    "@eslint/js": "10.0.1",
+    "@vue/compiler-sfc": "3.5.47",
+    "dependency-cruiser": "18.9.1",
+    "eslint": "10.17.0",
+    "eslint-plugin-vue": "10.13.0",
+    "lefthook": "2.3.3",
+    "prettier": "3.10.3",
+    "turbo": "2.11.14",
+    "typescript": "catalog:",
+    "typescript-eslint": "8.76.0",
+    "vue-eslint-parser": "10.5.1"
+  }
+}

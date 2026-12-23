@@ -1,0 +1,15 @@
+# Prettier also skips what .gitignore lists.
+
+# Written by tools.
+pnpm-lock.yaml
+CHANGELOG.md
+
+# Local Claude Code files, session worktrees included.
+.claude/
+
+# Kept as they are.
+prototype/
+CLAUDE.md
+
+# Kept as published by the Contributor Covenant, to compare with its next versions.
+CODE_OF_CONDUCT.md

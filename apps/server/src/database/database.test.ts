@@ -1,0 +1,70 @@
+import { getTableConfig, type SQLiteTable } from "drizzle-orm/sqlite-core";
+import { describe, expect, it } from "vitest";
+
+import { openDatabase } from "./database.js";
+import * as schema from "./schema.js";
+
+describe("the database", () => {
+  it("has, once migrated, every table and column of the schema: a schema change without a migration fails", () => {
+    const database = openDatabase(":memory:");
+    const tables = Object.values(schema) as SQLiteTable[];
+    for (const table of tables) {
+      const { name, columns } = getTableConfig(table);
+      const actual = database.$client
+        .prepare(`SELECT name FROM pragma_table_info(?) ORDER BY name`)
+        .all(name)
+        .map((row) => row.name);
+      expect(actual, name).toEqual(columns.map((column) => column.name).sort());
+    }
+    const actualTables = database.$client
+      .prepare(
+        `SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '%migrations%'`,
+      )
+      .all()
+      .map((row) => row.name);
+    expect(actualTables.sort()).toEqual(tables.map((table) => getTableConfig(table).name).sort());
+    database.$client.close();
+  });
+
+  it("enforces foreign keys", () => {
+    const database = openDatabase(":memory:");
+    expect(() => {
+      database.$client.exec(
+        "INSERT INTO sessions VALUES ('hash', 'no-such-account', 'passkey', 'now', 'now', 'later')",
+      );
+    }).toThrow(/FOREIGN KEY/u);
+    database.$client.close();
+  });
+
+  it("keeps one agent per server, and one protection per database, among those still in use", () => {
+    const database = openDatabase(":memory:");
+    const agent = (id: string, state: string) => {
+      database.$client.exec(
+        `INSERT INTO agents (id, resource_name, server_ref, server_name, place_ref, verifying_key, image, heartbeat_url, state, created_at, updated_at) VALUES ('${id}', 'pitrus-agent', 'server-1', 'server', NULL, 'key', 'image', NULL, '${state}', 'now', 'now')`,
+      );
+    };
+    agent("agent-1", "installed");
+    expect(() => {
+      agent("agent-2", "installing");
+    }).toThrow(/UNIQUE/u);
+    database.$client.exec("UPDATE agents SET state = 'retired' WHERE id = 'agent-1'");
+    agent("agent-2", "installing");
+
+    const protection = (id: string, state: string) => {
+      database.$client.exec(
+        `INSERT INTO protected_databases VALUES ('${id}', 'agent-2', 'database-ref', 'orders', 'postgresql', '17', 'orders', 5432, 'pitrus', 1, '${state}', 'now', 'now')`,
+      );
+    };
+    protection("orders-1", "protected");
+    expect(() => {
+      protection("orders-2", "activating");
+    }).toThrow(/UNIQUE/u);
+    database.$client.exec("UPDATE protected_databases SET state = 'abandoned' WHERE id = 'orders-1'");
+    protection("orders-2", "activating");
+    // An agent with protected databases is never deleted with them.
+    expect(() => {
+      database.$client.exec("DELETE FROM agents WHERE id = 'agent-2'");
+    }).toThrow(/FOREIGN KEY/u);
+    database.$client.close();
+  });
+});

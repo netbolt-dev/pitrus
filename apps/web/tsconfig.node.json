@@ -1,0 +1,12 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    // What runs in Node.js: the configuration of Vite and Playwright, its plugins (build), the end-to-end tests, and
+    // the tests that run tools on the sources.
+    "types": ["node"],
+    // The end-to-end tests import the texts of the interface (src/i18n) by their file name, as Playwright loads them.
+    "allowImportingTsExtensions": true,
+    "noEmit": true
+  },
+  "include": ["*.config.ts", "build", "e2e", "test"]
+}

@@ -1,0 +1,17 @@
+[variables]
+main_domain = "${domain}"
+# 32 random bytes in hexadecimal, for the first account only.
+setup_token = "${hash:64}"
+
+[config]
+# Passkeys need HTTPS: on the generated domain, served over HTTP, Pitrus says how to attach a domain over HTTPS.
+env = [
+  "PITRUS_ORIGIN=http://${main_domain}",
+  "PITRUS_SETUP_TOKEN=${setup_token}",
+]
+mounts = []
+
+[[config.domains]]
+serviceName = "pitrus"
+port = 3000
+host = "${main_domain}"

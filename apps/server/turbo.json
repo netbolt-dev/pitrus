@@ -1,0 +1,12 @@
+{
+  "$schema": "../../node_modules/turbo/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    // The server with its development entry (src/e2e.ts), for the end-to-end tests of the interface: never shipped.
+    "build:e2e": {
+      "dependsOn": ["^build"],
+      "inputs": ["$TURBO_DEFAULT$", "!src/**/*.test.ts", "$TURBO_ROOT$/tsconfig.base.json"],
+      "outputs": ["dist-e2e/**"]
+    }
+  }
+}

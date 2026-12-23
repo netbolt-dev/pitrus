@@ -1,0 +1,16 @@
+// The code that ships, without the tests: it runs in Node.js and in browsers. Typed with the web platform alone and
+// none of the types of Node.js: lib "webworker" rather than "dom", which also declares window, document and the
+// storages. .dependency-cruiser.js refuses the modules of Node.js in it; eslint.config.js the globals that exist in
+// browsers only, some of which "webworker" declares.
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "types": [],
+    "lib": ["es2024", "webworker"],
+    "noEmit": false,
+    "rootDir": "src",
+    "outDir": "dist"
+  },
+  "include": ["src"],
+  "exclude": ["src/**/*.test.ts", "src/**/*.test-support.ts"]
+}

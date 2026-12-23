@@ -1,0 +1,9 @@
+# Issues go through the forms; questions through the discussions; vulnerabilities through private reporting (SECURITY.md).
+blank_issues_enabled: false
+contact_links:
+  - name: Ask a question
+    url: https://github.com/netbolt-dev/pitrus/discussions
+    about: Questions about installing or using Pitrus go to the discussions.
+  - name: Report a vulnerability
+    url: https://github.com/netbolt-dev/pitrus/security/advisories/new
+    about: Report it privately, never in a public issue, pull request or discussion.

@@ -1,0 +1,48 @@
+{
+  "name": "@pitrus/live",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Development tools on the test Dokploy: builds the images, deploys, measures, tries and cleans up. Never shipped",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --project tsconfig.json",
+    "lint": "eslint --max-warnings=0 .",
+    "test": "vitest run",
+    "build:packages": "pnpm -w turbo run build --filter=@pitrus/live... --output-logs=errors-only",
+    "image:agent": "pnpm build:packages && vitest run --config vitest.live.config.ts live/image",
+    "bench:agent": "pnpm build:packages && vitest run --config vitest.live.config.ts live/bench",
+    "capacity": "pnpm build:packages && vitest run --config vitest.live.config.ts live/capacity",
+    "receiver": "pnpm build:packages && vitest run --config vitest.live.config.ts live/receiver",
+    "databases": "pnpm build:packages && vitest run --config vitest.live.config.ts live/databases",
+    "agent": "pnpm build:packages && vitest run --config vitest.live.config.ts live/agent",
+    "reboot": "pnpm build:packages && vitest run --config vitest.live.config.ts live/reboot",
+    "monitoring": "pnpm build:packages && vitest run --config vitest.live.config.ts live/monitoring",
+    "restore": "pnpm build:packages && pnpm -w turbo run build --filter=@pitrus/restore-cli --output-logs=errors-only && vitest run --config vitest.live.config.ts live/restore",
+    "large-database": "pnpm build:packages && vitest run --config vitest.live.config.ts live/large-database",
+    "copy-back": "pnpm build:packages && pnpm -w turbo run build --filter=@pitrus/restore-cli --output-logs=errors-only && vitest run --config vitest.live.config.ts live/copy-back",
+    "long-chain": "pnpm build:packages && pnpm -w turbo run build --filter=@pitrus/restore-cli --output-logs=errors-only && vitest run --config vitest.live.config.ts live/long-chain",
+    "clean": "pnpm build:packages && vitest run --config vitest.live.config.ts live/clean",
+    "s13": "export PITRUS_LIVE_PREFIX=${PITRUS_LIVE_PREFIX:-s13-} && pnpm build:packages && pnpm -w turbo run build --filter=@pitrus/restore-cli --output-logs=errors-only && vitest run --config vitest.live.config.ts live/s13",
+    "s16": "pnpm build:packages && pnpm -w turbo run build --filter=@pitrus/server --filter=@pitrus/web --output-logs=errors-only && vitest run --config vitest.live.config.ts live/s16",
+    "s17": "pnpm build:packages && pnpm -w turbo run build --filter=@pitrus/server --filter=@pitrus/web --output-logs=errors-only && PITRUS_LIVE_PREFIX=${PITRUS_LIVE_PREFIX:-s17-} vitest run --config vitest.live.config.ts live/s17",
+    "s18": "pnpm build:packages && pnpm -w turbo run build --filter=@pitrus/server --filter=@pitrus/web --output-logs=errors-only && PITRUS_LIVE_PREFIX=${PITRUS_LIVE_PREFIX:-s18-} vitest run --config vitest.live.config.ts live/s18",
+    "s22": "pnpm build:packages && PITRUS_LIVE_PREFIX=${PITRUS_LIVE_PREFIX:-s22-} vitest run --config vitest.live.config.ts live/s22",
+    "journeys": "pnpm build:packages && PITRUS_LIVE_PREFIX=${PITRUS_LIVE_PREFIX:-s23-} vitest run --config vitest.live.config.ts live/journeys"
+  },
+  "dependencies": {
+    "@pitrus/core": "workspace:*",
+    "@pitrus/engine-postgres": "workspace:*",
+    "@pitrus/platform-dokploy": "workspace:*",
+    "@pitrus/storage-s3": "workspace:*",
+    "@playwright/test": "1.66.0",
+    "toml": "5.0.1",
+    "yaml": "2.9.1"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vitest": "catalog:"
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "name": "walback-prototype",
+  "private": true,
+  "description": "Throwaway prototype: point-in-time restore of a Dokploy Postgres service, driven only by the Dokploy API",
+  "type": "module",
+  "scripts": {
+    "generate": "openapi-typescript \"https://raw.githubusercontent.com/Dokploy/dokploy/${DOKPLOY_REF:-v0.31.12}/openapi.json\" -o src/dokploy/schema.d.ts",
+    "typecheck": "tsc --noEmit",
+    "step1": "tsx src/01-read-api.ts",
+    "step2": "tsx src/02-prepare-sources.ts",
+    "check": "tsx src/check.ts",
+    "step3": "tsx src/03-run-agent.ts",
+    "step4": "tsx src/04-restore.ts",
+    "member": "tsx src/05-member.ts"
+  },
+  "devDependencies": {
+    "@aws-sdk/client-s3": "3.1193.0",
+    "@types/node": "^22.20.8",
+    "age-encryption": "0.3.1",
+    "openapi-typescript": "^7.13.0",
+    "tsx": "^4.23.16",
+    "typescript": "^5.9.3"
+  }
+}

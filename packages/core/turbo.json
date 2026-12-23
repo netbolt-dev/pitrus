@@ -1,0 +1,11 @@
+{
+  "$schema": "../../node_modules/turbo/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    // The tests run the age binary (src/encryption/age-binary-interop.test.ts): its version, which
+    // scripts/turbo.sh sets, is part of their hash.
+    "test": {
+      "env": ["PITRUS_AGE_VERSION"]
+    }
+  }
+}

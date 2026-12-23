@@ -1,0 +1,39 @@
+# The workspace: the core and its adapters in packages/, the programs in apps/.
+# prototype/ is a separate project, outside the workspace: install it with
+# `pnpm install --ignore-workspace` from its own folder.
+packages:
+  - apps/*
+  - packages/*
+
+# Versions shared by every package, referenced as "catalog:" in their package.json.
+catalog:
+  "@types/node": 26.6.12
+  typescript: 6.0.3
+  vite: 8.4.4
+  vitest: 5.1.2
+
+# Refuse to install with a Node.js or pnpm version outside "engines".
+engineStrict: true
+# pnpm runs at the exact version of "packageManager" in package.json, or stops with an error: it never
+# downloads another version of itself. pnpm 10 reads the first two settings, pnpm 11 the third.
+managePackageManagerVersions: false
+packageManagerStrictVersion: true
+pmOnFail: error
+# No update check against the registry, as for Turborepo (turbo.json).
+updateNotifier: false
+# `pnpm add` writes exact versions.
+saveExact: true
+# Supply chain: never install a version published less than three days ago (in minutes).
+minimumReleaseAge: 4320
+# Dependencies run no install script unless listed in onlyBuiltDependencies; fail rather than warn.
+strictDepBuilds: true
+# Reviewed install scripts that never run: lefthook's would install the git hooks, the prepare script does.
+ignoredBuiltDependencies:
+  - lefthook
+  # Pulled in by testcontainers, for the integration tests only. ssh2 and cpu-features would compile optional
+  # native accelerations: ssh2 runs without them in JavaScript, and testcontainers uses it only to expose host ports
+  # to containers, which the tests do not do. protobufjs's script checks the dependencies of its command-line tool,
+  # which nothing runs.
+  - cpu-features
+  - protobufjs
+  - ssh2

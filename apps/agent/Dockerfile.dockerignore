@@ -1,0 +1,24 @@
+# What a build of apps/agent/Dockerfile takes from the repository (docs/adr/0019-agent-image.md): an allowlist, so
+# that no file of the working copy (.env, a file git does not follow, the tests, a local dist/ or node_modules/)
+# enters the image. Docker reads it in place of a .dockerignore at the root, for this Dockerfile only.
+*
+!LICENSE
+!NOTICE
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!tsconfig.base.json
+!packages/*/package.json
+!packages/*/tsconfig.json
+!packages/*/tsconfig.build.json
+!packages/*/src
+!apps/agent/package.json
+!apps/agent/tsconfig.json
+!apps/agent/tsconfig.build.json
+!apps/agent/src
+!apps/agent/bench
+**/*.test.ts
+**/*.test-support.ts
+**/node_modules
+**/dist
+**/.env*

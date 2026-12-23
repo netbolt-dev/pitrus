@@ -1,0 +1,357 @@
+# Continuous integration: `pnpm check`, the end-to-end tests of the interface and the integration tests of the
+# PostgreSQL engine, the S3 adapter and the agent on every pull request and on main, zizmor's online audit of the
+# workflows, the checksum of the buildx that release.yml installs, and the commit messages and sign-offs of a pull
+# request. No secret is used anywhere: a pull request from a fork runs the same jobs, with a read-only token. The title
+# of a pull request is checked by pull-request-title.yml.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  # Turborepo sends nothing: no telemetry (scripts/turbo.sh sets it as well), local cache only (turbo.json).
+  TURBO_TELEMETRY_DISABLED: "1"
+  DO_NOT_TRACK: "1"
+  # The tools that are not npm packages, checked against their SHA-256. Renovate raises the versions; the
+  # checksums are updated by hand, from the checksums published with each release.
+  # renovate: datasource=github-releases depName=gitleaks/gitleaks extractVersion=^v(?<version>.+)$
+  GITLEAKS_VERSION: 8.30.1
+  GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+  # renovate: datasource=github-releases depName=rhysd/actionlint extractVersion=^v(?<version>.+)$
+  ACTIONLINT_VERSION: 1.7.7
+  ACTIONLINT_SHA256: 023070a287cd8cccd71515fedc843f1985bf96c436b7effaecce67290e7e0757
+  # renovate: datasource=github-releases depName=zizmorcore/zizmor extractVersion=^v(?<version>.+)$
+  ZIZMOR_VERSION: 1.33.1
+  ZIZMOR_SHA256: 3e6a301c7a820a2501915f5a9de8c0486da82bdec7965f068477538a98743d43
+  # age encrypts the backups; the tests of the core check that it and the library read each other's files.
+  # renovate: datasource=github-releases depName=FiloSottile/age extractVersion=^v(?<version>.+)$
+  AGE_VERSION: 1.4.0
+  AGE_SHA256: 63d2f666efd5456eff86c956449ecb322f2b6eb6c5a5af4714ebb318650867cd
+
+jobs:
+  check:
+    name: pnpm check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read # check out the repository
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The secrets check scans the whole history.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install pnpm
+        # The version of "packageManager" in package.json.
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Install Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+
+      - name: Install gitleaks, actionlint, zizmor and age
+        run: |
+          tools="$RUNNER_TEMP/tools"
+          mkdir -p "$tools/bin"
+          # Downloads a release archive, checks its SHA-256 and unpacks it into $tools/<name>.
+          download() {
+            local url="$1" sha256="$2" name="$3"
+            curl --fail --silent --show-error --location --retry 3 --output "$tools/$name.tar.gz" "$url"
+            echo "$sha256  $tools/$name.tar.gz" | sha256sum --check --strict
+            mkdir -p "$tools/$name"
+            tar --extract --gzip --file "$tools/$name.tar.gz" --directory "$tools/$name"
+            find "$tools/$name" -type f -name "$name" -exec install -m 0755 {} "$tools/bin/$name" \;
+          }
+          download "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" "$GITLEAKS_SHA256" gitleaks
+          download "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz" "$ACTIONLINT_SHA256" actionlint
+          download "https://github.com/zizmorcore/zizmor/releases/download/v${ZIZMOR_VERSION}/zizmor-x86_64-unknown-linux-gnu.tar.gz" "$ZIZMOR_SHA256" zizmor
+          download "https://github.com/FiloSottile/age/releases/download/v${AGE_VERSION}/age-v${AGE_VERSION}-linux-amd64.tar.gz" "$AGE_SHA256" age
+          # The age archive holds age-keygen as well.
+          find "$tools/age" -type f -name age-keygen -exec install -m 0755 {} "$tools/bin/age-keygen" \;
+          echo "$tools/bin" >> "$GITHUB_PATH"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run pnpm check
+        run: pnpm check
+
+  e2e:
+    name: End-to-end tests
+    # The interface in Chromium with a virtual authenticator, in English and in French (apps/web/e2e). Apart from
+    # `pnpm check`, which stays fast.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read # check out the repository
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install pnpm
+        # The version of "packageManager" in package.json.
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Install Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Chromium
+        # The build of Chromium that matches the version of Playwright, with the system libraries it needs.
+        run: pnpm --filter @pitrus/web exec playwright install --with-deps chromium
+
+      - name: Run the end-to-end tests
+        run: pnpm e2e
+
+  engine-postgres:
+    name: PostgreSQL engine on PostgreSQL 15 to 19
+    # The integration tests of packages/engine-postgres, minutes long, apart from pnpm check: Docker and the
+    # official postgres images, pinned by digest in the tests. No secret: the databases are created by the tests.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read # check out the repository
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install pnpm
+        # The version of "packageManager" in package.json.
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Install Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build the core
+        run: pnpm -w turbo run build --filter=@pitrus/core
+
+      - name: Run the integration tests
+        run: pnpm --filter @pitrus/engine-postgres test:integration
+
+  workflows-online:
+    name: Online audit of the workflows
+    # zizmor's online audits, which read the GitHub API with the token: impostor commits, known vulnerable
+    # actions. Apart from the job above, which runs the code of the pull request: this one runs none of it.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read # check out the repository
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install zizmor
+        run: |
+          tools="$RUNNER_TEMP/tools"
+          mkdir -p "$tools/zizmor" "$tools/bin"
+          curl --fail --silent --show-error --location --retry 3 --output "$tools/zizmor.tar.gz" \
+            "https://github.com/zizmorcore/zizmor/releases/download/v${ZIZMOR_VERSION}/zizmor-x86_64-unknown-linux-gnu.tar.gz"
+          echo "$ZIZMOR_SHA256  $tools/zizmor.tar.gz" | sha256sum --check --strict
+          tar --extract --gzip --file "$tools/zizmor.tar.gz" --directory "$tools/zizmor"
+          find "$tools/zizmor" -type f -name zizmor -exec install -m 0755 {} "$tools/bin/zizmor" \;
+          echo "$tools/bin" >> "$GITHUB_PATH"
+
+      - name: Audit the workflows online
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: zizmor --no-progress --quiet .github
+
+  release-tools:
+    name: Build tools of the release
+    # release.yml runs only when a version is released: a raise of buildx by Renovate without its checksum would
+    # fail the release after the version is tagged. The pinned buildx is checked against its SHA-256 here, on every
+    # pull request, without running it.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read # check out the repository
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check the checksum of buildx
+        run: |
+          version=$(sed -n 's/^ *BUILDX_VERSION: *//p' .github/workflows/release.yml)
+          sha256=$(sed -n 's/^ *BUILDX_SHA256: *//p' .github/workflows/release.yml)
+          if [[ ! "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ || ! "$sha256" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error::release.yml has no single BUILDX_VERSION and BUILDX_SHA256."
+            exit 1
+          fi
+          curl --fail --silent --show-error --location --retry 3 --output "$RUNNER_TEMP/docker-buildx" \
+            "https://github.com/docker/buildx/releases/download/${version}/buildx-${version}.linux-amd64"
+          echo "$sha256  $RUNNER_TEMP/docker-buildx" | sha256sum --check --strict
+
+  commits:
+    name: Commit messages
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read # check out the repository
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check the sign-offs
+        # The Developer Certificate of Origin (CONTRIBUTING.md): every commit of the pull request, merges
+        # aside, has a Signed-off-by line with the email of its author. A robot certifies nothing: when Renovate
+        # or release-please opened the pull request, the commits it wrote need none. No other app is exempt.
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          AUTHOR_TYPE: ${{ github.event.pull_request.user.type }}
+          AUTHOR_LOGIN: ${{ github.event.pull_request.user.login }}
+          AUTHOR_ID: ${{ github.event.pull_request.user.id }}
+          # The exempt robots, "<account id>:<login>", read from the GitHub API: Renovate, and release-please, which
+          # opens its pull request with the token of release.yml, github-actions[bot] for the default token. A token
+          # of another app for release-please changes its identity: replace github-actions[bot] with that app's.
+          EXEMPT_ROBOTS: >-
+            29139614:renovate[bot]
+            41898282:github-actions[bot]
+        run: |
+          # GitHub says who opened the pull request; an app writes its commits with the noreply email of
+          # its account. A commit with that email in a pull request the app did not open needs a sign-off.
+          robot=""
+          read -r -a exempt <<< "$EXEMPT_ROBOTS"
+          for identity in "${exempt[@]}"; do
+            if [ "$AUTHOR_TYPE" = Bot ] && [ "$identity" = "$AUTHOR_ID:$AUTHOR_LOGIN" ]; then
+              robot="$AUTHOR_ID+$AUTHOR_LOGIN@users.noreply.github.com"
+            fi
+          done
+          # Listed apart from the loop, so that a failure of git fails the step.
+          revs=$(git rev-list --no-merges "$BASE_SHA..$HEAD_SHA")
+          unsigned=0
+          for sha in $revs; do
+            email=$(git log -1 --format=%ae "$sha")
+            if [ -n "$robot" ] && grep -q -i -x -F -e "$robot" <<< "$email"; then
+              continue
+            fi
+            trailers=$(git log -1 --format='%(trailers:key=Signed-off-by,valueonly)' "$sha")
+            if ! grep -q -i -F -e "<$email>" <<< "$trailers"; then
+              echo "::error::Commit $sha has no Signed-off-by line with the email of its author: see CONTRIBUTING.md."
+              unsigned=1
+            fi
+          done
+          exit "$unsigned"
+
+      - name: Install pnpm
+        # The version of "packageManager" in package.json.
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Install Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Check the commit messages
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: pnpm exec commitlint --from "$BASE_SHA" --to "$HEAD_SHA" --verbose
+
+  storage-s3:
+    name: S3 adapter against Garage
+    # The integration tests of packages/storage-s3, apart from pnpm check: Docker and Garage, an S3-compatible
+    # storage, pinned by digest in the tests. No secret: the tests create the bucket and its key. The run against
+    # a real bucket needs its variables, which the CI never has: it is skipped.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read # check out the repository
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install pnpm
+        # The version of "packageManager" in package.json.
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Install Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build the core
+        run: pnpm -w turbo run build --filter=@pitrus/core
+
+      - name: Run the integration tests
+        run: pnpm --filter @pitrus/storage-s3 test:integration
+
+  agent:
+    name: Agent on PostgreSQL 15 to 19 and Garage
+    # The integration tests of apps/agent, minutes long, apart from pnpm check: Docker, the official postgres images
+    # and Garage's, pinned by digest in the tests. No secret: the databases and the bucket are created by the tests.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read # check out the repository
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install pnpm
+        # The version of "packageManager" in package.json.
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Install Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run the integration tests
+        # The script builds the agent and the packages it depends on first.
+        run: pnpm --filter @pitrus/agent test:integration
