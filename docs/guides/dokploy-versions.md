@@ -6,6 +6,8 @@ checked against, and only those.
 
 | Pitrus | Dokploy  |
 | ------ | -------- |
+| 1.1.0  | v0.31.13 |
+| 1.0.1  | v0.31.13 |
 | 1.0.0  | v0.31.13 |
 
 The list is in the code: `SUPPORTED_DOKPLOY_RELEASES` in
