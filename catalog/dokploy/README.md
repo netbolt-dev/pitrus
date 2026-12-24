@@ -53,15 +53,15 @@ Each rule is checked by `apps/live/src/catalog.test.ts`, part of `pnpm check`, u
 | R14  | secrets from `randomBytes`: `${hash:N}` or `${base64:N}`, never `${password}`, which draws on `Math.random()` | D: `templates/index.ts`; P                                 | `setup_token = "${hash:64}"`: 32 random bytes in hexadecimal                                                                  |
 | R15  | no secret in clear; every variable of the compose file set by `template.toml`                                 | T: `AGENTS.md`; P                                          | the setup token is generated at each installation; `PITRUS_ORIGIN` and `PITRUS_SETUP_TOKEN` are set                           |
 | R16  | the interface alone, which trusts only the proxy of Dokploy                                                   | P: ADR 0027, ADR 0039                                      | one service; `PITRUS_TRUST_PROXY=dokploy-traefik`; no setting of development, no agent image (it is in the interface's image) |
-| R17  | the placeholder of publication, and only that one                                                             | P: ADR 0038                                                | the digest of the image, all zeros, filled at step S25 (lock V7)                                                              |
+| R17  | the image of a release, by its version and its digest                                                         | P: ADR 0038                                                | the interface's image of the release, whose digest the release workflow gives                                                 |
 
 `README.md` of Dokploy/templates also asks that a template be tried on a real Dokploy before its pull request:
 `pnpm --filter @pitrus/live s22` does that, with the template's files alone (ADR 0038).
 
-## What publication changes
+## What each release changes
 
-At step S25 (lock V7), and at each release after it:
+After each release, in a commit of its own, since the digest exists only once the images are published:
 
 - the digest of the image line: that of the release's interface image, which the release workflow builds after the
   agent's image, passing that image's digest as the build argument `PITRUS_AGENT_IMAGE`;
-- `version` in `meta.json` and the image's tag, together (R8), when the release is not the 1.0.0 they name.
+- `version` in `meta.json` and the image's tag, together (R8).

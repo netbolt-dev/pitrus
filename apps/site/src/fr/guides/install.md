@@ -1,5 +1,5 @@
 ---
-sourceHash: 665d548f10b23ea1
+sourceHash: 6c786eab43b098b8
 ---
 
 # Installer Pitrus {#install-pitrus}
@@ -47,12 +47,6 @@ Les [variables d'environnement](#environment-variables-of-the-service) du servic
   par vous ni par personne.
 
 ## 1. Créer le service à partir du modèle {#1-create-the-service-from-the-template}
-
-> [!IMPORTANT]
-> Avant la première version publiée, le modèle nomme une image qui n'existe pas encore (son empreinte n'est faite que de
-> zéros) : elle ne peut pas être téléchargée. Remplacez la ligne `image:` de `docker-compose.yml` par une image de
-> l'interface construite depuis le dépôt (`apps/server/Dockerfile`) avant d'importer le modèle, ou changez-la dans le
-> fichier compose du service avant de le déployer.
 
 Dans Dokploy, dans le projet et l'environnement de votre choix, créez un service à partir du modèle **Pitrus** du
 catalogue, puis déployez-le.

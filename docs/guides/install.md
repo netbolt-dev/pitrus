@@ -39,13 +39,6 @@ The [environment variables](#environment-variables-of-the-service) of the servic
 
 ## 1. Create the service from the template
 
-> [!IMPORTANT]
-> Before the first release, the template names an image that does not exist yet (its digest is all zeros): it cannot
-> be pulled.
-> Change the `image:` line of `docker-compose.yml` to an image of the interface built from the repository
-> (`apps/server/Dockerfile`) before you import the template, or change it in the compose file of the service before
-> you deploy.
-
 In Dokploy, in the project and environment of your choice, create a service from the template **Pitrus** of the
 catalog, and deploy it.
 

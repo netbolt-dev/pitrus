@@ -127,3 +127,11 @@ an interface would have installed no agent. It now builds the agent's image firs
 and digest, to the build of the interface's (`PITRUS_AGENT_IMAGE`), with the commit (`PITRUS_REVISION`) to both. The
 steps they share are an action of the repository, `.github/actions/publish-image`, called by the workflow: the
 signatures and the attestations keep its identity, the one `SECURITY.md` tells how to check.
+
+## Amendment of 2026-12-24: the template names the image of 1.0.0
+
+Pitrus 1.0.0 is published. The template pins its interface's image by version and digest, in place of the zeros, and
+can be imported as it is. The digest exists only once the release workflow has pushed the images: the commit that
+writes it into the template comes after the release, on `main`, and the template at the tag of a version still names
+the image of the version before (none, for 1.0.0). `catalog.test.ts` checks that the image is a release's, by its
+version and a digest, never the zeros.

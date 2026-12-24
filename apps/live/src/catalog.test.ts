@@ -180,11 +180,11 @@ describe("the catalog template of Dokploy", () => {
     }
   });
 
-  it("R17: keeps the placeholder that publication fills, and only that one", () => {
-    // Filled at S25 (lock V7): the digest of the release.
-    expect(imageOf(blueprint.compose)).toBe(
-      `ghcr.io/netbolt-dev/pitrus-server:${blueprint.meta.version}@sha256:${"0".repeat(64)}`,
-    );
+  it("R17: names the interface's image of a release, by its version and its digest", () => {
+    const [name, digest] = imageOf(blueprint.compose).split("@sha256:");
+    expect(name).toBe(`ghcr.io/netbolt-dev/pitrus-server:${blueprint.meta.version}`);
+    // Never the zeros that stood for it before the first release.
+    expect(digest).toMatch(/^(?!0{64}$)[0-9a-f]{64}$/u);
     expect(blueprint.meta.links).toEqual({
       github: "https://github.com/netbolt-dev/pitrus",
       website: "https://pitrus.dev",
