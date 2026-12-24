@@ -2,12 +2,22 @@
 // of what the interface bundles, fonts included, and the license text of every package the server runs. The packages
 // are those of the Dockerfile's own `pnpm deploy`, run here into a temporary folder.
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import {
+  closeSync,
+  existsSync,
+  mkdtempSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  readSync,
+  realpathSync,
+  rmSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 const repository = fileURLToPath(new URL("../../..", import.meta.url));
 const dockerfile = readFileSync(join(repository, "apps/server/Dockerfile"), "utf8");
@@ -44,7 +54,40 @@ function deployedPackages(root: string): string[] {
   return [...folders].sort();
 }
 
+/** What a folder holds that runs on one platform only: a package made for some platforms, or a compiled file. */
+function boundToAPlatform(root: string): string[] {
+  // The first bytes of a program: ELF (Linux), Mach-O of 64 bits, of 32 bits and universal (macOS), and Windows.
+  const compiled = /^(?:7f454c46|cffaedfe|cefaedfe|cafebabe|4d5a)/u;
+  const found: string[] = [];
+  for (const entry of readdirSync(root, { recursive: true, withFileTypes: true })) {
+    if (!entry.isFile()) continue;
+    const path = join(entry.parentPath, entry.name);
+    const start = Buffer.alloc(4);
+    const file = openSync(path, "r");
+    readSync(file, start, 0, 4, 0);
+    closeSync(file);
+    if (entry.name.endsWith(".node") || compiled.test(start.toString("hex"))) found.push(path);
+    if (entry.name !== "package.json") continue;
+    const { os, cpu, libc } = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
+    if (os !== undefined || cpu !== undefined || libc !== undefined) found.push(path);
+  }
+  return found;
+}
+
 describe("the interface's image", () => {
+  // The folder the Dockerfile gathers, by its own command.
+  let out = "";
+  let app = "";
+  beforeAll(() => {
+    const deploy = /^RUN pnpm (--filter @pitrus\/server deploy .+) \/out$/mu.exec(dockerfile)?.[1] ?? "";
+    out = mkdtempSync(join(tmpdir(), "pitrus-server-deploy-"));
+    app = join(out, "app");
+    execFileSync("pnpm", [...deploy.split(" "), app], { cwd: repository, stdio: "pipe" });
+  }, 120_000);
+  afterAll(() => {
+    rmSync(out, { recursive: true, force: true });
+  });
+
   it("ships Pitrus's license and attribution, and the notices of the interface", () => {
     expect(dockerfile).toMatch(/^COPY LICENSE NOTICE \/app\/$/mu);
     expect(dockerignore).toMatch(/^!LICENSE$/mu);
@@ -56,28 +99,26 @@ describe("the interface's image", () => {
   });
 
   it("ships the license text of every package the server runs", () => {
-    const deploy = /^RUN pnpm (--filter @pitrus\/server deploy .+) \/out$/mu.exec(dockerfile)?.[1];
-    expect(deploy).toBeDefined();
-    const out = mkdtempSync(join(tmpdir(), "pitrus-server-deploy-"));
-    try {
-      execFileSync("pnpm", [...(deploy ?? "").split(" "), join(out, "app")], { cwd: repository, stdio: "pipe" });
-      const packages = deployedPackages(join(out, "app"));
-      expect(packages.length).toBeGreaterThan(50);
-      const missing: string[] = [];
-      for (const folder of packages) {
-        const manifest = JSON.parse(readFileSync(join(folder, "package.json"), "utf8")) as {
-          name: string;
-          license?: string;
-        };
-        const covered =
-          readdirSync(folder).some((file) => LICENSE_FILE.test(file)) ||
-          (ELSEWHERE[manifest.name]?.(folder, manifest.license) ?? false);
-        if (!covered) missing.push(manifest.name);
-      }
-      // A package listed here has no license text in the image: find where its text is, and ship it.
-      expect(missing).toEqual([]);
-    } finally {
-      rmSync(out, { recursive: true, force: true });
+    const packages = deployedPackages(app);
+    expect(packages.length).toBeGreaterThan(50);
+    const missing: string[] = [];
+    for (const folder of packages) {
+      const manifest = JSON.parse(readFileSync(join(folder, "package.json"), "utf8")) as {
+        name: string;
+        license?: string;
+      };
+      const covered =
+        readdirSync(folder).some((file) => LICENSE_FILE.test(file)) ||
+        (ELSEWHERE[manifest.name]?.(folder, manifest.license) ?? false);
+      if (!covered) missing.push(manifest.name);
     }
-  }, 120_000);
+    // A package listed here has no license text in the image: find where its text is, and ship it.
+    expect(missing).toEqual([]);
+  });
+
+  it("gathers nothing made for one platform, since the machine that builds gathers it once for all of them", () => {
+    expect(dockerfile).toMatch(/^FROM --platform=\$BUILDPLATFORM \$\{NODE_IMAGE\} AS build$/mu);
+    // A file listed here runs on the platform it was made for only: gather it on each platform of the image.
+    expect(boundToAPlatform(app).map((path) => relative(app, path))).toEqual([]);
+  });
 });

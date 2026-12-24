@@ -20,7 +20,9 @@ RUN set -eu; \
     cp -P "$(dirname "$libpq")"/libpq.so.5* /out/lib/
 
 # The agent built, then gathered with its production dependencies alone.
-FROM ${NODE_IMAGE} AS build
+# On the platform of the machine that builds, once for every platform of the image: what it gathers is JavaScript, the
+# same everywhere (src/image.test.ts), and emulating another processor to make it again crashes at times.
+FROM --platform=$BUILDPLATFORM ${NODE_IMAGE} AS build
 WORKDIR /src
 # pnpm at the exact version of packageManager, checked against the digest written there before it is installed.
 COPY package.json ./

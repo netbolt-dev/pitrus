@@ -11,7 +11,9 @@
 ARG NODE_IMAGE=node:26.15.1-trixie-slim@sha256:733cc443cf6497f7bbaa3e522c0367f36a806b53713eae68cbc28bfbc5e8849b
 
 # The server and the interface built, then the server gathered with its production dependencies alone.
-FROM ${NODE_IMAGE} AS build
+# On the platform of the machine that builds, once for every platform of the image: what it gathers is JavaScript, the
+# same everywhere (src/image.test.ts), and emulating another processor to make it again crashes at times.
+FROM --platform=$BUILDPLATFORM ${NODE_IMAGE} AS build
 WORKDIR /src
 # pnpm at the exact version of packageManager, checked against the digest written there before it is installed.
 COPY package.json ./
