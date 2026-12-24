@@ -63,6 +63,11 @@ const loaded = ref(false);
 const error = ref<ErrorCode>();
 const busy = ref(false);
 const confirming = ref(false);
+/**
+ * Whether the confirmation is a sheet, set as it opens: made again as the other when a phone turns, it would come in
+ * front of the passphrase asked for over it.
+ */
+const inSheet = ref(false);
 const target = ref<string>();
 const image = ref("");
 const masterKey = useTemplateRef<MasterKeyInputApi>("masterKey");
@@ -226,6 +231,7 @@ function askConfirmation(): void {
     return;
   }
   error.value = undefined;
+  inSheet.value = narrow.value;
   confirming.value = true;
 }
 
@@ -260,7 +266,8 @@ async function restore(): Promise<void> {
       failure instanceof Error && failure.message === "main_password_needed"
         ? "main_password_needed"
         : errorCode(failure);
-    confirming.value = false;
+    // Without the passphrase, the confirmation stays open, to try again or give up.
+    confirming.value &&= error.value === "unlock_cancelled";
   } finally {
     busy.value = false;
   }
@@ -371,7 +378,7 @@ async function restore(): Promise<void> {
             <UiButton variant="ghost" size="sm" :to="{ name: 'settings' }">{{ t("databases.toSettings") }}</UiButton>
           </template>
         </UiBanner>
-        <ErrorMessage :code="error" />
+        <ErrorMessage v-if="!confirming" :code="error" />
         <div v-if="!narrow" class="actions">
           <UiButton
             type="submit"
@@ -401,7 +408,7 @@ async function restore(): Promise<void> {
     </div>
 
     <UiSheet
-      v-if="narrow"
+      v-if="inSheet"
       v-model:open="confirming"
       :title="t('restoreDatabase.confirmTitle', { name: database.name })"
       :description="t('restoreDatabase.confirmPasskey')"
@@ -414,6 +421,7 @@ async function restore(): Promise<void> {
           <span class="mono" data-testid="restore-confirm-utc">{{ utc(target) }}</span>
         </UiProperty>
       </UiProperties>
+      <ErrorMessage :code="error" />
       <template #actions>
         <UiButton variant="primary" icon="restore" :loading="busy" data-testid="restore-confirm" @click="restore">
           {{ t("restoreDatabase.confirm") }}
@@ -435,6 +443,7 @@ async function restore(): Promise<void> {
           <span class="mono" data-testid="restore-confirm-utc">{{ utc(target) }}</span>
         </UiProperty>
       </UiProperties>
+      <ErrorMessage :code="error" />
       <template #actions>
         <UiButton variant="ghost" :disabled="busy" @click="confirming = false">{{ t("kit.cancel") }}</UiButton>
         <UiButton variant="primary" :loading="busy" data-testid="restore-confirm" @click="restore">

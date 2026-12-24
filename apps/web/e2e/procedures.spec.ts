@@ -7,9 +7,16 @@ import { expectAccessible } from "./accessibility.ts";
 import { ageStreamEncryption } from "@pitrus/core";
 
 import { masterKeyFile as fileOf } from "../src/keys/master-key-file.ts";
-import { addAuthenticator } from "./authenticator.ts";
+import { addAuthenticator, withholdPrf } from "./authenticator.ts";
 import { languageOf, PLATFORM_KEY, portOf, SETUP_TOKEN } from "./settings.ts";
-import { chooseInRowMenu, finishKeySetup, finishMasterKey } from "./steps.ts";
+import {
+  cancelPassphraseOver,
+  chooseInRowMenu,
+  expectPassphraseInFront,
+  finishKeySetup,
+  finishMasterKey,
+  setPassphrase,
+} from "./steps.ts";
 
 // The procedures of S16 (docs/adr/0027), against the development entry of the server (apps/server/src/e2e.ts): a fake
 // platform with two databases, a bucket in memory, and a fake agent that writes its signed state. An agent installed
@@ -20,6 +27,7 @@ import { chooseInRowMenu, finishKeySetup, finishMasterKey } from "./steps.ts";
 test.describe.configure({ mode: "serial" });
 
 const MESSAGES: Record<string, Messages> = { en, fr };
+const PASSPHRASE = "correct horse battery staple";
 
 function format(text: string, values: Record<string, string>): string {
   return text.replace(/\{(\w+)\}/gu, (_, name: string) => values[name] ?? "");
@@ -161,6 +169,18 @@ test("asks for the master key in a window to install an agent while Pitrus does 
   await window.getByRole("button", { name: m.protect.install }).click();
   await expect(page.getByRole("alert")).toHaveText(m.errors.wrong_master_key);
   await expect(page).toHaveURL(/\/protect$/u);
+  // The right key, but a passkey without PRF: cancelled, the passphrase leaves the window open with the key given.
+  await setPassphrase(page, m, PASSPHRASE);
+  await page.goBack();
+  await withholdPrf(page);
+  await install.click();
+  await window.getByLabel(m.masterKeyInput.pasteLabel).fill(masterKeyFile);
+  await window.getByRole("button", { name: m.protect.install }).click();
+  await cancelPassphraseOver(page, m, window, "button");
+  await expect(window.getByLabel(m.masterKeyInput.pasteLabel)).toHaveValue(masterKeyFile);
+  await window.getByRole("button", { name: m.kit.cancel }).click();
+  await expect(window).toHaveCount(0);
+  await page.reload();
 
   // Kept again, for the gestures that follow.
   await settings();
@@ -365,6 +385,39 @@ test("keeps the restored database longer, then discards it once its name is type
   await page.getByRole("link", { name: m.procedure.toDatabases }).click();
   await expect(page.getByTestId("restored-databases")).toHaveCount(0);
   await expect(page.getByTestId("databases").getByText(m.databases.stateProtected, { exact: true })).toBeVisible();
+});
+
+test("asks for the passphrase in front of the confirmation of a restore, on a computer and on a phone", async () => {
+  await page.getByTestId("databases").getByRole("link", { name: m.databases.restore }).click();
+  await expect(page.getByTestId("restore-form")).toBeVisible();
+  await withholdPrf(page);
+  // A restore refused is enough: the journey above went through a whole one.
+  await page.route("**/api/restores", (route) => route.fulfill({ status: 409, json: { code: "agent_busy" } }));
+  const confirmation = page.getByRole("dialog", { name: format(m.restoreDatabase.confirmTitle, { name: "orders" }) });
+  const unlock = page.getByRole("dialog", { name: m.unlock.title });
+  const computer = page.viewportSize() ?? { width: 1280, height: 720 };
+  for (const [size, how] of [
+    [computer, "Escape"],
+    [{ width: 390, height: 844 }, "button"],
+  ] as const) {
+    await page.setViewportSize(size);
+    await page.getByTestId("restore-submit").click();
+    await confirmation.getByTestId("restore-confirm").click();
+    await cancelPassphraseOver(page, m, confirmation, how);
+    await expectAccessible(page);
+    // Asked for again from the same window, it stays in front when the screen turns; typed, the unlock goes on.
+    await confirmation.getByTestId("restore-confirm").click();
+    await expectPassphraseInFront(page, m);
+    await page.setViewportSize({ width: size.height, height: size.width });
+    await expectPassphraseInFront(page, m);
+    await unlock.getByLabel(m.unlock.label).fill(PASSPHRASE);
+    await unlock.getByLabel(m.unlock.label).press("Enter");
+    await expect(page.getByRole("alert")).toContainText(m.errors.agent_busy);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  }
+  await page.setViewportSize(computer);
+  await page.unroute("**/api/restores");
+  await page.goto("/databases");
 });
 
 test("deactivates the database, keeping its settings", async () => {
