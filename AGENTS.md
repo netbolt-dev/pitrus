@@ -105,11 +105,12 @@ through the Dokploy API. [CONTRIBUTING.md](CONTRIBUTING.md) has the full convent
   by the interface's image of the commit built on the server (with the agent's in it), sees Pitrus refuse the
   generated domain over HTTP, serves it over HTTPS with the default certificate of Dokploy's proxy, and at the
   interface in Chromium protects a database and restores it (the end criterion of S22, prefix `s22-` by default);
-  `journeys` plays the user journeys from end to end, the trials of the release chain before each version
-  (docs/adr/0041, prefix `s23-` by default): Pitrus installed from the template as in `s22`, its settings and an alert
-  channel, the five versions protected, each restored to a minute and its rows counted, the copy back and the repoint
-  each followed by a new restore, an alert posted by the deployed server itself, then each database deactivated,
-  Pitrus's logs and audit log kept, masked, in `.git/pitrus-live/kept-logs/` before its service is deleted;
+  `journeys` plays the user journeys from end to end (docs/adr/0041, prefix `s23-` by default), and
+  `PITRUS_LIVE_ONLY=restore` its restores alone, the trial that gates each version, the rest on demand: Pitrus
+  installed from the template as in `s22`, its settings and an alert channel, the five versions protected, each
+  restored to a minute and its rows counted, the copy back and the repoint each followed by a new restore, an alert
+  posted by the deployed server itself, then each database deactivated, Pitrus's logs and audit log kept, masked, in
+  `.git/pitrus-live/kept-logs/` before its service is deleted;
   `PITRUS_LIVE_ONLY=large-database` plays, alone, the same on the large database, each duration measured; a phase played
   alone plays first the installation, settings and protection it needs; `PITRUS_LIVE_MODES` and `PITRUS_LIVE_VERSIONS`
   pick modes and versions; `large-database` generates the

@@ -1144,8 +1144,9 @@ The tool can read all the data of the databases and replace it: it is treated as
   new server, with only the master key and the bucket, is done from the first visit with the setup token, and follows
   [`docs/guides/recover-the-tool.md`](guides/recover-the-tool.md).
 - **Release chain**: pinned versions, security scans, and real backup-then-restore tests for each major version of
-  PostgreSQL before each release of the tool: the `journeys` suite plays the journeys at the interface, on a Pitrus
-  installed from the template, for the five versions, then on the trials' large database (ADR 0041). Images built by
+  PostgreSQL before each release of the tool: the `journeys` suite, at the interface of a Pitrus installed from the
+  template, protects a database of each of the five versions and restores it to the minute; its switchovers and the
+  trials' large database are played on demand (ADR 0041). Images built by
   the CI only, signed (cosign, with the CI's identity), with their SBOM and a provenance attestation; third-party
   actions pinned by their digest; no secret for a PR from a fork; the catalog template points to a precise version,
   never `latest`.

@@ -2,6 +2,8 @@
 
 - Status: accepted
 - Date: 2026-12-21
+- Amended: 2026-12-24, the restores alone gate a release (see "Amendment of 2026-12-24: a short trial gates a release"
+  below)
 
 ## Context
 
@@ -85,3 +87,21 @@ procedures by chance, and the run's own lock (its prefix) keeps two runs of the 
   production delays.
 - Playing every access mode by default: it triples the time, for what steps S16 to S18 already prove; a release that
   changes the access plays them on demand.
+
+## Amendment of 2026-12-24: a short trial gates a release
+
+The gate of this record took more than three hours of the test server, driven from a developer's machine that had to
+stay awake: too long for what it adds to a release that changes little. The maintainer replaces it with the one
+question a person asks of Pitrus, whether a database comes back.
+
+A version is released once `PITRUS_LIVE_ONLY=restore pnpm --filter @pitrus/live journeys` passed on the test Dokploy:
+Pitrus installed from its template, a database of each version protected, rows written, each database restored to a
+minute between two rows and its rows counted. `PITRUS_LIVE_VERSIONS` narrows it to one version while trying a change.
+It runs on the commit released, or on one that only documentation, translations and the release itself separate from
+it.
+
+The rest is no longer a gate. The switchovers, the alert, the deactivation, the large database and the long chain
+(`long-chain`) are played on demand, by whoever changes what they prove. What a release then leaves unproven on Dokploy
+is said here rather than supposed: a defect that only shows in a switchover, at a real size or on a long chain is met
+later, by the integration tests of the CI or by a person. A restore goes next to the original, which such a defect in
+a restore leaves untouched; a copy back and a repoint act on the original, and keep their checks before they start.
