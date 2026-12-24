@@ -30,8 +30,9 @@ export interface AppOptions {
 export async function createApp(config: Config, options: AppOptions = {}): Promise<NestExpressApplication> {
   const app = await NestFactory.create<NestExpressApplication>(
     AppModule.forRoot(config, options.clock ?? systemClock, options.resolver, options.ports, options.monitoring),
+    // The body as received (rawBody): a browser that remembers the keys signs it (docs/adr/0054).
     // eslint-disable-next-line @typescript-eslint/no-unsafe-class-instance-assignment -- NestJS types its options as a class, and documents them as a plain object.
-    { logger: options.logger ?? ["log", "warn", "error", "fatal"] },
+    { logger: options.logger ?? ["log", "warn", "error", "fatal"], rawBody: true },
   );
   const proxies = new TrustedProxies(
     parseTrustProxy(config.trustProxy),

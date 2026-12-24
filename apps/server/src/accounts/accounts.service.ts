@@ -26,8 +26,9 @@ import {
   sealedSigningKeys,
 } from "../database/schema.js";
 import { ApiError } from "../security/api-error.js";
-import { KeysService } from "../keys/keys.service.js";
-import { SessionsService, type SessionMethod } from "../security/sessions.service.js";
+import { KeyOpeningPolicy } from "../keys/key-opening-policy.js";
+import { KeysService, type UnlockMaterial } from "../keys/keys.service.js";
+import { type NewSession, SessionsService, type SessionMethod } from "../security/sessions.service.js";
 import { hashToken, newId, newToken } from "../tokens.js";
 import { CeremoniesService, type Ceremony, type StartedCeremony } from "./ceremonies.service.js";
 import { hashRecoveryCode, isRecoveryCodeShaped, newRecoveryCode, RECOVERY_CODE_COUNT } from "./recovery-codes.js";
@@ -56,10 +57,15 @@ export interface RemovedAccount {
   readonly agents: readonly { readonly id: string; readonly serverName: string }[];
 }
 
-/** A session just opened: the token for its cookie. */
+/** A session just opened, and the account it signs in. */
 export interface OpenedSession {
   readonly account: AccountRef;
-  readonly sessionToken: string;
+  readonly session: NewSession;
+}
+
+/** A session opened by a passkey: bound to a browser that remembers the keys, it comes with their sealed forms. */
+export interface PasskeySession extends OpenedSession {
+  readonly keys: UnlockMaterial | null;
 }
 
 /** A session opened by creating an account, with the recovery codes shown once. */
@@ -87,6 +93,7 @@ export class AccountsService {
     @Inject(SessionsService) private readonly sessions: SessionsService,
     @Inject(AuditLogService) private readonly audit: AuditLogService,
     @Inject(KeysService) private readonly keys: KeysService,
+    @Inject(KeyOpeningPolicy) private readonly keyOpening: KeyOpeningPolicy,
   ) {}
 
   hasAccounts(): boolean {
@@ -176,11 +183,19 @@ export class AccountsService {
     ceremonyToken: string | undefined,
     response: RegistrationResponseJSON,
     ipAddress: string | undefined,
+    browserKey?: string,
   ): Promise<CreatedAccount> {
     const { ceremony, credential } = await this.finishRegistration(ceremonyToken, "invitation", response);
     return this.database.transaction((tx) => {
       const accountId = newId();
-      const created = this.createAccount(tx, { ...ceremony, accountId }, credential, "invitation", ipAddress);
+      const created = this.createAccount(
+        tx,
+        { ...ceremony, accountId },
+        credential,
+        "invitation",
+        ipAddress,
+        browserKey,
+      );
       const used = tx
         .update(invitations)
         .set({ usedAt: this.clock.now().toISOString(), usedBy: accountId })
@@ -197,16 +212,29 @@ export class AccountsService {
 
   // Signing in and out.
 
+  /**
+   * The options of a sign-in. At the simple level (docs/adr/0054), they ask the passkey for its PRF output too, which
+   * opens the keys in the browser with the same gesture, and never reaches the server.
+   */
   async startSignIn(): Promise<StartedCeremony<PublicKeyCredentialRequestOptionsJSON>> {
     const options = await this.webauthn.authenticationOptions();
-    return { options, ceremonyToken: this.ceremonies.start("sign_in", options.challenge) };
+    const opensKeys = this.keyOpening.current().level === "simple";
+    return {
+      options: opensKeys ? { ...options, extensions: { ...options.extensions, prf: {} } } : options,
+      ceremonyToken: this.ceremonies.start("sign_in", options.challenge),
+    };
   }
 
+  /**
+   * Signs in with a passkey. A browser that gives its public key is bound to the session at the simple level, and
+   * receives the sealed forms of the keys, as after an unlock: the same passkey has just confirmed.
+   */
   async finishSignIn(
     ceremonyToken: string | undefined,
     response: AuthenticationResponseJSON,
     ipAddress: string | undefined,
-  ): Promise<OpenedSession> {
+    browserKey?: string,
+  ): Promise<PasskeySession> {
     const ceremony = this.ceremonies.take(ceremonyToken, "sign_in");
     if (ceremony === undefined) {
       throw new ApiError("ceremony_expired");
@@ -239,7 +267,12 @@ export class AccountsService {
       .where(eq(passkeys.id, found.passkey.id))
       .run();
     this.audit.record("signed_in", { account, ipAddress }, { method: "passkey" });
-    return this.openSession(account, "passkey");
+    const opened = this.openSession(account, "passkey", browserKey);
+    const remembered = opened.session.vaultHalf !== null;
+    return {
+      ...opened,
+      keys: remembered ? this.keys.materialAfterSignIn({ account, ipAddress }, found.passkey.id) : null,
+    };
   }
 
   signInWithRecoveryCode(code: string, ipAddress: string | undefined): OpenedSession {
@@ -489,6 +522,7 @@ export class AccountsService {
     credential: NewCredential,
     via: "setup_token" | "invitation",
     ipAddress: string | undefined,
+    browserKey?: string,
   ): CreatedAccount {
     const account = { id: ceremony.accountId ?? newId(), name: ceremony.accountName ?? "" };
     tx.insert(accounts)
@@ -503,7 +537,7 @@ export class AccountsService {
     this.insertPasskey(tx, account.id, credential);
     const recoveryCodes = this.insertRecoveryCodes(tx, account.id);
     this.audit.record("account_created", { account, ipAddress }, { via });
-    return { ...this.openSession(account, "registration"), recoveryCodes };
+    return { ...this.openSession(account, "registration", browserKey), recoveryCodes };
   }
 
   private insertPasskey(tx: Transaction | Database, accountId: string, credential: NewCredential): void {
@@ -547,8 +581,8 @@ export class AccountsService {
     return tokenHash === undefined ? open : and(eq(invitations.tokenHash, tokenHash), open);
   }
 
-  private openSession(account: AccountRef, method: SessionMethod): OpenedSession {
-    this.sessions.prune(account.id);
-    return { account, sessionToken: this.sessions.open(account.id, method) };
+  private openSession(account: AccountRef, method: SessionMethod, browserKey?: string): OpenedSession {
+    this.sessions.prune();
+    return { account, session: this.sessions.open(account.id, method, browserKey) };
   }
 }

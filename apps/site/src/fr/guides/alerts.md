@@ -1,5 +1,5 @@
 ---
-sourceHash: 70dfbc661ec64dab
+sourceHash: 7ada3c53df1449a0
 ---
 
 # Répondre à une alerte {#respond-to-an-alert}
@@ -45,7 +45,13 @@ On database orders (<database>), of agent <agent>.
 database-unreachable, 2026-12-23T08:15:00.000Z
 ```
 
-En JSON, la même chose arrive sous forme de champs : `kind`, `agent`, `database`, `databaseName`, `message` et `time`.
+Une alerte que Pitrus envoie lui-même dit aussi où est la base dans Dokploy, son projet et son environnement, une fois
+qu'il les a lus : `On database orders (<database>), in Storefront / production, of agent <agent>.` Un agent ne le sait
+pas : quand deux bases portent le même nom, l'identifiant que donne son alerte (`<database>`) est celui que montre
+l'adresse de la page **Restaurer** de la base.
+
+En JSON, la même chose arrive sous forme de champs : `kind`, `agent`, `database`, `databaseName`, `databasePlace`,
+`message` et `time`.
 La sorte d'alerte nomme une section de ce guide. Une alerte ne porte jamais de message d'erreur : les journaux de
 l'agent, ou de Pitrus, en disent plus.
 
@@ -267,8 +273,8 @@ quand le serveur est tombé.
 
 1. Dans le service de surveillance, créez un contrôle qui attend un appel toutes les minutes, avec une tolérance de
    quelques minutes, pour qu'un redéploiement de l'agent ne déclenche pas d'avertissement.
-2. Dans Pitrus, saisissez son adresse dans **Adresse du signe de vie** : quand vous installez l'agent (voir
-   [protéger une base](protect.md#3-install-the-agent-of-the-server)), ou plus tard dans **Agents**, dans le menu
+2. Dans Pitrus, saisissez son adresse dans **Adresse du signe de vie** : sous **Options de l'agent** quand vous protégez la première base d'un serveur (voir
+   [protéger une base](protect.md#3-look-at-the-agent-of-the-server)), ou plus tard dans **Agents**, dans le menu
    **Plus d'actions** de l'agent. L'adresse est un secret : Pitrus ne la montre plus jamais.
 3. L'agent prend l'adresse à son geste suivant, comme le dit l'écran, par exemple la prochaine protection d'une base de
    son serveur.

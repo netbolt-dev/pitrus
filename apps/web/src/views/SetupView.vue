@@ -1,16 +1,21 @@
 <script setup lang="ts">
-// The first account: the setup token and a passkey, first step of the first visit. Without a token on the server, the
+// The first account: the setup token and a passkey, first step of the first visit. The same passkey seals the keys of
+// the account, or a passphrase asked for in place when it cannot (docs/adr/0054); the recovery codes go with the
+// master key into the rescue file of the next page. Without a token on the server, the
 // form stays in sight, inactive, under what to do. A reinstallation goes to the restore of Pitrus instead.
+import type { PrivateKey } from "@pitrus/core";
 import { computed, ref, useTemplateRef } from "vue";
 import { useRouter } from "vue-router";
 
 import { api, type ErrorCode } from "../api.js";
 import ErrorMessage from "../components/ErrorMessage.vue";
 import FirstVisitJourney from "../components/FirstVisitJourney.vue";
-import RecoveryCodes from "../components/RecoveryCodes.vue";
+import NewAccountPassphrase from "../components/NewAccountPassphrase.vue";
+import { keepForVisit } from "../first-visit.js";
 import { useTexts } from "../i18n/index.js";
 import { type FieldApi, UiBanner, UiButton, UiIcon, UiSecretField, UiText, UiTextField } from "../kit/index.js";
-import { createPasskey, errorCode } from "../passkeys.js";
+import { createAccount, type NewAccount } from "../keys/flows.js";
+import { errorCode } from "../passkeys.js";
 import { refresh, state } from "../session.js";
 
 const { t } = useTexts();
@@ -19,7 +24,9 @@ const token = useTemplateRef<FieldApi>("token");
 const name = ref("");
 const busy = ref(false);
 const error = ref<ErrorCode>();
-const recoveryCodes = ref<string[]>();
+/** The account made, whose keys wait for a passphrase: its passkey cannot seal them. Never in the state of Vue. */
+let account: NewAccount | undefined;
+const passphraseAsked = ref(false);
 const missing = computed(() => state.status !== undefined && !state.status.setupTokenConfigured);
 /** A wrong token is said under its field; any other failure under the button. */
 const tokenError = computed(() =>
@@ -32,17 +39,29 @@ async function submit(): Promise<void> {
   try {
     // The token is read from its field, never kept in the state of Vue, and emptied once it has served.
     const setupToken = token.value?.read().trim() ?? "";
-    const credential = await createPasskey(() => api.setupOptions(setupToken, name.value));
-    recoveryCodes.value = (await api.setupVerify(credential)).recoveryCodes;
+    account = await createAccount(
+      () => api.setupOptions(setupToken, name.value),
+      (credential) => api.setupVerify(credential),
+    );
     token.value?.clear();
+    if (account.accountKey === undefined) passphraseAsked.value = true;
+    else await done(account.accountKey);
   } catch (failure) {
     error.value = errorCode(failure);
+    // The account may exist all the same: the visit then goes on from what is missing.
+    await refresh().catch(() => undefined);
+    if (state.session !== undefined) await router.push({ name: "overview" });
   } finally {
     busy.value = false;
   }
 }
 
-async function done(): Promise<void> {
+async function protect(passphrase: string): Promise<void> {
+  if (account !== undefined) await done(await account.protectWithPassphrase(passphrase));
+}
+
+async function done(accountKey: PrivateKey): Promise<void> {
+  keepForVisit({ recoveryCodes: account?.recoveryCodes ?? [], accountKey });
   await refresh();
   await router.push({ name: "overview" });
 }
@@ -51,7 +70,11 @@ const TOKEN_VARIABLE = "PITRUS_SETUP_TOKEN";
 </script>
 
 <template>
-  <RecoveryCodes v-if="recoveryCodes" :codes="recoveryCodes" @done="done" />
+  <section v-if="passphraseAsked" class="stack" aria-labelledby="passphrase-title">
+    <FirstVisitJourney :current="0" />
+    <h1 id="passphrase-title">{{ t("keySetup.passphraseTitle") }}</h1>
+    <NewAccountPassphrase :protect="protect" />
+  </section>
   <section v-else class="stack" aria-labelledby="setup-title">
     <FirstVisitJourney :current="0" />
     <div class="stack-sm">

@@ -1,5 +1,5 @@
 ---
-sourceHash: dd1be6a35af78e69
+sourceHash: 4be7ace098726a2c
 description: Comment Pitrus protège les sauvegardes de vos bases PostgreSQL, ce contre quoi il ne protège pas, comment signaler une vulnérabilité et vérifier une version.
 ---
 
@@ -17,7 +17,7 @@ pas.
 - **Signées** : l'agent signe l'index de chaque chaîne. Pitrus refuse un objet que l'index ne liste pas, ou dont la
   taille ou l'empreinte diffère.
 - **La clé maîtresse reste dans votre navigateur.** Elle n'atteint jamais le serveur, un agent ni un travail ponctuel.
-  Vous gardez son fichier loin du serveur ; Pitrus la garde scellée pour chaque administrateur, ou pas du tout.
+  Vous la gardez dans votre fichier de secours, loin du serveur ; Pitrus la garde scellée pour chaque administrateur, ou pas du tout.
 - **L'agent ne détient aucune clé Dokploy ni aucun mot de passe principal.** Il se connecte avec un compte limité à la
   réplication, qui lit pourtant chaque changement, et n'ouvre aucun port. C'est son mot de passe qui fait barrière : la
   base accepte ce compte depuis chaque réseau où se trouve son conteneur, et depuis l'extérieur quand son port est
@@ -27,6 +27,9 @@ pas.
 - **Connexion par passkey**, en HTTPS, ou avec l'un des codes de secours que reçoit chaque administrateur, chacun
   utilisable une fois. Tout changement des clés ou d'un réglage secret redemande votre passkey, même pendant une
   session ouverte.
+- **Simple ou strict, à votre choix.** Au niveau simple, se connecter ouvre vos clés, et votre navigateur s'en souvient un
+  temps. Au niveau strict, votre passkey est demandée à chaque geste. Le
+  [modèle de sécurité](/guides/security-model#simple-or-strict) dit ce qu'un voleur pourrait faire à chacun.
 - **L'historique dans le bucket.** Laissez des règles d'expiration du bucket supprimer les anciennes copies, et
   donnez à Pitrus des clés qui ne peuvent pas supprimer : Pitrus donne les règles et la politique d'accès des clés,
   vérifie ce que peut faire la clé du stockage de l'interface, et prévient sur chaque page tant que cette clé peut

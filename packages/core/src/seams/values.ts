@@ -109,6 +109,14 @@ export function resourceName(parts: ResourceNameParts): ResourceName {
   return name as ResourceName;
 }
 
+/**
+ * Whether a name is of the form of those Pitrus gives what it creates on a platform, and finds again by it: a database
+ * of the person's that took one could be mistaken for a restored database of Pitrus's, which a discard deletes.
+ */
+export function reservedName(name: string): boolean {
+  return name.startsWith("pitrus-");
+}
+
 /** How many characters a name Pitrus derives for its own needs may add to a resource name: `--` and a word of 8. */
 export const DERIVED_NAME_ROOM = 10;
 

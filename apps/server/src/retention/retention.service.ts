@@ -31,6 +31,7 @@ import { DATABASE } from "../database/database.module.js";
 import { MONITORING_PORTS, type MonitoringPorts } from "../monitoring/monitoring.ports.js";
 import { OutboundAddresses } from "../outbound/outbound-addresses.js";
 import { AGENT_SCHEDULE } from "../registry/agent-schedule.js";
+import { labelOf } from "../registry/labels.js";
 import {
   deletesMore,
   installationPath,
@@ -496,10 +497,12 @@ export class RetentionService {
         { engine, now: this.clock.now(), unusable: this.#unusable, ...(abandoned ? { abandoned } : {}) },
       );
       if (result.added.length === 0 && result.lostWindow.length === 0) continue;
+      // The name the screens show, which a rename changes; the chains keep the one they were written with.
+      const databaseName = labelOf(this.database, database)?.name ?? newest.databaseName;
       changes.push({
         agent,
         database,
-        ...(newest.databaseName === undefined ? {} : { databaseName: newest.databaseName }),
+        ...(databaseName === undefined ? {} : { databaseName }),
         chains: result.added.length,
         lostWindow: result.lostWindow,
       });

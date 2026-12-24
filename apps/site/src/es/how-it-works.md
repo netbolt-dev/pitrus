@@ -1,5 +1,5 @@
 ---
-sourceHash: ce4e62dd19db36e6
+sourceHash: 86ebcc92a6fd960f
 description: Cómo Pitrus protege una base de datos PostgreSQL de Dokploy, la copia en su bucket, la restaura a un minuto junto a la original, y lo que cuesta a su servidor.
 outline: 2
 ---
@@ -24,7 +24,7 @@ junto a la original. La [arquitectura](repo:docs/architecture.md) da cada regla,
 Pitrus controla Dokploy a través de su API, de una de las tres maneras que usted elige en sus ajustes:
 
 - **Clave sellada**: la clave de API de una cuenta propia de Pitrus en Dokploy, sellada en su navegador y abierta con
-  una llave de acceso durante una operación.
+  sus claves durante una operación.
 - **Clave desechable**: una clave que usted crea con una caducidad para una operación, y que pega en ese momento.
   Pitrus nunca la guarda.
 - **A mano**: ninguna clave. Pitrus muestra cada paso, usted lo aplica en Dokploy, y Pitrus sigue el avance.

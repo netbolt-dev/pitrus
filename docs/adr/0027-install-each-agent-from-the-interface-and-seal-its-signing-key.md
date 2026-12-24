@@ -8,6 +8,7 @@
   the third amendment)
 - Amended: 2026-12-21, the advice on the platform key says whose account it is and its rights (see the fourth
   amendment)
+- Amended: 2026-12-24, the registry keeps the place of each protected database, written on a read too (ADR 0055)
 
 ## Context
 
@@ -247,3 +248,11 @@ learnt neither (step S24). The hint of each access mode that takes a key now say
 to create the account the key belongs to on the platform and which rights to give it, in the platform's words, under
 `platform.<name>.*` as the second amendment allows. Only those rights: a key that can create services is as good as
 control of the server (specification, section 6), and its rights keep it away from the person's applications.
+
+## Amendment of 2026-12-24: the name and the place of a database
+
+The registry also keeps where the platform shows each protected database, which tells two of the same name apart
+([ADR 0055](0055-tell-databases-of-the-same-name-apart-by-their-place.md)). Any read of the platform follows it, and the
+database's name with it, the one exception to the rule that a read writes nothing: they are labels, no procedure relies
+on them, and following them leaves no line in the audit log. Pitrus can also change that name on the platform
+([ADR 0056](0056-rename-a-database-on-the-platform.md)).

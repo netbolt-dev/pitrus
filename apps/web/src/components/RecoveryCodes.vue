@@ -1,5 +1,6 @@
 <script setup lang="ts">
-// The recovery codes of a new account, the second step of the first visit: kept, then the visit goes on.
+// The recovery codes of an invited administrator, the last step of their visit. Those of the first administrator go
+// into the rescue file (views/RescueFileView.vue).
 import { ref } from "vue";
 
 import { useTexts } from "../i18n/index.js";
@@ -7,7 +8,7 @@ import { UiButton, UiCheckbox } from "../kit/index.js";
 import FirstVisitJourney from "./FirstVisitJourney.vue";
 import RecoveryCodeList from "./RecoveryCodeList.vue";
 
-withDefaults(defineProps<{ codes: string[]; guest?: boolean }>(), { guest: false });
+defineProps<{ codes: readonly string[] }>();
 const emit = defineEmits<{ done: [] }>();
 const { t } = useTexts();
 const saved = ref(false);
@@ -15,7 +16,7 @@ const saved = ref(false);
 
 <template>
   <section class="stack" aria-labelledby="recovery-codes-title">
-    <FirstVisitJourney :current="1" :guest="guest" />
+    <FirstVisitJourney :current="1" guest />
     <div class="stack-sm">
       <h1 id="recovery-codes-title">{{ t("recoveryCodes.title") }}</h1>
       <p class="lead">{{ t("recoveryCodes.intro") }}</p>

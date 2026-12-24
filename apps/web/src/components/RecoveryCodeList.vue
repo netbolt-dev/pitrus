@@ -5,7 +5,7 @@
 import { useTexts } from "../i18n/index.js";
 import { UiButton, UiCopyValue, UiIcon } from "../kit/index.js";
 
-const props = defineProps<{ codes: string[] }>();
+const props = defineProps<{ codes: readonly string[] }>();
 const { t } = useTexts();
 
 /** A text file of the codes, one a line, made here: the codes never travel again. */

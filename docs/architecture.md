@@ -67,15 +67,20 @@ restored", while keeping the possibility to **check before switching over**.
    ([ADR 0038](adr/0038-install-pitrus-from-a-catalog-template-of-one-image.md)). The domain Dokploy generates is
    served over plain HTTP: until a domain over HTTPS is attached, Pitrus shows its start-up refusal, a page that says
    what to do: attach a domain over HTTPS, set `PITRUS_ORIGIN` to it and deploy again (section 9.1).
-2. First visit, over HTTPS (section 9.1): creation of the administrator account with the setup token and a passkey,
-   protection of its keys by the passkey (or by a passphrase if the passkey does not support PRF), then **download of
-   the master key** (explaining that it must be kept off the server, or no backup can be decrypted) and the choice to
-   have it kept sealed or to provide it at each restore. The same visit certifies the interface signing key with the
+2. First visit, over HTTPS (section 9.1), in three steps named after their purpose: the account, the rescue file, the
+   settings. The account is created with the setup token and a passkey, which protects its keys with the same gesture (or
+   a passphrase does, if the passkey does not support PRF). Then comes the **download of the rescue file**, which holds
+   the recovery codes and the master key (explaining that it must be kept off the server, or no backup can be decrypted),
+   and the choice to have the master key kept sealed or to provide it at each restore. The same visit certifies the interface signing key with the
    master key, for the tool backups; if that fails, the visit says so and the overview offers it again
    ([ADR 0032](adr/0032-back-up-the-tool-data-signed-by-a-certified-interface-key.md)). The template installs only the
    interface: the agent of a server is installed and certified by the interface, at the first database protected on
    that server (section 3.2, [ADR 0027](adr/0027-install-each-agent-from-the-interface-and-seal-its-signing-key.md)).
-3. Procedures: choice of the access mode (section 6), sealed key, disposable key or manual. With a key, the address of
+3. The settings are one page, saved at once under one passkey
+   ([ADR 0054](adr/0054-open-the-keys-at-the-sign-in-or-at-each-gesture.md)): the access to the platform, the storage,
+   an alert channel if the person wants one, and how often Pitrus asks for the keys (section 6): **simple**, proposed, or
+   **strict**.
+   Procedures: choice of the access mode (section 6), sealed key, disposable key or manual. With a key, the address of
    the panel and the API key of a **dedicated member** with limited rights (the screen explains how to create it and
    which rights to tick). The hint of each mode that takes a key also says how to create the key on the platform, in
    the platform's words: on Dokploy, without a limit of requests, since a key limited in requests stops a procedure
@@ -110,13 +115,23 @@ and at each connection the server opens to them
 3. A first full backup, then continuous log capture. The screen shows the restore window available (from when to
    when).
 
+Two databases of two projects may have the same name: the screens tell them apart by their place, the project and the
+environment on Dokploy, wherever a database is chosen or confirmed, and by their internal host name until Pitrus read
+the place ([ADR 0055](adr/0055-tell-databases-of-the-same-name-apart-by-their-place.md)). The menu of a protected
+database also renames it, in Dokploy itself: one write, after which the database neither restarts nor changes its host
+name. Not a restored database, which Pitrus finds by its name, nor in manual mode
+([ADR 0056](adr/0056-rename-a-database-on-the-platform.md)).
+
 ### 3.3 Restoring
 
 1. Choose the database, the **day** and the **time** (local time shown, UTC inside), within the window available. The
    screen shows the window and its gaps, read from the repository at that moment; each start of a range is rounded up
    to the next minute, and a minute in a gap is refused. An hour that a change of clock repeats offers both of its
    offsets, and an hour it skips is refused. The confirmation shows the minute in local time and in UTC.
-2. **Restore**: the tool creates, through the API, a **new Dokploy database next to the original** (same server, same
+   No minute is chosen in advance: the latest one is often after the mistake. The screen asks for a minute before the
+   problem, with shortcuts (five or fifteen minutes ago, an hour ago, yesterday). While no minute can be restored yet, it
+   says which copy is under way, or the time at which the first minute should be ready.
+2. **Restore**: once confirmed, the procedure starts by itself. The tool creates, through the API, a **new Dokploy database next to the original** (same server, same
    environment, same image), whose data volume a job fills before its first start (section 4.2). The image is the
    original's by default; the person may give another of the same family, with its tag, in the advanced options, when
    the restore's check of the image refuses the original's
@@ -212,7 +227,8 @@ manual mode). The overview shows the restore window of each database, in local t
 (upload lag, retained log, warned of past the agent's thresholds), the latest full backup, warned of as overdue past
 the schedule the procedures write into the agent's settings, the full backups of the last 14 days, and the failures
 the interface finds, each with the time it was first found; those the agent finds go from the agent to the channel,
-and its state does not carry them. An alert goes once, then at most every six
+and its state does not carry them. The interface's alerts say where the database is on the platform; an agent's give its
+name and identifier only ([ADR 0055](adr/0055-tell-databases-of-the-same-name-apart-by-their-place.md)). An alert goes once, then at most every six
 hours while the failure lasts, in the channel's format (Discord, Slack or JSON); it counts as sent only once received,
 and the agent keeps on its volume what it knows of its alerts, so that a restart neither sends them again nor loses
 them.
@@ -230,10 +246,10 @@ A phone reads everything and restores, but changes the platform only from a comp
 
 - On a narrow screen (760 CSS pixels or less), the databases, their restore windows and gaps, the restored databases
   and the procedures under way are shown as lists and sheets.
-- A restore to a minute is done there, with a passkey, when Pitrus holds the access to the platform and keeps the
+- A restore to a minute is done there, with a passkey at the strict level (section 6), when Pitrus holds the access to the platform and keeps the
   master key. In manual mode, or without the kept master key, the phone says the restore is done on a computer.
 - Protecting a database, copying back, repointing and discarding a restored database are not offered on a phone: a line
-  says they are done on a computer.
+  says they are done on a computer. Neither is renaming a database, which no line mentions.
 - The rule is the interface's: the server knows no width and refuses nothing by it.
 
 ## 4. Architecture
@@ -902,7 +918,9 @@ The tool can read all the data of the databases and replace it: it is treated as
     that name points at one server only; otherwise, Pitrus asks the person whether this server is that of an agent
     already installed, and never installs a second one without asking
     ([ADR 0027](adr/0027-install-each-agent-from-the-interface-and-seal-its-signing-key.md)). A read writes nothing:
-    the match and a server's new name are written when a procedure is prepared or run, each in the audit log. A
+    the match and a server's new name are written when a procedure is prepared or run, each in the audit log. One
+    exception, labels no procedure relies on: each read keeps the names of the protected databases and where the
+    platform shows them ([ADR 0055](adr/0055-tell-databases-of-the-same-name-apart-by-their-place.md)). A
     procedure with a key whose agent, installed by hand, carries a name that points at no server of Dokploy, at
     several, or at one that already has another agent, is refused before any step: give that server a name of its
     own, or, if the agent runs on a server now shown under another name, protect a database of that server and choose
@@ -1070,6 +1088,24 @@ The tool can read all the data of the databases and replace it: it is treated as
   replaced key, show on every page of the other administrators until then. A sealed copy can never be overwritten, nor
   the last unlock method removed; replacing the account key or changing the passphrase closes every session of the
   account, the one that does it included, and opens a new one for it: a copied cookie no longer works.
+- **Two levels, at the person's choice** ([ADR 0054](adr/0054-open-the-keys-at-the-sign-in-or-at-each-gesture.md)): what
+  precedes is the **strict** level, that of an installation that never chose, one updated from an earlier version
+  included. At the **simple** level, proposed on the first visit, the sign-in opens the keys and the browser remembers
+  them for the duration chosen (an hour, eight hours, a day, or until the sign-out, thirty days at most).
+  - The account key stays in the browser's IndexedDB, in a vault closed by a key no script can export and by a half the
+    server keeps with the session: a copy of the browser's files or of the server's disk opens nothing alone. The
+    sign-out, the end of the duration and the return to the strict level delete the half, from the disk too. A shorter
+    duration applies at once, a longer one from the next sign-in.
+  - The session is bound to that browser, which signs each request that writes: a cookie copied elsewhere reads the
+    lists, changes nothing and opens no key. The signature stands for the passkey to plan a restore, install or match
+    an agent, protect a database, and plan a copy back or a repoint; everything that deletes, switches over, or changes a
+    key, an administrator or a setting wants the passkey at both levels.
+  - What does not change: the master key opens only in the browser, and the platform API key is in the server's memory for
+    15 minutes at most, handed over again by the browser when a procedure needs it. A procedure it stopped then goes on
+    alone, but one that deletes or replaces data, which only the page where the person ran it carries on.
+  - The price, which the screens say: whoever uses the computer left open can restore, and copy the keys if they know
+    how; whoever controls the server of the interface takes the keys at the next visit of a page rather than at the next
+    gesture.
 - **An administrator's departure**: another administrator removes their account, with a confirmation and the account's
   name typed; the last administrator is never removed. The removal deletes their sealed copies and passkeys, closes
   their sessions and is recorded in the audit log. What they could see stays seen, and the screen then says what to do:
@@ -1087,7 +1123,8 @@ The tool can read all the data of the databases and replace it: it is treated as
   webhook address stay in clear in the tool data, a file readable by its owner only, because the server alone uses them
   (monitoring, alerts, tool backup); the API takes them but never returns them. Changing the storage's address, region,
   addressing style, bucket or access key ID asks for the secret key again; leaving the sealed mode, or changing the
-  address of the Dokploy panel, deletes the sealed platform API key, and any change of mode or panel address forgets the
+  address of the Dokploy panel, deletes the sealed platform API key, unless the browser seals the same key again for the
+  new address in the same confirmed request, which the screen offers before it saves; and any change of mode or panel address forgets the
   keys handed over to the server; the audit log keeps these addresses, never the keys. The heartbeat address, one per
   agent, is kept the same way.
 - **Outbound addresses** ([ADR 0028](adr/0028-check-every-outbound-address-of-the-server.md)): every address the server
@@ -1412,6 +1449,14 @@ The tool can read all the data of the databases and replace it: it is treated as
   unused, as an option, with a heartbeat of the agent.
   - Set aside: proposing to Dokploy a member right that forbids privileged containers and host mounts. Pitrus reduces
     what it holds instead.
+- **How often Pitrus asks for the keys** ([ADR 0054](adr/0054-open-the-keys-at-the-sign-in-or-at-each-gesture.md)): two
+  levels, simple (at the sign-in, for a duration) and strict (at each gesture), since a restore in a few clicks is why
+  Pitrus exists, and some people hold the databases of others. Strict for every installation that did not choose.
+- **Databases of the same name** ([ADR 0055](adr/0055-tell-databases-of-the-same-name-apart-by-their-place.md)): told
+  apart by their place on the platform, kept in the tool data and followed at each read. Set aside: the host name alone,
+  which nobody knows, and a name given in Pitrus, one more thing to type.
+- **Renaming a database** ([ADR 0056](adr/0056-rename-a-database-on-the-platform.md)): on the platform, so that a
+  database has one name everywhere. Set aside: a name of its own in Pitrus, and restored databases, found by their names.
 - **Name**: Pitrus, site at `pitrus.dev` (header of this document). Set aside: names that cite the WAL, a database or
   a platform; those that promise more than v1 (OpenPITR); flat compounds (MinuteRestore, Rewindbase).
 - **Logo** (`docs/logo/pitrus.svg`): a citrus slice, echoing the name, with eight symmetric segments. The top left one
@@ -1474,7 +1519,7 @@ The tool can read all the data of the databases and replace it: it is treated as
     outside `localhost`, with a message that says what to change; ten recovery codes of 80 bits per account;
     invitation links valid 72 hours, the token in the fragment of the address; server-side sessions in a `__Host-`
     cookie, `Secure`, `HttpOnly` and `SameSite=Strict`, closed after two hours without a request and after twelve
-    hours at most; a sign-in by recovery code, adding a passkey and replacing the codes close the account's other
+    hours at most, or, at the simple level, at the end of the duration chosen (section 6); a sign-in by recovery code, adding a passkey and replacing the codes close the account's other
     sessions, which the screen says; tokens and codes kept by their SHA-256 digest; ten attempts per minute and per
     address on the routes that try a secret (`@nestjs/throttler`); headers by helmet, with a CSP without inline script
     or style; origin checked on every request that changes something. The address of a client comes from

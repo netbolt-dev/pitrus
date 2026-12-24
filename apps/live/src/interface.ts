@@ -19,12 +19,10 @@ export const T = {
   setupToken: "Setup token",
   setupName: "Your name",
   setupSubmit: "Create the account with a passkey",
-  codesSaved: "I have saved these codes",
-  codesContinue: "Continue",
-  keySetupPasskey: "Use my passkey",
-  masterDownload: "Download the master key",
-  masterSaved: "I have saved the master key away from this server",
-  masterFinish: "Finish",
+  rescueDownload: "Download the rescue file",
+  rescueSaved: "I have kept this file off this server",
+  rescueContinue: "Continue",
+  settingsLater: "Later",
   overview: "Overview",
   endpoint: "Endpoint address",
   region: "Region",
@@ -40,7 +38,7 @@ export const T = {
   apiKey: "New API key",
   sealKey: "Seal this key",
   keySealed: "A key is sealed",
-  unlockAndHandOver: "Unlock and hand over",
+  unlockAndHandOver: "Open my keys for 15 minutes",
   disposableKey: "Disposable API key",
   handOver: "Hand over this key",
   signingKey: "Hand over the agent's key",
@@ -138,24 +136,26 @@ export const FR: ProcedureTexts = {
   disposableKey: "Clé d'API jetable",
   handOver: "Remettre cette clé",
   signingKey: "Transmettre la clé de l'agent",
-  unlockAndHandOver: "Déverrouiller et remettre",
+  unlockAndHandOver: "Ouvrir mes clés pour 15 minutes",
   notHeld: "Le serveur ne garde aucune clé",
   platformKeyNeeded:
     "La clé d'API de la plateforme est nécessaire : transmettez-la dans les réglages de l'accès à la plateforme.",
 };
 
-/** The first visit: the account, its recovery codes, its keys protected by the passkey, and the master key. */
+/**
+ * The first visit: the account, its keys protected by the passkey, and the rescue file. The first settings are left
+ * for later, each trial entering its own (`settle`): the installation then stays at the strict level (docs/adr/0054),
+ * where a procedure goes on to the next one only when the person asks for it.
+ */
 export async function firstVisit(page: Page, setupToken: string): Promise<void> {
   await page.goto("/setup");
   await page.getByLabel(T.setupToken).fill(setupToken);
   await page.getByLabel(T.setupName).fill("Trial person");
   await page.getByRole("button", { name: T.setupSubmit }).click();
-  await page.getByLabel(T.codesSaved).check();
-  await page.getByRole("button", { name: T.codesContinue }).click();
-  await page.getByRole("button", { name: T.keySetupPasskey }).click();
-  await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: T.masterDownload }).click()]);
-  await page.getByLabel(T.masterSaved).check();
-  await page.getByRole("button", { name: T.masterFinish }).click();
+  await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: T.rescueDownload }).click()]);
+  await page.getByLabel(T.rescueSaved).check();
+  await page.getByRole("button", { name: T.rescueContinue }).click();
+  await page.getByRole("button", { name: T.settingsLater }).click();
   await expectPage(page.getByRole("heading", { name: T.overview })).toBeVisible({ timeout: 30_000 });
 }
 
@@ -229,6 +229,21 @@ export async function handOverKey(
   const answer = await handedOver;
   if (!answer.ok()) throw new Error(`The server refused the platform key (${String(answer.status())}).`);
   await expectPage(page.getByTestId("platform-key-held")).not.toHaveText(texts.notHeld, { timeout: 30_000 });
+}
+
+/** Asks for the protection of the database shown, and confirms what it does to it, its restart included. */
+export async function askProtection(page: Page): Promise<void> {
+  await page.getByRole("button", { name: T.protectSubmit }).click();
+  await page.getByRole("dialog").getByTestId("protect-confirm").click();
+}
+
+/**
+ * Asks for the agent of the server of the database shown: by hand, on its own; with a key, by asking for the
+ * protection, which installs the agent first. Leaving the page once the agent is there leaves the protection unasked.
+ */
+export async function askAgent(page: Page, mode: Mode): Promise<void> {
+  if (mode === "manual") await page.getByRole("button", { name: T.install }).click();
+  else await askProtection(page);
 }
 
 /** A procedure's state, as the API gives it to the page's session. */

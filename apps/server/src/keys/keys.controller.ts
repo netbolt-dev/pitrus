@@ -4,20 +4,21 @@ import { Throttle } from "@nestjs/throttler";
 import type { Response } from "express";
 import { z } from "zod";
 
-import { ATTEMPTS, ceremonyToken, startCeremony } from "../accounts/accounts.controller.js";
+import { ATTEMPTS, ceremonyToken, giveSession, startCeremony } from "../accounts/accounts.controller.js";
 import { AuditLogService } from "../audit/audit-log.service.js";
 import { CONFIG } from "../config.module.js";
 import type { Config } from "../config.js";
 import { RetentionService } from "../retention/retention.service.js";
 import { ApiError } from "../security/api-error.js";
-import { cookieOptions, SESSION_COOKIE } from "../security/cookies.js";
+import { browserKey, WithoutBrowserProof } from "../security/browser-proof.js";
 import type { SignedInRequest } from "../security/request.js";
-import { SESSION_LIFETIME } from "../security/sessions.service.js";
+import { SessionsService } from "../security/sessions.service.js";
 import { SignedInGuard } from "../security/signed-in.guard.js";
 import { authenticationResponse, parse } from "../security/validation.js";
 import { SettingsService } from "../settings/settings.service.js";
 import { PLATFORM_NAME, platformApiKey } from "../settings/settings.js";
 import { Confirmations, Confirmed, WithoutConfirmation } from "./confirmations.js";
+import { KeyOpeningPolicy } from "./key-opening-policy.js";
 import { type Actor, KeysService, type NewCopy } from "./keys.service.js";
 import { PlatformKeyHolder } from "./platform-key-holder.js";
 import { accountId, sealedCopy, sealedSecret, sealedSecretsByAccount } from "./sealed-forms.js";
@@ -53,11 +54,6 @@ const possessionProof = z.strictObject({
     .regex(/^[A-Za-z0-9_-]+$/u),
 });
 
-/** Gives the browser the token of its new session, once every session of the account has closed. */
-function renewSession(response: Response, sessionToken: string): void {
-  response.cookie(SESSION_COOKIE, sessionToken, cookieOptions(SESSION_LIFETIME));
-}
-
 function actor(request: SignedInRequest): Actor {
   return { account: { id: request.account.id, name: request.account.name }, ipAddress: request.ip };
 }
@@ -70,6 +66,7 @@ export class InstallationController {
     @Inject(KeysService) private readonly keys: KeysService,
     @Inject(RetentionService) private readonly retention: RetentionService,
     @Inject(CONFIG) private readonly config: Config,
+    @Inject(KeyOpeningPolicy) private readonly keyOpening: KeyOpeningPolicy,
   ) {}
 
   @Get()
@@ -84,6 +81,9 @@ export class InstallationController {
       platform: PLATFORM_NAME,
       // The passkeys' relying party, which the browser names to ask a passkey for its PRF output alone.
       rpId: this.config.rpId,
+      // How often Pitrus asks for the keys, and whether this browser remembers them (docs/adr/0054).
+      keyOpening: this.keyOpening.current(),
+      remembered: request.account.browserKey !== null,
     };
   }
 }
@@ -96,6 +96,8 @@ export class KeysController {
     @Inject(KeysService) private readonly keys: KeysService,
     @Inject(SettingsService) private readonly settings: SettingsService,
     @Inject(Confirmations) private readonly confirmations: Confirmations,
+    @Inject(SessionsService) private readonly sessions: SessionsService,
+    @Inject(KeyOpeningPolicy) private readonly keyOpening: KeyOpeningPolicy,
   ) {}
 
   @Get()
@@ -120,7 +122,7 @@ export class KeysController {
     @Res({ passthrough: true }) response: Response,
   ): void {
     const input = parse(z.strictObject({ publicKey, copy: newCopy }), body);
-    renewSession(response, this.keys.resetAccountKey(actor(request), input.publicKey, input.copy));
+    giveSession(response, this.keys.resetAccountKey(actor(request), input.publicKey, input.copy));
   }
 
   @Post("unlock-methods")
@@ -140,7 +142,7 @@ export class KeysController {
     @Res({ passthrough: true }) response: Response,
   ): void {
     const { sealed } = parse(z.strictObject({ sealed: sealedCopy }), body);
-    renewSession(response, this.keys.changePassphrase(actor(request), sealed));
+    giveSession(response, this.keys.changePassphrase(actor(request), sealed));
   }
 
   @Delete("unlock-methods/:protectorId")
@@ -153,20 +155,54 @@ export class KeysController {
 
   @Post("unlock/options")
   @WithoutConfirmation("starts the ceremony that confirms")
+  @WithoutBrowserProof("a passkey of the account answers it")
   @HttpCode(200)
   @Throttle(CEREMONIES)
   async unlockOptions(@Req() request: SignedInRequest, @Res({ passthrough: true }) response: Response) {
     return startCeremony(response, await this.keys.startUnlock(request.account));
   }
 
+  /**
+   * Gives the sealed forms once a passkey confirmed. A browser that gives its public key at the simple level is bound to
+   * a new session, and remembers the keys from then on (docs/adr/0054).
+   */
   @Post("unlock/verify")
   @WithoutConfirmation("is the ceremony that confirms: it gives a confirmation")
+  @WithoutBrowserProof("a passkey of the account answers it")
   @HttpCode(200)
   @Throttle(CEREMONIES)
   async unlock(@Body() body: unknown, @Req() request: SignedInRequest, @Res({ passthrough: true }) response: Response) {
-    const { credential } = parse(z.strictObject({ credential: authenticationResponse }), body);
-    const material = await this.keys.finishUnlock(actor(request), ceremonyToken(request, response), credential);
-    return { ...material, ...this.confirmations.issue(request.account.id, request.sessionToken) };
+    const input = parse(
+      z.strictObject({ credential: authenticationResponse, browserKey: browserKey.optional() }),
+      body,
+    );
+    const material = await this.keys.finishUnlock(actor(request), ceremonyToken(request, response), input.credential);
+    let session = { token: request.sessionToken, vaultHalf: this.sessions.vaultHalf(request.sessionToken) };
+    if (input.browserKey !== undefined && this.keyOpening.current().level === "simple") {
+      const renewed = this.sessions.renew(request.sessionToken, request.account.id, input.browserKey);
+      giveSession(response, renewed);
+      session = renewed;
+    }
+    return {
+      ...material,
+      vaultHalf: session.vaultHalf,
+      ...this.confirmations.issue(request.account.id, session.token),
+    };
+  }
+
+  /**
+   * The sealed forms and the server's half of the vault, for the browser that remembers the keys: its signature stands
+   * for the passkey (docs/adr/0054). No confirmation comes with them.
+   */
+  @Post("reopen")
+  @WithoutConfirmation("gives sealed forms to the browser that signed for them; changes nothing")
+  @HttpCode(200)
+  reopen(@Req() request: SignedInRequest) {
+    const vaultHalf = this.sessions.vaultHalf(request.sessionToken);
+    if (!request.provenByBrowser || vaultHalf === null) {
+      throw new ApiError("browser_not_remembered");
+    }
+    return { ...this.keys.reopen(actor(request)), vaultHalf };
   }
 
   /**
@@ -175,6 +211,7 @@ export class KeysController {
    */
   @Post("confirm")
   @WithoutConfirmation("is the ceremony that confirms: it gives a confirmation")
+  @WithoutBrowserProof("a passkey of the account answers it")
   @HttpCode(200)
   @Throttle(CEREMONIES)
   async confirm(

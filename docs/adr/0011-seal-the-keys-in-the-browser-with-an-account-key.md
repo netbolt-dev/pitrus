@@ -257,3 +257,17 @@ the copies the browser returned are filled with zeros.
   stolen session would replace it.
 - **Keep the platform API key in the server for the whole session.** A session lasts up to twelve hours; a procedure
   takes minutes. 15 minutes covers a procedure and its follow-up, and a new one unlocks again.
+
+## Amendment of 2026-12-24
+
+This decision is now the **strict** level, that of every installation that did not choose
+([ADR 0054](0054-open-the-keys-at-the-sign-in-or-at-each-gesture.md)). At the **simple** level, the browser remembers the
+account key in IndexedDB, closed by a key of its own and a half held by the server, and its signature stands for the
+passkey on the gestures ADR 0054 lists.
+
+At both levels:
+
+- the passkey just registered for a new account confirms the creation of its account key;
+- the settings of the first visit are saved under one confirmation;
+- a change of the panel's address keeps the sealed platform key when the browser seals it again in the same request;
+- `keys_unlocked` in the audit log says when a browser that remembers the keys received the sealed forms again.

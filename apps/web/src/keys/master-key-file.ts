@@ -1,5 +1,6 @@
-// The master key file the administrator downloads at the first visit and provides at each restore when Pitrus does
-// not keep it: the text of an age identity file, as age-keygen writes it, so that the age tool reads it as it is.
+// The rescue file the administrator downloads at the first visit, and provides at each restore when Pitrus does not
+// keep the master key: the text of an age identity file, as age-keygen writes it, so that the age tool reads it as it
+// is. The recovery codes of the account stand in it too, in its comments (docs/adr/0054).
 // Pure functions, which belong to the core: they move there once the core is free (step S06 of the v1 plan).
 
 import { type KeyPair, PrivateKey, type PublicKey, publicKeyOf } from "@pitrus/core";
@@ -13,16 +14,39 @@ export class MasterKeyRefused extends Error {
   }
 }
 
-/** The text of the file: two comment lines, as age-keygen writes them, then the private key. */
-export function masterKeyFile(pair: KeyPair, created: Date): string {
+/** What the rescue file says of each of its parts, in the language of the interface, a sentence each. */
+export interface RescueFileWords {
+  /** What the file is, and where to keep it. */
+  readonly intro: string;
+  readonly codes: string;
+  readonly masterKey: string;
+}
+
+/**
+ * The text of the file: what it is, the recovery codes, then the master key as age-keygen writes it. All but the key
+ * is in comments, which the age tool and {@link readMasterKey} skip.
+ */
+export function rescueFile(pair: KeyPair, codes: readonly string[], created: Date, words: RescueFileWords): string {
   const at = created.toISOString().replace(/\.\d{3}Z$/u, "Z");
-  return `# created: ${at}\n# public key: ${pair.publicKey}\n${pair.privateKey.reveal()}\n`;
+  const comments = [
+    words.intro,
+    "",
+    words.codes,
+    ...codes.map((code) => `  ${code}`),
+    "",
+    words.masterKey,
+    `created: ${at}`,
+    `public key: ${pair.publicKey}`,
+  ];
+  // A line break in a sentence would leave the comment, and the age tool would refuse the file.
+  const lines = comments.map((line) => `# ${line.replace(/\s*[\r\n]+\s*/gu, " ")}`.trimEnd());
+  return `${lines.join("\n")}\n${pair.privateKey.reveal()}\n`;
 }
 
 /** The name the file is saved under. */
-export function masterKeyFileName(host: string, shortFingerprint: string): string {
+export function rescueFileName(host: string, shortFingerprint: string): string {
   const safe = host.replace(/[^A-Za-z0-9.-]/gu, "-");
-  return `pitrus-master-key-${safe}-${shortFingerprint}.txt`;
+  return `pitrus-rescue-${safe}-${shortFingerprint}.txt`;
 }
 
 /**

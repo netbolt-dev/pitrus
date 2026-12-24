@@ -1,5 +1,5 @@
 ---
-sourceHash: 08b7c3365cad5b04
+sourceHash: c0e630f51e1e2f1d
 ---
 
 # Proteger una base de datos {#protect-a-database}
@@ -22,7 +22,7 @@ se instala nada en la imagen de la base de datos.
 | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Instalar el agente (una vez por servidor) | Crea el servicio compose del agente en el servidor de la base de datos y lo despliega.                                                                                                                                                                                    |
 | Escribir los ajustes de arranque          | Monta un archivo de reglas de conexión en el servicio de la base de datos, en lugar de su propio `pg_hba.conf`: las reglas del agente, y luego las de la imagen oficial de PostgreSQL. Define sus argumentos de arranque, para que se la pueda seguir como a una réplica. |
-| Reiniciar la base de datos                | Vuelve a desplegar la base de datos, después de que usted dé su conformidad: sus conexiones se cortan un momento.                                                                                                                                                         |
+| Reiniciar la base de datos                | Vuelve a desplegar la base de datos, como usted aceptó: sus conexiones se cortan un momento.                                                                                                                                                                              |
 | Crear la cuenta de replicación            | Ejecuta un trabajo, un servicio compose efímero junto a la base de datos, que crea la cuenta con la que se conecta el agente; luego elimina el trabajo.                                                                                                                   |
 | Hacer que el agente la siga               | Añade la base de datos a las variables del agente y vuelve a desplegar el agente. El agente transmite entonces el registro de la base de datos, hace la primera copia completa y envía ambos, cifrados.                                                                   |
 
@@ -39,10 +39,10 @@ manual, Pitrus no lee nada de Dokploy: usted indica lo que Dokploy muestra de la
 
 1. En Pitrus, abra **Bases de datos**. En **Por proteger en Dokploy**, Pitrus enumera las bases de datos que ve su
    clave, de un motor que admite, que todavía no están protegidas. Para enumerarlas, el servidor necesita la clave de
-   Dokploy para su sesión: si la página dice **Clave de Dokploy por entregar**, haga clic en **Ajustes del acceso**,
-   luego en **Desbloquear y entregar** (clave sellada) o pegue una clave desechable y haga clic en **Entregar esta
-   clave**, y vuelva a **Bases de datos**.
-2. Haga clic en **Proteger** en la fila de la base de datos.
+   Dokploy para su sesión. En el nivel simple, el navegador entrega por sí solo la clave sellada. Si no, la página la
+   pide: abra allí sus claves o, con una clave desechable, haga clic en **Ajustes del acceso** y péguela.
+2. Haga clic en **Proteger** en la fila de la base de datos. **Ubicación** da su proyecto y su entorno en Dokploy: es lo
+   que distingue dos bases de datos con el mismo nombre, aquí y en cada página que las nombra.
 
 En modo manual, haga clic en su lugar en **Proteger una base de datos a mano**, indique lo que muestran las pantallas
 de la base de datos en Dokploy y luego haga clic en **Comprobar la base de datos**. Un campo que la comprobación
@@ -65,59 +65,55 @@ ubicación. Solo advierte de los problemas que encuentra:
 - Para continuar pese a cualquiera de las dos advertencias, marque **Entiendo que una restauración no es posible tal
   como están las cosas**.
 
-## 3. Instalar el agente del servidor {#3-install-the-agent-of-the-server}
+## 3. Ver el agente del servidor {#3-look-at-the-agent-of-the-server}
 
-Si todavía no se ejecuta ningún agente en el servidor de la base de datos, la sección **Agente del servidor** lo
-indica:
+Un agente sirve a todas las bases de datos de su servidor. Si todavía no se ejecuta ninguno allí, la sección **Agente
+del servidor** indica que Pitrus lo instala con la protección: no hay nada que hacer.
 
-1. **Dirección de señal de vida** (opcional): una dirección https de un servicio de supervisión (del tipo
-   Healthchecks). El agente la llama a intervalos regulares, y ese servicio le avisa cuando las llamadas se detienen,
-   aunque todo el servidor haya caído junto con Pitrus. Es un secreto: Pitrus nunca la vuelve a mostrar. Puede
-   configurarla más adelante en **Agentes**.
-2. Haga clic en **Instalar el agente**.
-3. Si Pitrus no guarda la clave maestra, un cuadro de diálogo pide el archivo de la clave maestra: certifica la clave
-   del agente. Proporciónelo y haga clic en **Instalar el agente** en el cuadro de diálogo.
+**Opciones del agente** contiene un solo ajuste opcional, la **Dirección de señal de vida**: una dirección https de un
+servicio de supervisión (del tipo Healthchecks). El agente la llama a intervalos regulares, y ese servicio le avisa
+cuando las llamadas se detienen, aunque todo el servidor haya caído junto con Pitrus. Es un secreto: Pitrus nunca la
+vuelve a mostrar. Puede configurarla más adelante en **Agentes**.
 
 La clave de firma del agente se crea en su navegador, se certifica con la clave maestra y se sella para cada
-administrador: el servidor nunca la ve en claro. La página de la operación, **Instalación de un agente**, se abre en
-**Lista**, con sus pasos, el primero marcado como el siguiente: **Certificado del agente escrito**, **Agente
-desplegado**, **Primer estado del agente leído**. Haga clic en **Comenzar**: nada se ejecuta hasta que lo haga. La
-página sigue el avance por sí sola. Cuando esté **Terminada**, haga clic en **Proteger la base de datos** para volver.
-
-Un agente sirve a todas las bases de datos de su servidor; la siguiente base de datos de ese servidor se salta este
-paso.
+administrador: el servidor nunca la ve en claro.
 
 ## 4. Proteger la base de datos {#4-protect-the-database}
 
 1. **Versión del motor**: se lee de la etiqueta de la imagen cuando la indica. Corríjala si hace falta: el primer
    trabajo la comprueba.
-2. Haga clic en **Proteger la base de datos**. Mientras el agente no esté instalado, o la casilla de arriba no esté
-   marcada cuando la página la pide, el botón no está disponible y muestra el motivo al lado.
+2. Haga clic en **Proteger la base de datos**. Mientras la casilla de arriba no esté marcada, cuando la página la pide,
+   el botón no está disponible y muestra el motivo al lado.
+3. La confirmación indica todo lo que ocurre: el agente se instala primero si no hay ninguno, y **la base de datos se
+   reinicia una vez**: sus conexiones se cortan un momento. Elija el momento oportuno y luego haga clic en **Proteger**.
+   Si Pitrus no guarda la clave maestra, proporcione ahí el archivo de rescate: certifica la clave del agente.
 
-La página de la operación, **Protección de una base de datos**, se abre en **Lista**: haga clic en **Comenzar**.
-Ejecuta sus pasos: **Base de datos comprobada**, **Ajustes de arranque escritos**, **Base de datos reiniciada**,
-**Ajustes comprobados tras el reinicio**, **Cuenta de replicación creada**, **Ajustes del agente actualizados**, **El
-agente sigue la base de datos**.
+Ese clic lo inicia todo. La página **Instalación de un agente** sigue sus pasos, **Certificado del agente escrito**,
+**Agente desplegado**, **Primer estado del agente leído**, y luego la página **Protección de una base de datos** sigue
+los suyos: **Base de datos comprobada**, **Ajustes de arranque escritos**, **Base de datos reiniciada**, **Ajustes
+comprobados tras el reinicio**, **Cuenta de replicación creada**, **Ajustes del agente actualizados**, **El agente sigue
+la base de datos**. En el nivel simple, una sigue a la otra por sí sola. En el nivel estricto (consulte
+[con qué frecuencia pide Pitrus sus claves](install.md#7-choose-how-often-pitrus-asks-for-your-keys)), haga clic en
+**Proteger la base de datos** entre las dos, y su llave de acceso lo confirma. El reinicio que usted aceptó no se vuelve
+a pedir, salvo que haya salido de la página: la operación espera entonces, en **Esperando su conformidad**, a que usted
+marque **Acepto** y haga clic en **Reanudar**.
 
-Antes del reinicio, la operación se detiene en **Esperando su conformidad**: el paso siguiente reinicia la base de
-datos, y sus conexiones se cortan un momento. Elija el momento oportuno, marque **Acepto** y luego haga clic en
-**Reanudar**.
+Mientras el agente arranca, o la base de datos se reinicia, la página indica **Esperando al agente**. El agente da
+noticias una vez por minuto: cuente entre uno y dos minutos. La página se actualiza sola, y no hace falta tocar
+**Reanudar** ni **Limpiar**. Pasados cinco minutos, lea los logs del agente en Dokploy.
 
-Mientras el agente arranca, o la base de datos se reinicia, la página indica **Esperando al agente** y vuelve a
-comprobar cada 15 segundos: no pasa nada malo, y no hace falta tocar **Reanudar** ni **Limpiar**.
-
-El servidor guarda la clave de firma del agente, que su navegador le entrega al instalar el agente, durante 15 minutos
-como máximo. Si ya no la tiene cuando la operación la necesita, la página indica **Se necesita la clave de firma del
-agente: desbloquee sus claves para entregarla.**: haga clic en **Entregar la clave del agente** (su llave de acceso la
-desbloquea), y la operación continúa por sí sola. Lo mismo vale para la clave de Dokploy: vuelva a entregarla cuando
-la página lo pida.
+El servidor guarda la clave de firma del agente y la clave de Dokploy durante 15 minutos como máximo. Si ya no tiene una
+de ellas cuando la operación la necesita, en el nivel simple el navegador vuelve a dársela por sí solo, mientras la
+página esté abierta. En el nivel estricto, la página la pide: haga clic en **Entregar la clave del agente**, o vuelva a
+entregar la clave de Dokploy, y la operación continúa.
 
 Cada paso comprueba primero lo que ya está hecho. Si una operación se detiene (un error, un reinicio de Pitrus, una
 clave que caducó tras sus 15 minutos), su página indica por qué y ofrece **Reanudar**, que continúa desde donde estaba,
 o **Limpiar**, que quita lo que esa operación creó en Dokploy y nada más.
 
-En modo manual, la página muestra cada paso como una instrucción para Dokploy (el archivo compose que pegar, los ajustes
-que copiar), con **Está hecho** una vez que usted la haya aplicado. Siga las instrucciones que da la página.
+En modo manual, primero se instala el agente, con **Instalar el agente**, y luego la base de datos se protege desde la
+misma página. Cada paso es una instrucción para Dokploy (el archivo compose que pegar, los ajustes que copiar), con
+**Está hecho** una vez que usted la haya aplicado. Siga las instrucciones que da la página.
 
 ## 5. Seguir la primera copia {#5-watch-the-first-backup}
 
@@ -145,6 +141,23 @@ se escribe nada, se queda donde está mientras el retraso de **Envíos** sigue c
 Cuando la operación de protección está **Terminada**, **Volver a las bases de datos** regresa a **Bases de datos**; la
 ventana está en la **Vista general**.
 
+## Renombrar una base de datos {#rename-a-database}
+
+Dokploy propone el mismo nombre, `database`, para cada base de datos nueva. Para dar uno propio a una de ellas, abra el
+menú **Más acciones** (los tres puntos) en su fila de **Bases de datos**, elija **Renombrar**, escriba el nombre y haga
+clic en **Renombrar la base de datos**. Dokploy también muestra el nombre nuevo. La base de datos no se reinicia, y sus
+aplicaciones se conectan a ella como antes: el nombre interno que usan no cambia.
+
+También puede renombrarla en Dokploy: Pitrus toma el nombre nuevo la próxima vez que lee Dokploy, por ejemplo cuando
+usted abre **Bases de datos**. En modo manual, donde Pitrus no accede a Dokploy, una base de datos protegida conserva el
+nombre que usted escribió.
+
+- Un nombre no puede empezar por `pitrus-`: con esos nombres Pitrus encuentra lo que crea.
+- Una base de datos que Pitrus restauró no se puede renombrar, por la misma razón, y tampoco debe renombrarse en
+  Dokploy: Pitrus ya no la encontraría para descartarla.
+- Las alertas que envía el propio agente conservan el nombre anterior hasta que se vuelven a escribir sus ajustes, por
+  ejemplo cuando se protege o se desactiva una base de datos de su servidor.
+
 ## Desactivar una base de datos {#deactivate-a-database}
 
 En **Bases de datos**, abra el menú **Más acciones** (los tres puntos) de una base de datos protegida y elija
@@ -156,4 +169,4 @@ nueva protección. Haga clic en **Desactivar la base de datos** para confirmar.
 ## En un teléfono {#on-a-phone}
 
 Proteger una base de datos instala un agente y pide claves: en un teléfono, la página indica que se hace en un
-ordenador. La lista de bases de datos sigue siendo legible en él.
+ordenador. Renombrarla también. La lista de bases de datos sigue siendo legible en él.

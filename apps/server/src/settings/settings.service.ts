@@ -8,6 +8,7 @@ import { CLOCK, type Clock } from "../clock.js";
 import type { Database } from "../database/database.js";
 import { DATABASE } from "../database/database.module.js";
 import { agents, auditLog, settings } from "../database/schema.js";
+import type { KeyOpening } from "../keys/key-opening.js";
 import { KeysService, type Actor } from "../keys/keys.service.js";
 import { PlatformKeyHolder } from "../keys/platform-key-holder.js";
 import { OutboundAddresses } from "../outbound/outbound-addresses.js";
@@ -16,6 +17,7 @@ import {
   type AlertChannel,
   alertChannel,
   type alertChannelInput,
+  type FirstSettings,
   type PlatformAccess,
   platformAccess,
   type Storage,
@@ -24,6 +26,9 @@ import {
 } from "./settings.js";
 
 type Name = (typeof settings.$inferSelect)["name"];
+type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
+/** The platform key sealed by the browser, by account. */
+type Copies = Readonly<Record<string, string>>;
 
 /** The storage, with its secret key kept out of reach of a log or a JSON answer. */
 export interface StorageAccess extends Omit<Storage, "secretAccessKey"> {
@@ -54,27 +59,108 @@ export class SettingsService {
    * Sets how Pitrus reaches the platform. Leaving the sealed mode, or moving the panel's address, deletes the sealed
    * key: it was sealed for the panel it was made on, and a key handed over must not go to an address set since. Any
    * change forgets the keys handed over. The panel's address is required but by hand, and follows the rule of the
-   * outbound addresses (docs/adr/0028).
+   * outbound addresses (docs/adr/0028). With `copies`, the browser sealed the key again for this very address, which the
+   * person confirmed with their passkey: the key follows it (docs/adr/0054).
    */
-  async setPlatformAccess(actor: Actor, value: PlatformAccess): Promise<void> {
-    if (value.mode !== "manual" && value.panelUrl === null) {
-      throw new ApiError("panel_address_missing");
-    }
-    if (value.panelUrl !== null) {
-      await this.outbound.check(value.panelUrl);
-    }
+  async setPlatformAccess(actor: Actor, value: PlatformAccess, copies?: Copies): Promise<void> {
+    await this.checkPlatformAccess(value, copies);
     const previous = this.platformAccess();
     const changed = previous?.mode !== value.mode || previous.panelUrl !== value.panelUrl;
     this.database.transaction((tx) => {
-      this.write(tx, "platform_access", value);
-      if (value.mode !== "sealed" || previous?.panelUrl !== value.panelUrl) {
-        this.keys.forgetPlatformKey(tx);
-      }
+      this.writePlatformAccess(tx, actor, value, copies, previous);
     });
     if (changed) {
       this.platformKeys.releaseAll();
     }
+    this.recordPlatformAccess(actor, value, copies);
+  }
+
+  private async checkPlatformAccess(value: PlatformAccess, copies: Copies | undefined): Promise<void> {
+    if (value.mode !== "manual" && value.panelUrl === null) {
+      throw new ApiError("panel_address_missing");
+    }
+    if (copies !== undefined && value.mode !== "sealed") {
+      throw new ApiError("platform_key_not_used");
+    }
+    if (value.panelUrl !== null) {
+      await this.outbound.check(value.panelUrl);
+    }
+  }
+
+  private writePlatformAccess(
+    tx: Transaction,
+    actor: Actor,
+    value: PlatformAccess,
+    copies: Copies | undefined,
+    previous: PlatformAccess | undefined,
+  ): void {
+    this.write(tx, "platform_access", value);
+    if (copies !== undefined) {
+      this.keys.replacePlatformKey(tx, actor, copies);
+    } else if (value.mode !== "sealed" || previous?.panelUrl !== value.panelUrl) {
+      this.keys.forgetPlatformKey(tx);
+    }
+  }
+
+  private recordPlatformAccess(actor: Actor, value: PlatformAccess, copies: Copies | undefined): void {
     this.audit.record("platform_access_changed", actor, { mode: value.mode, panelUrl: value.panelUrl });
+    if (copies !== undefined) {
+      this.audit.record("platform_key_sealed", actor, {});
+    }
+  }
+
+  /**
+   * Saves the settings of the first visit together, or none of them (docs/adr/0054): every address is checked before
+   * anything is written, and a refusal names the part refused. Once only: the settings are changed one by one afterwards,
+   * each with its own rules.
+   */
+  async saveFirst(actor: Actor, given: FirstSettings, namesConfirmed: boolean): Promise<void> {
+    const { copies, ...access } = given.platformAccess;
+    const { deletionConfirmation: _typed, ...place } = given.storage;
+    const { secretAccessKey } = place;
+    if (secretAccessKey === undefined) {
+      throw new ApiError("storage_secret_missing", { field: "storage" });
+    }
+    const checks: [string, () => Promise<void>][] = [
+      ["platformAccess", () => this.checkPlatformAccess(access, copies)],
+      ["storage", () => this.outbound.check(place.endpoint)],
+      [
+        "alertChannel",
+        () => (given.alertChannel === null ? Promise.resolve() : this.outbound.check(given.alertChannel.url)),
+      ],
+    ];
+    for (const [field, check] of checks) {
+      try {
+        await check();
+      } catch (error) {
+        throw error instanceof ApiError ? new ApiError(error.code, { ...error.detail, field }) : error;
+      }
+    }
+    this.database.transaction((tx) => {
+      const saved = tx.select({ name: settings.name }).from(settings).all();
+      if (saved.some(({ name }) => name === "platform_access" || name === "storage" || name === "key_opening")) {
+        throw new ApiError("settings_done");
+      }
+      this.writePlatformAccess(tx, actor, access, copies, undefined);
+      this.write(tx, "storage", { ...place, secretAccessKey } satisfies Storage);
+      if (given.alertChannel !== null) this.write(tx, "alert_channel", given.alertChannel satisfies AlertChannel);
+      this.write(tx, "key_opening", given.keyOpening);
+    });
+    this.platformKeys.releaseAll();
+    this.recordPlatformAccess(actor, access, copies);
+    this.recordStorage(actor, place, namesConfirmed);
+    if (given.alertChannel !== null) {
+      this.audit.record("alert_channel_changed", actor, { format: given.alertChannel.format });
+    }
+    this.audit.record("key_opening_changed", actor, given.keyOpening);
+  }
+
+  /** Sets how often Pitrus asks for the keys (docs/adr/0054); what it changes for the sessions is the caller's. */
+  setKeyOpening(actor: Actor, value: KeyOpening): void {
+    this.database.transaction((tx) => {
+      this.write(tx, "key_opening", value);
+    });
+    this.audit.record("key_opening_changed", actor, value);
   }
 
   /** The storage as the screens show it: whether a secret key is set, never the key. */
@@ -118,13 +204,17 @@ export class SettingsService {
       this.write(tx, "storage", { ...input, secretAccessKey } satisfies Storage);
       if (moved) tx.update(agents).set({ storageAccessKeyId: null, storageSecretKey: null }).run();
     });
+    this.recordStorage(actor, input, namesConfirmed);
+  }
+
+  private recordStorage(actor: Actor, value: Omit<Storage, "secretAccessKey">, namesConfirmed: boolean): void {
     this.audit.record("storage_changed", actor, {
-      retention: input.retention,
-      keepDays: input.keepDays,
-      endpoint: input.endpoint,
-      bucket: input.bucket,
-      prefix: input.prefix,
-      accessKeyId: input.accessKeyId,
+      retention: value.retention,
+      keepDays: value.keepDays,
+      endpoint: value.endpoint,
+      bucket: value.bucket,
+      prefix: value.prefix,
+      accessKeyId: value.accessKeyId,
       // That the names were typed, never the names: the log records the fact (docs/adr/0035).
       ...(namesConfirmed ? { namesConfirmed: true } : {}),
     });
@@ -143,15 +233,7 @@ export class SettingsService {
     this.database.transaction((tx) => {
       this.write(tx, "storage", value);
     });
-    this.audit.record("storage_changed", actor, {
-      retention: value.retention,
-      keepDays: value.keepDays,
-      endpoint: value.endpoint,
-      bucket: value.bucket,
-      prefix: value.prefix,
-      accessKeyId: value.accessKeyId,
-      ...(namesConfirmed ? { namesConfirmed: true } : {}),
-    });
+    this.recordStorage(actor, value, namesConfirmed);
   }
 
   /**
@@ -223,7 +305,7 @@ export class SettingsService {
     return parsed.success ? parsed.data : undefined;
   }
 
-  private write(tx: Parameters<Parameters<Database["transaction"]>[0]>[0], name: Name, value: unknown): void {
+  private write(tx: Transaction, name: Name, value: unknown): void {
     const updatedAt = this.clock.now().toISOString();
     tx.insert(settings)
       .values({ name, value, updatedAt })

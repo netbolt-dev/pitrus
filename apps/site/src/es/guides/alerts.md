@@ -1,5 +1,5 @@
 ---
-sourceHash: 70dfbc661ec64dab
+sourceHash: 7ada3c53df1449a0
 ---
 
 # Responder a una alerta {#respond-to-an-alert}
@@ -45,7 +45,12 @@ On database orders (<database>), of agent <agent>.
 database-unreachable, 2026-12-23T08:15:00.000Z
 ```
 
-En JSON, lo mismo llega en campos: `kind`, `agent`, `database`, `databaseName`, `message` y `time`. El tipo nombra una
+Una alerta que envía el propio Pitrus también dice dónde está la base de datos en Dokploy, su proyecto y su entorno, una
+vez que los ha leído: `On database orders (<database>), in Storefront / production, of agent <agent>.` Un agente no lo
+sabe: cuando dos bases de datos tienen el mismo nombre, el identificador que da su alerta (`<database>`) es el que
+muestra la dirección de la página **Restaurar** de la base de datos.
+
+En JSON, lo mismo llega en campos: `kind`, `agent`, `database`, `databaseName`, `databasePlace`, `message` y `time`. El tipo nombra una
 sección de esta guía. Una alerta nunca lleva un mensaje de error: el log del agente, o el de Pitrus, da más detalles.
 
 Una alerta se envía una vez, y luego como mucho cada seis horas mientras dure su fallo. Un fallo que termina y vuelve a
@@ -268,8 +273,8 @@ incluso cuando el servidor está caído.
 
 1. En el servicio de supervisión, cree una comprobación que espere una llamada cada minuto, con un periodo de gracia de
    unos minutos, para que un nuevo despliegue del agente no provoque un aviso.
-2. En Pitrus, indique su dirección en **Dirección de señal de vida**: al instalar el agente (consulte
-   [proteger una base de datos](protect.md#3-install-the-agent-of-the-server)), o más adelante en **Agentes**, en el
+2. En Pitrus, indique su dirección en **Dirección de señal de vida**: en **Opciones del agente** al proteger la primera base de datos de un servidor (consulte
+   [proteger una base de datos](protect.md#3-look-at-the-agent-of-the-server)), o más adelante en **Agentes**, en el
    menú **Más acciones** del agente. La dirección es un secreto: Pitrus nunca la vuelve a mostrar.
 3. El agente recibe la dirección en su siguiente operación, como indica la pantalla, por ejemplo la siguiente protección
    de una base de datos de su servidor.

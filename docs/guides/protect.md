@@ -17,7 +17,7 @@ to restore it: the page **Protect** warns of it (step 2). Nothing is installed i
 | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Install the agent (once per server) | Creates the compose service of the agent on the database's server, and deploys it.                                                                                                                                                    |
 | Write the start-up settings         | Mounts a file of connection rules in the database's service, in place of its own `pg_hba.conf`: the agent's rules, then those of PostgreSQL's official image. Sets its start-up arguments, so that it can be followed like a replica. |
-| Restart the database                | Deploys the database again, after you agree: its connections drop for a moment.                                                                                                                                                       |
+| Restart the database                | Deploys the database again, as you agreed to: its connections drop for a moment.                                                                                                                                                      |
 | Create the replication account      | Runs a job, a short-lived compose service next to the database, that creates the account the agent connects with; then deletes the job.                                                                                               |
 | Have the agent follow it            | Adds the database to the agent's variables and deploys the agent again. The agent then streams the database's log, takes the first full backup, and uploads both, encrypted.                                                          |
 
@@ -33,10 +33,11 @@ nothing from Dokploy: you enter what Dokploy shows of the database (step 2).
 ## 2. Open the database
 
 1. In Pitrus, open **Databases**. Under **To protect on Dokploy**, Pitrus lists the databases its key sees, of an
-   engine it supports, that are not protected yet. To list them, the server needs the Dokploy key for your session: if
-   the page says **Dokploy key to hand over**, click **Access settings**, then **Unlock and hand over** (sealed key) or
-   paste a disposable key and click **Hand over this key**, and come back to **Databases**.
-2. Click **Protect** on the database's row.
+   engine it supports, that are not protected yet. To list them, the server needs the Dokploy key for your session. At
+   the simple level, the browser hands over the sealed key by itself. Otherwise the page asks for it: open your keys
+   there, or, with a disposable key, click **Access settings** and paste it.
+2. Click **Protect** on the database's row. **Place** gives its project and its environment in Dokploy: two databases of
+   the same name are told apart by it, here and on every page that names them.
 
 In manual mode, click **Protect a database by hand** instead, enter what the database's screens in Dokploy show, then
 click **Check the database**. A field the check needs that is left empty is marked **To fill in.**
@@ -56,52 +57,53 @@ what it found wrong:
   start-up.
 - To go on despite either warning, tick **I understand that a restore is not possible as things stand**.
 
-## 3. Install the agent of the server
+## 3. Look at the agent of the server
 
-If no agent runs on the database's server yet, the section **Agent of the server** says so:
+One agent serves every database of its server. If none runs there yet, the section **Agent of the server** says that
+Pitrus installs it with the protection: there is nothing to do.
 
-1. **Heartbeat address** (optional): an https address of a monitoring service (of the Healthchecks kind). The agent
-   calls it at regular intervals, and that service warns you when the calls stop, even if the whole server is down
-   with Pitrus. It is a secret: Pitrus never shows it again. You can set it later in **Agents**.
-2. Click **Install the agent**.
-3. If Pitrus does not keep the master key, a dialog asks for the master key file: it certifies the agent's key. Provide
-   it, and click **Install the agent** in the dialog.
+**Agent options** holds one optional setting, the **Heartbeat address**: an https address of a monitoring service (of
+the Healthchecks kind). The agent calls it at regular intervals, and that service warns you when the calls stop, even if
+the whole server is down with Pitrus. It is a secret: Pitrus never shows it again. You can set it later in **Agents**.
 
-The agent's signing key is made in your browser, certified with the master key, and sealed for every administrator:
-the server never sees it in clear. The page of the procedure, **Installing an agent**, opens **Ready**, with its
-steps, the first marked as the next: **Agent's certificate written**, **Agent deployed**, **Agent's first state
-read**. Click **Start**: nothing runs until you do. The page follows the progress by itself. When it is
-**Finished**, click **Protect the database** to come back.
-
-One agent serves every database of its server; the next database of that server skips this step.
+The agent's signing key is made in your browser, certified with the master key, and sealed for every administrator: the
+server never sees it in clear.
 
 ## 4. Protect the database
 
 1. **Engine version**: read from the image's tag when it gives one. Correct it if needed: the first job checks it.
-2. Click **Protect the database**. Until the agent is installed, and the box above ticked when the page asks for it,
-   the button stays unavailable, with the reason beside it.
+2. Click **Protect the database**. While the box above is not ticked, when the page asks for it, the button stays
+   unavailable, with the reason beside it.
+3. The confirmation says all that happens: the agent installed first if there is none, and **the database restarts
+   once**: its connections drop for a moment. Choose your moment, then click **Protect**. If Pitrus does not keep the
+   master key, provide the rescue file there: it certifies the agent's key.
 
-The page of the procedure, **Protecting a database**, opens **Ready**: click **Start**. It runs its steps: **Database
+That click starts everything. The page **Installing an agent** follows its steps, **Agent's certificate written**,
+**Agent deployed**, **Agent's first state read**, then the page **Protecting a database** follows its own: **Database
 checked**, **Start-up settings written**, **Database restarted**, **Settings checked after the restart**,
-**Replication account created**, **Agent's settings updated**, **Agent follows the database**.
+**Replication account created**, **Agent's settings updated**, **Agent follows the database**. At the simple level, one
+follows the other by itself. At the strict level (see
+[how often Pitrus asks for your keys](install.md#7-choose-how-often-pitrus-asks-for-your-keys)), click **Protect the
+database** between the two, and your passkey confirms it. The restart you agreed to is not asked for again, unless you
+left the page: the procedure then waits, at **Waiting for your agreement**, for you to tick **I agree** and click
+**Resume**.
 
-Before the restart, the procedure stops at **Waiting for your agreement**: the next step restarts the database, and
-its connections drop for a moment. Choose your moment, tick **I agree**, then click **Resume**.
+While the agent starts, or the database restarts, the page reads **Waiting for the agent**. The agent reports once a
+minute: allow one to two minutes. The page updates by itself, and **Resume** or **Clean up** need not be touched. Past
+five minutes, read the agent's logs in Dokploy.
 
-While the agent starts, or the database restarts, the page reads **Waiting for the agent** and looks again every 15
-seconds: nothing is wrong, and **Resume** or **Clean up** need not be touched.
-
-The server holds the agent's signing key, which your browser hands it when the agent is installed, for 15 minutes
-at most. If it no longer holds it when the procedure needs it, the page reads **The agent's signing key is needed:
-unlock your keys to hand it over.**: click **Hand over the agent's key** (your passkey unlocks it), and the procedure
-goes on by itself. The same holds for the Dokploy key: hand it over again when the page asks.
+The server holds the agent's signing key and the Dokploy key for 15 minutes at most. If it no longer holds one when the
+procedure needs it, the browser gives it again by itself at the simple level, as long as the page is open. At the strict
+level, the page asks for it: click **Hand over the agent's key**, or hand over the Dokploy key again, and the procedure
+goes on.
 
 Each step first checks what is already done. If a procedure stops (an error, a restart of Pitrus, a key that expired
 after its 15 minutes), its page says why and offers **Resume**, which goes on from where it was, or **Clean up**, which
 removes what that procedure created on Dokploy and nothing else.
 
-In manual mode, the page shows each step as an instruction for Dokploy (the compose file to paste, the settings to
-copy), with **It is done** once you applied it. Follow the instructions the page gives.
+In manual mode, the agent is installed first, with **Install the agent**, then the database is protected from the same
+page. Each step is an instruction for Dokploy (the compose file to paste, the settings to copy), with **It is done**
+once you applied it. Follow the instructions the page gives.
 
 ## 5. Watch the first backup
 
@@ -127,6 +129,22 @@ where it is while the lag under **Uploads** stays near zero. That is expected.
 When the protection's procedure is **Finished**, **Back to the databases** returns to **Databases**; the window is on
 the **Overview**.
 
+## Rename a database
+
+Dokploy offers the same name, `database`, to each new database. To give one a name of its own, open the menu **More
+actions** (the three dots) on its row in **Databases**, choose **Rename**, type the name, and click **Rename the
+database**. Dokploy shows the new name too. The database does not restart, and your applications reach it as before: the
+internal name they use does not change.
+
+You can also rename it in Dokploy: Pitrus takes the new name the next time it reads Dokploy, when you open **Databases**
+for instance. In manual mode, where Pitrus does not reach Dokploy, a protected database keeps the name you typed.
+
+- A name cannot start with `pitrus-`: Pitrus finds what it creates by such names.
+- A database Pitrus restored cannot be renamed, for the same reason, and must not be renamed in Dokploy either: Pitrus
+  would no longer find it to discard it.
+- The alerts an agent sends itself keep the former name until its settings are next written, when a database of its
+  server is protected or deactivated for instance.
+
 ## Deactivate a database
 
 In **Databases**, open the menu **More actions** (the three dots) of a protected database and choose **Deactivate**. The agent stops backing it up and releases what it
@@ -136,5 +154,5 @@ new protection. Click **Deactivate the database** to confirm.
 
 ## On a phone
 
-Protecting a database installs an agent and asks for keys: on a phone, the page says it is done on a computer. The
-list of databases stays readable there.
+Protecting a database installs an agent and asks for keys: on a phone, the page says it is done on a computer. So is
+renaming one. The list of databases stays readable there.

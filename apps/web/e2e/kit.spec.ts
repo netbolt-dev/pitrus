@@ -374,7 +374,7 @@ test("the date and time picker takes a typed day, refuses one outside the window
   await page.keyboard.press("Backspace");
   await page.keyboard.press("Backspace");
   await expect(value).toHaveText("");
-  await expect(page.getByText(m.kit.chooseDay)).toBeVisible();
+  await expect(page.getByText(g.demo.choosePoint)).toBeVisible();
 });
 
 test("a date field refuses a date typed outside its bounds, and empties when a part is erased", async () => {
@@ -436,7 +436,7 @@ test("the date and time picker shows an instant the screen sets, and empties wit
   await page.getByRole("button", { name: g.demo.clearPoint }).click();
   await expect(value).toHaveText("");
   await expect(field.locator('[data-reka-date-field-segment="day"]')).toHaveAttribute("data-placeholder");
-  await expect(page.getByText(m.kit.chooseDay)).toBeVisible();
+  await expect(page.getByText(g.demo.choosePoint)).toBeVisible();
 });
 
 test("the date and time picker reaches both passes of a time the clock repeats", async () => {

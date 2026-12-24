@@ -803,7 +803,7 @@ describe("a change of the retention", () => {
     expect(preview.status).toBe(200);
     expect(await preview.json()).toMatchObject({
       confirmation: ["Orders"],
-      databases: [{ agent: AGENT, database: DATABASE, databaseName: "Orders", chains: 1 }],
+      databases: [{ agent: AGENT, database: DATABASE, databaseName: "Orders", databasePlace: [], chains: 1 }],
     });
 
     const change = { ...STORAGE, retention: "pitrus_deletes", keepDays: 1 };

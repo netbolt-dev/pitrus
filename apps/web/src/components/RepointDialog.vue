@@ -7,9 +7,11 @@ import { computed, ref, watch } from "vue";
 
 import { api, type ErrorCode, type RestoredDatabase } from "../api.js";
 import { useTexts } from "../i18n/index.js";
-import { UiButton, UiCheckbox, UiDialog } from "../kit/index.js";
-import { confirmation } from "../keys/unlock.js";
+import { UiButton, UiCheckbox, UiDialog, UiProperties, UiProperty } from "../kit/index.js";
+import { withKeys } from "../keys/handover.js";
+import { lightConfirmation } from "../keys/unlock.js";
 import { errorCode } from "../passkeys.js";
+import DatabasePlace from "./DatabasePlace.vue";
 import ErrorMessage from "./ErrorMessage.vue";
 
 /** The restored database whose repoint dialog is open; none closes it. */
@@ -40,7 +42,9 @@ async function repoint(): Promise<void> {
   busy.value = true;
   error.value = undefined;
   try {
-    const { procedureId } = await api.repoint(shown.id, stopOriginal.value, await confirmation());
+    const { procedureId } = await withKeys((token) => api.repoint(shown.id, stopOriginal.value, token), {
+      confirmation: await lightConfirmation(),
+    });
     copy.value = undefined;
     emit("started", procedureId);
   } catch (failure) {
@@ -59,6 +63,11 @@ async function repoint(): Promise<void> {
     @update:open="(value) => (copy = value ? copy : undefined)"
   >
     <div class="stack-sm">
+      <UiProperties v-if="copy">
+        <UiProperty :label="t('procedure.original')">
+          <DatabasePlace :name="copy.databaseName" :place="copy.databasePlace" :host="copy.databaseHost" />
+        </UiProperty>
+      </UiProperties>
       <p class="small">{{ t("switchover.repointNothingYet") }}</p>
       <UiCheckbox
         v-model="stopOriginal"

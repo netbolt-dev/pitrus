@@ -1,10 +1,12 @@
 <script setup lang="ts">
 // Protecting a database (docs/adr/0027): what Pitrus checks first, shown with its remedy; then the agent of its
 // server, installed first if there is none, its key made in this browser and certified with the master key; then the
-// engine version, prefilled from the image's tag and checked by the first job. A restore that would not be possible
-// is a warning the person agrees to, never a refusal. In manual mode, Pitrus does not read the platform: the person
-// first enters what its screens show of the database, then its main password when they protect it, held for the
-// session only. When no agent is known on the server but one installed earlier may run on it under another name, the
+// engine version, prefilled from the image's tag and checked by the first job. One button does it all: its dialog says
+// what happens to the database, the restart included, then the agent is installed and the protection follows without
+// another question (docs/adr/0054). A restore that would not be possible is a warning the person agrees to, never a
+// refusal. In manual mode, Pitrus does not read the platform: the person first enters what its screens show of the
+// database, installs the agent by hand, then gives the main password when they protect it, held for the session only.
+// When no agent is known on the server but one installed earlier may run on it under another name, the
 // person says which server it is first: Pitrus never installs a second agent unasked, and never leaves them stuck.
 // The page is three numbered steps, the database, the agent of its server, then the protection, each done, under way or
 // to come; the button that protects stays in sight, with why it cannot be pressed yet. A database the agent could not
@@ -31,6 +33,7 @@ import {
   type FieldApi,
   type SectionStepState,
   UiBanner,
+  UiBulletList,
   UiButton,
   UiCheckbox,
   UiCombobox,
@@ -53,9 +56,12 @@ import {
   useNarrow,
 } from "../kit/index.js";
 import { installAgent } from "../keys/flows.js";
-import { confirmation } from "../keys/unlock.js";
+import { withKeys } from "../keys/handover.js";
+import { lightConfirmation } from "../keys/unlock.js";
 import { errorCode } from "../passkeys.js";
 import { manualDraft } from "../procedures/manual-draft.js";
+import { startOnArrival } from "../procedures/planned.js";
+import { planProtection } from "../procedures/protect.js";
 import { useTrail } from "../trail.js";
 
 const { t, server } = useTexts();
@@ -80,8 +86,11 @@ const platform = ref<string>();
 const platformName = computed(() => platform.value ?? "");
 /** The agent of the database's server, once installed: its name and since when. */
 const agent = ref<AgentSummary>();
-/** The dialog that asks for the master key, when Pitrus does not keep it, before the agent is installed. */
-const askingMasterKey = ref(false);
+/**
+ * The dialog open: the protection's, which says what it does to the database, or in manual mode the installation's,
+ * which only asks for the master key when Pitrus does not keep it.
+ */
+const confirming = ref<"protect" | "install">();
 /** The fields of the manual form left empty when the person checked it. */
 const missing = ref(new Set<string>());
 /** Where each platform shows a server's name, in its own words (docs/adr/0027). */
@@ -203,15 +212,20 @@ const subtitle = computed(() => {
       : t("databases.engineVersion", { engine: checked.engineName, version: checked.versionHint });
   return t("protect.subtitle", { engine, platform: platformName.value });
 });
+/** No agent on the server yet: outside manual mode, it is installed with the protection. */
+const agentMissing = computed(() => check.value?.agent === null && !asking.value && !check.value.serverAmbiguous);
+/** Whether the protection can be asked, as far as the agent goes. */
+const agentReady = computed(() => installed.value || (agentMissing.value && !manual.value));
 const steps = computed<{ database: SectionStepState; agent: SectionStepState; protect: SectionStepState }>(() => ({
   database: blocked.value ? "current" : "done",
-  agent: blocked.value ? "todo" : installed.value ? "done" : "current",
-  protect: installed.value && !blocked.value ? "current" : "todo",
+  agent: installed.value && !blocked.value ? "done" : blocked.value || agentReady.value ? "todo" : "current",
+  protect: agentReady.value && !blocked.value ? "current" : "todo",
 }));
 /** Why the button that protects cannot be pressed yet, said next to it. */
 const protectReason = computed(() => {
   if (blocked.value) return t("protect.reasonBlocked", { platform: platformName.value });
-  if (!installed.value) return t("protect.reasonAgent");
+  if (check.value?.agent?.state === "installing") return t("protect.reasonInstalling");
+  if (!agentReady.value) return manual.value && !asking.value ? t("protect.reasonAgent") : t("protect.reasonServer");
   if (check.value?.restoreRisk !== null && !riskAccepted.value) return t("protect.reasonRisk");
   return undefined;
 });
@@ -222,7 +236,7 @@ onMounted(async () => {
     masterKept.value = keys.masterKey?.kept === true;
     platform.value = (await api.settings().catch(() => undefined))?.platform;
     if (!manual.value) {
-      const checked = await api.checkDatabase(ref_.value);
+      const checked = await withKeys(() => api.checkDatabase(ref_.value));
       check.value = checked;
       version.value = checked.versionHint ?? "";
     } else if (manualDraft.value !== undefined) {
@@ -249,7 +263,7 @@ async function checkAgain(): Promise<void> {
   if (manual.value) {
     if (manualDraft.value !== undefined) await checkManual(manualDraft.value);
   } else {
-    check.value = await api.checkDatabase(ref_.value);
+    check.value = await withKeys(() => api.checkDatabase(ref_.value));
   }
 }
 
@@ -268,7 +282,7 @@ async function answerServer(): Promise<void> {
     await api.matchServer(
       serverAnswer.value,
       { server: manual.value ? null : database.server, serverName: database.serverName ?? "" },
-      await confirmation(),
+      await lightConfirmation(),
     );
     serverAnswer.value = "";
     await checkAgain();
@@ -279,27 +293,76 @@ async function answerServer(): Promise<void> {
   }
 }
 
-/** Installs the agent, once Pitrus has the master key: asked for in a dialog when it does not keep it. */
-function askInstall(): void {
-  if (masterKept.value) {
-    void install();
+/** What the protection takes from the page. */
+const asked = computed(() => ({
+  name: check.value?.name ?? "",
+  ref: check.value?.ref ?? "",
+  version: version.value.trim(),
+  restoreRiskAccepted: riskAccepted.value,
+}));
+const confirmTitle = computed(() =>
+  confirming.value === "install" ? t("protect.masterKeyTitle") : t("protect.title", { name: asked.value.name }),
+);
+const confirmText = computed(() =>
+  confirming.value === "install" ? t("protect.masterKeyHint") : t("protect.confirmIntro"),
+);
+const confirmLabel = computed(() => (confirming.value === "install" ? t("protect.install") : t("protect.confirm")));
+/** What happens to the database, said before anything starts. */
+const consequences = computed(() => [
+  ...(installed.value ? [] : [{ text: t("protect.confirmAgent") }]),
+  { text: t("protect.confirmRestart") },
+  { text: t("procedure.noticeConnectionStrings") },
+]);
+/** The master key certifies the agent's: asked for in the dialog when Pitrus does not keep it. */
+const masterKeyAsked = computed(() => !installed.value && !masterKept.value);
+
+function askProtection(): void {
+  error.value = undefined;
+  if (version.value.trim() === "") {
+    error.value = "invalid_request";
+  } else if (manual.value && (mainPassword.value?.read() ?? "") === "") {
+    error.value = "main_password_needed";
   } else {
-    error.value = undefined;
-    askingMasterKey.value = true;
+    confirming.value = "protect";
   }
 }
 
-async function install(): Promise<void> {
-  const database = check.value;
-  if (database === undefined) {
-    return;
+/** In manual mode, the agent is installed on its own, by hand; with the master key kept, nothing is asked first. */
+function askInstall(): void {
+  if (masterKept.value) {
+    void run(install);
+  } else {
+    error.value = undefined;
+    confirming.value = "install";
   }
+}
+
+async function run(action: () => Promise<string>): Promise<void> {
   busy.value = true;
   error.value = undefined;
   try {
-    const address = heartbeat.value?.read().trim() ?? "";
-    const text = masterKept.value ? undefined : await masterKey.value?.read();
-    const procedureId = await installAgent(
+    const procedureId = await action();
+    confirming.value = undefined;
+    await router.push({
+      name: "procedure",
+      params: { id: procedureId },
+      ...(installed.value ? {} : { query: { then: manual.value ? "manual" : asked.value.ref } }),
+    });
+  } catch (failure) {
+    error.value = errorCode(failure);
+  } finally {
+    busy.value = false;
+  }
+}
+
+/** Installs the agent, which its page starts at once; outside manual mode, the protection asked follows. */
+async function install(): Promise<string> {
+  const database = check.value;
+  if (database === undefined) throw new Error("No database is checked.");
+  const address = heartbeat.value?.read().trim() ?? "";
+  const text = masterKept.value ? undefined : await masterKey.value?.read();
+  const procedureId = await withKeys(() =>
+    installAgent(
       {
         server: database.server,
         // Empty for the platform's own server, which the platform shows without a name.
@@ -309,59 +372,29 @@ async function install(): Promise<void> {
         otherServer: otherServer.value,
       },
       text,
-    );
-    heartbeat.value?.clear();
-    masterKey.value?.clear();
-    askingMasterKey.value = false;
-    await router.push({
-      name: "procedure",
-      params: { id: procedureId },
-      query: { then: manual.value ? "manual" : database.ref },
-    });
-  } catch (failure) {
-    error.value = errorCode(failure);
-    // Without the passphrase, the window of the master key stays open, with the key given.
-    askingMasterKey.value &&= error.value === "unlock_cancelled";
-  } finally {
-    busy.value = false;
-  }
+    ),
+  );
+  heartbeat.value?.clear();
+  masterKey.value?.clear();
+  startOnArrival(procedureId, manual.value ? {} : { next: asked.value });
+  return procedureId;
 }
 
-async function protect(): Promise<void> {
-  const database = check.value;
-  if (database === undefined) {
-    return;
-  }
-  if (version.value.trim() === "") {
-    error.value = "invalid_request";
-    return;
-  }
-  busy.value = true;
-  error.value = undefined;
-  try {
-    const details = manual.value ? manualDraft.value : undefined;
-    const password = mainPassword.value?.read() ?? "";
-    if (manual.value && (details === undefined || password === "")) {
-      error.value = "main_password_needed";
-      return;
-    }
-    const { procedureId } = await api.protect(
-      {
-        ref: database.ref,
-        version: version.value.trim(),
-        restoreRiskAccepted: riskAccepted.value,
-        ...(details === undefined ? {} : { manual: { details, mainPassword: password } }),
-      },
-      await confirmation(),
-    );
-    mainPassword.value?.clear();
-    manualDraft.value = undefined;
-    await router.push({ name: "procedure", params: { id: procedureId } });
-  } catch (failure) {
-    error.value = errorCode(failure);
-  } finally {
-    busy.value = false;
-  }
+/** Protects the database, once its agent is in place. */
+async function protect(): Promise<string> {
+  const details = manual.value ? manualDraft.value : undefined;
+  const password = mainPassword.value?.read() ?? "";
+  const procedureId = await planProtection(
+    asked.value,
+    details === undefined ? undefined : { details, mainPassword: password },
+  );
+  mainPassword.value?.clear();
+  manualDraft.value = undefined;
+  return procedureId;
+}
+
+function confirm(): void {
+  void run(confirming.value === "protect" && installed.value ? protect : install);
 }
 </script>
 
@@ -532,6 +565,18 @@ async function protect(): Promise<void> {
           </UiButton>
         </div>
       </form>
+      <div v-else-if="check.agent === null && !manual" class="stack-sm">
+        <p class="subtle small">{{ t("protect.agentWithProtection") }}</p>
+        <UiDisclosure :label="t('protect.agentOptions')">
+          <UiSecretField
+            ref="heartbeat"
+            :label="t('protect.heartbeat')"
+            :note="t('protect.optionalHeartbeat')"
+            :hint="t('protect.heartbeatHint')"
+            mono
+          />
+        </UiDisclosure>
+      </div>
       <form v-else-if="check.agent === null" class="stack-sm" @submit.prevent="askInstall">
         <p class="subtle small">{{ t("protect.agentNone") }}</p>
         <UiSecretField
@@ -541,9 +586,9 @@ async function protect(): Promise<void> {
           :hint="t('protect.heartbeatHint')"
           mono
         />
-        <ErrorMessage v-if="!askingMasterKey" :code="error" />
+        <ErrorMessage v-if="confirming === undefined" :code="error" />
         <div class="actions">
-          <UiButton type="submit" variant="primary" :loading="busy && !askingMasterKey">
+          <UiButton type="submit" variant="primary" :loading="busy && confirming === undefined">
             {{ t("protect.install") }}
           </UiButton>
           <span v-if="!masterKept" class="protect__reason">
@@ -578,8 +623,8 @@ async function protect(): Promise<void> {
       :description="t('protect.checksText')"
       :step="{ number: 3, state: steps.protect }"
     >
-      <form class="stack-sm protect__form" @submit.prevent="protect">
-        <p v-if="!installed || blocked" class="subtle small">{{ t("protect.onceAgent") }}</p>
+      <form class="stack-sm protect__form" @submit.prevent="askProtection">
+        <p v-if="!agentReady || blocked" class="subtle small">{{ t("protect.onceAgent") }}</p>
         <template v-else>
           <UiBanner v-if="check.restoreRisk" tone="warn" data-testid="restore-risk">{{ restoreRiskText }}</UiBanner>
           <UiCheckbox v-if="check.restoreRisk" v-model="riskAccepted" :label="t('protect.restoreRiskAgree')" />
@@ -593,16 +638,10 @@ async function protect(): Promise<void> {
             :hint="t('manual.mainPasswordHint')"
             mono
           />
-          <ErrorMessage :code="error" />
+          <ErrorMessage v-if="confirming === undefined" :code="error" />
         </template>
         <div class="actions">
-          <UiButton
-            type="submit"
-            variant="primary"
-            icon="shield"
-            :loading="busy"
-            :disabled="protectReason !== undefined"
-          >
+          <UiButton type="submit" variant="primary" icon="shield" :disabled="protectReason !== undefined">
             {{ t("protect.submit") }}
           </UiButton>
           <span v-if="protectReason" class="protect__reason">{{ protectReason }}</span>
@@ -611,17 +650,27 @@ async function protect(): Promise<void> {
     </UiSection>
 
     <UiDialog
-      v-model:open="askingMasterKey"
-      :title="t('protect.masterKeyTitle')"
-      :description="t('protect.masterKeyHint')"
+      :open="confirming !== undefined"
+      :title="confirmTitle"
+      :description="confirmText"
+      @update:open="(open) => (confirming = open ? confirming : undefined)"
     >
-      <form id="protect-master-key" class="stack-sm" @submit.prevent="install">
-        <MasterKeyInput ref="masterKey" name="protect-master-key" />
+      <form id="protect-confirm" class="stack-sm" @submit.prevent="confirm">
+        <UiProperties v-if="confirming === 'protect' && place">
+          <UiProperty :label="t('protect.place')">{{ place }}</UiProperty>
+        </UiProperties>
+        <UiBulletList v-if="confirming === 'protect'" :groups="[{ items: consequences }]" />
+        <template v-if="masterKeyAsked">
+          <p v-if="confirming === 'protect'" class="subtle small">{{ t("protect.masterKeyHint") }}</p>
+          <MasterKeyInput ref="masterKey" name="protect-master-key" />
+        </template>
         <ErrorMessage :code="error" />
       </form>
       <template #actions>
-        <UiButton variant="ghost" :disabled="busy" @click="askingMasterKey = false">{{ t("kit.cancel") }}</UiButton>
-        <UiButton variant="primary" :loading="busy" @click="install">{{ t("protect.install") }}</UiButton>
+        <UiButton variant="ghost" :disabled="busy" @click="confirming = undefined">{{ t("kit.cancel") }}</UiButton>
+        <UiButton variant="primary" :loading="busy" data-testid="protect-confirm" @click="confirm">{{
+          confirmLabel
+        }}</UiButton>
       </template>
     </UiDialog>
   </template>

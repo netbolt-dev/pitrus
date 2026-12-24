@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // The card beside the steps of a procedure (docs/adr/0027), by its state: ready to start; under way on the server,
-// which goes on without the page; waiting for its agent, which the page looks at again; the notices to agree to; why it
+// which goes on without the page; waiting for its agent, which the page looks at again, with how long to wait; the notices to agree to; why it
 // is blocked, with the resource in cause; why it stopped; a step held by another session; and what a finished or
 // cleaned-up procedure did. "Start", then "Resume", and "Clean up" act on it. A panel names the start (`start`), says
 // what to do before it (`readyTitle`, `readyText`) and what it did (`finishedTitle`, `finishedText`, the slots
@@ -138,7 +138,7 @@ const cleanedUpText = computed(() =>
     v-else-if="procedure.state === 'waiting'"
     mark="running"
     :title="t('procedure.waitingTitle')"
-    :description="t('procedure.waitingHint')"
+    :description="t('procedure.waitingHint', { platform: platformName })"
   >
     <template #actions>
       <UiButton v-if="resumable" variant="secondary" :loading="busy" data-testid="procedure-run" @click="run(false)">

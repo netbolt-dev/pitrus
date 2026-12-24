@@ -1,5 +1,5 @@
 ---
-sourceHash: 876583932edac4fa
+sourceHash: 8d4a4dd635efdc7f
 ---
 
 # Modelo de seguridad {#security-model}
@@ -11,18 +11,61 @@ no protege Pitrus. La [arquitectura](../architecture.md), sección 6, expone tod
 
 ## Las claves, y quién las tiene {#the-keys-and-who-holds-them}
 
-| Clave                             | Lo que hace                                                                                                   | Quién la tiene                                                                                                                                                                                                   |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Clave maestra**                 | Cualquier copia se puede leer con su clave privada, y con nada más.                                           | Usted: el archivo descargado en la primera visita, guardado lejos del servidor. Pitrus la guarda sellada para cada administrador (por defecto), o no la guarda en absoluto. Los agentes tienen su clave pública. |
-| **Claves de cadena**              | Un par de claves por cadena de copias: las copias y el registro de la cadena se cifran para su clave pública. | El agente la crea, sella su clave privada para la clave maestra, la guarda en el bucket con la cadena y la olvida.                                                                                               |
-| **Clave de firma del agente**     | El agente firma con ella el índice de cada cadena.                                                            | El agente. Creada en su navegador, certificada con la clave maestra, sellada para cada administrador.                                                                                                            |
-| **Clave de cuenta**               | La clave de cada administrador, que abre las claves selladas para esa persona.                                | Sellada por una llave de acceso que admite PRF, o por una frase de contraseña. Ni el secreto de la llave de acceso ni la frase de contraseña llegan al servidor.                                                 |
-| **Clave de API de la plataforma** | Permite a Pitrus ejecutar operaciones en Dokploy: proteger, instalar un agente, restaurar, descartar.         | Sellada para los administradores, o desechable, o ninguna en modo manual. El servidor la guarda solo en memoria, 15 minutos como máximo, para una sola sesión.                                                   |
-| **Clave de firma de la interfaz** | Firma las copias de seguridad de la herramienta.                                                              | La interfaz, certificada una vez por la clave maestra.                                                                                                                                                           |
-| **Clave de almacenamiento**       | Escribe las copias en el bucket.                                                                              | La interfaz, en sus datos de la herramienta, y los agentes. Un agente puede tener una clave propia, limitada a su carpeta (**Agentes**, **Clave de almacenamiento**).                                            |
+| Clave                             | Lo que hace                                                                                                   | Quién la tiene                                                                                                                                                                                                                  |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Clave maestra**                 | Cualquier copia se puede leer con su clave privada, y con nada más.                                           | Usted: el archivo de rescate descargado en la primera visita, guardado lejos del servidor. Pitrus la guarda sellada para cada administrador (por defecto), o no la guarda en absoluto. Los agentes tienen su clave pública.     |
+| **Claves de cadena**              | Un par de claves por cadena de copias: las copias y el registro de la cadena se cifran para su clave pública. | El agente la crea, sella su clave privada para la clave maestra, la guarda en el bucket con la cadena y la olvida.                                                                                                              |
+| **Clave de firma del agente**     | El agente firma con ella el índice de cada cadena.                                                            | El agente. Creada en su navegador, certificada con la clave maestra, sellada para cada administrador.                                                                                                                           |
+| **Clave de cuenta**               | La clave de cada administrador, que abre las claves selladas para esa persona.                                | Sellada por una llave de acceso que admite PRF, o por una frase de contraseña. Ni el secreto de la llave de acceso ni la frase de contraseña llegan al servidor. En el nivel simple, su navegador también la recuerda, cerrada. |
+| **Clave de API de la plataforma** | Permite a Pitrus ejecutar operaciones en Dokploy: proteger, instalar un agente, restaurar, descartar.         | Sellada para los administradores, o desechable, o ninguna en modo manual. El servidor la guarda solo en memoria, 15 minutos como máximo, para una sola sesión.                                                                  |
+| **Clave de firma de la interfaz** | Firma las copias de seguridad de la herramienta.                                                              | La interfaz, certificada una vez por la clave maestra.                                                                                                                                                                          |
+| **Clave de almacenamiento**       | Escribe las copias en el bucket.                                                                              | La interfaz, en sus datos de la herramienta, y los agentes. Un agente puede tener una clave propia, limitada a su carpeta (**Agentes**, **Clave de almacenamiento**).                                                           |
 
-La clave maestra solo se abre en su navegador. Nunca llega al servidor, a un agente ni a un trabajo: el navegador la
-crea, la desella, certifica los agentes con ella y abre solo las claves de cadena que necesita una restauración.
+La clave maestra solo se abre en su navegador, tanto en el nivel simple como en el estricto. Nunca llega al servidor, a
+un agente ni a un trabajo: el navegador la crea, la desella, certifica los agentes con ella y abre solo las claves de
+cadena que necesita una restauración.
+
+## Simple o estricto {#simple-or-strict}
+
+Usted elige con qué frecuencia pide Pitrus sus claves, en **Ajustes**, **Apertura de las claves**, para todos los
+administradores. En el nivel **estricto**, sus claves se cierran después de cada operación, y una llave de acceso las
+abre cada vez. En el nivel **simple**, iniciar sesión las abre, y su navegador las recuerda durante el tiempo que usted
+eligió, 30 días como máximo.
+
+Lo que puede hacer un ladrón con lo que se llevó:
+
+| Lo que tiene el ladrón                                   | En el nivel estricto                               | En el nivel simple                                                 |
+| -------------------------------------------------------- | -------------------------------------------------- | ------------------------------------------------------------------ |
+| Una copia del disco del servidor                         | Ninguna clave                                      | Ninguna clave                                                      |
+| La cookie de su sesión, en el ordenador del ladrón       | Lee las listas, durante horas                      | Lee las listas, durante el tiempo que usted eligió. No inicia nada |
+| El control del servidor de la interfaz                   | Las claves, cuando usted haga su próxima operación | Las claves, la próxima vez que usted abra una página de Pitrus     |
+| El ordenador de usted, desbloqueado y con Pitrus abierto | Lee las listas; cualquier operación se rechaza     | Restaura y protege bases de datos, y puede copiar sus claves       |
+| Su archivo de rescate                                    | Inicia sesión con un código, lee todas las copias  | Inicia sesión con un código, lee todas las copias                  |
+
+La cuarta línea es el precio del nivel simple. Una duración corta lo reduce, y también bloquear su pantalla y **Bloquear
+y cerrar sesión**, que olvida las claves de inmediato.
+
+**Su llave de acceso se pide en ambos niveles** para lo que no se puede deshacer o cambia quién tiene las claves:
+descartar una base de datos restaurada, confirmar una conmutación, desactivar una base de datos, cada ajuste, cada
+cambio de una clave, de una frase de contraseña o de los códigos de recuperación, los administradores, y el propio
+nivel.
+
+**Lo que recuerda el navegador.** Conserva su clave de cuenta cifrada, con una clave que ningún script puede exportar y
+con una mitad que solo tiene el servidor. Una copia de los archivos del navegador no abre nada sin su sesión; una copia
+del servidor no abre nada sin su navegador. El navegador firma cada solicitud que cambia algo: la cookie de una sesión
+copiada en otro lugar no cambia nada.
+
+Dos límites del nivel simple:
+
+- Una operación que dura más de 15 minutos vuelve a recibir las claves del navegador, así que solo continúa por sí sola
+  mientras una de sus páginas esté abierta. Si no, espera, y continúa cuando usted vuelve; una operación que
+  elimina o reemplaza datos espera a que usted haga clic en **Reanudar**.
+- Safari borra lo que guarda un sitio después de siete días sin visitas: usted vuelve entonces a iniciar sesión. En una
+  ventana privada, o cuando el navegador se niega a guardar nada, Pitrus pide su llave de acceso cada vez, como en el
+  nivel estricto.
+
+Una instalación hecha antes de que Pitrus ofreciera esta elección está en el nivel estricto, y sigue así hasta que
+alguien lo cambie.
 
 ## Lo que el agente nunca tiene {#what-the-agent-never-holds}
 
@@ -57,7 +100,9 @@ claves de cadena que el agente olvidó.
 ## Llaves de acceso y sesiones {#passkeys-and-sessions}
 
 - Inicio de sesión solo por llave de acceso, por HTTPS, en la dirección de `PITRUS_ORIGIN`. Cada administrador recibe
-  códigos de recuperación, cada uno utilizable una vez, para una llave de acceso perdida o un cambio de dirección.
+  códigos de recuperación, cada uno utilizable una vez, para una llave de acceso perdida o un cambio de dirección. Los
+  del primer administrador están en el archivo de rescate, con la clave maestra: quien encuentre ese archivo puede
+  iniciar sesión y leer las copias.
 - **Una sesión robada no cambia las claves.** Todo cambio de las claves o de un ajuste secreto, el reemplazo de los
   códigos de recuperación y la creación de una invitación vuelven a pedir su llave de acceso, aunque tenga la sesión
   iniciada.
@@ -97,8 +142,9 @@ tal como lo escribe la plantilla.
   su clave puede eliminar, y todas las páginas advierten de que el historial no está protegido. Active el versionado en
   el bucket: sin él, una clave que solo puede escribir borra una copia escribiendo encima. **Protección del historial**,
   en **Ajustes**, muestra lo que puede hacer la clave de almacenamiento.
-- **Quién guarda la clave maestra.** Si Pitrus la guarda sellada, una restauración solo pide una llave de acceso. Si no
-  la guarda, nada en el servidor puede abrir las copias, pero cada restauración y cada nuevo agente piden el archivo.
+- **Con qué frecuencia pide Pitrus sus claves**: consulte [simple o estricto](#simple-or-strict).
+- **Quién guarda la clave maestra.** Si Pitrus la guarda sellada, una restauración no pide ningún archivo. Si no la
+  guarda, nada en el servidor puede abrir las copias, pero cada restauración y cada nuevo agente piden el archivo.
 - **El modo de acceso.** El modo manual no da a Pitrus ninguna clave de Dokploy, pero usted mismo aplica cada paso:
   relea lo que pega en Dokploy, ya que una interfaz comprometida podría darle un archivo compose dañino.
 - **Exposición.** Nada exige que la interfaz sea accesible desde Internet: los agentes nunca se conectan a ella.
@@ -114,8 +160,8 @@ efecto secundario de un cambio de ajustes, y nunca elimina un bucket ni desactiv
 
 ## Contra qué no protege Pitrus {#what-pitrus-does-not-protect-against}
 
-- **Quien controle el servidor de la interfaz** puede cambiar la página que sirve, y tomar las claves la próxima vez
-  que un administrador las desbloquee.
+- **Quien controle el servidor de la interfaz** puede cambiar la página que sirve, y tomar las claves la próxima vez que
+  un administrador las abra: en su próxima operación en el nivel estricto, en su próxima visita en el simple.
 - **Una clave de Dokploy que puede crear un servicio equivale al control del servidor**: Dokploy despliega un archivo
   compose sin comprobar su contenido. Mantenga limitado el miembro de Pitrus, prefiera las claves desechables o el modo
   manual si eso le importa, y sepa que el miembro dedicado sigue viendo el nombre y el estado de cada contenedor del
@@ -123,7 +169,8 @@ efecto secundario de un cambio de ajustes, y nunca elimina un bucket ni desactiv
 - **Un agente comprometido** lee sus bases de datos en directo.
 - **Las claves de cadena durante una restauración** las puede leer quien lea el trabajo de la restauración en Dokploy
   en ese momento.
-- **Su navegador**: una extensión o un programa malicioso en él puede leer lo que abre la página.
+- **Su navegador**: una extensión o un programa malicioso en él puede leer lo que abre la página. En el nivel simple, no
+  necesita esperar a una operación.
 - **Un administrador que se fue** conserva lo que vio: la clave maestra no se puede revocar.
 - **Una clave maestra perdida** sin ninguna copia sellada restante: nadie puede leer las copias, ni siquiera usted.
 - **El mismo servidor para todo**: si el servidor de la interfaz es también el servidor de las bases de datos, perderlo

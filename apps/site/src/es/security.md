@@ -1,5 +1,5 @@
 ---
-sourceHash: dd1be6a35af78e69
+sourceHash: 4be7ace098726a2c
 description: Cómo protege Pitrus las copias de sus bases de datos PostgreSQL, contra qué no protege, cómo informar de una vulnerabilidad y cómo verificar una versión.
 ---
 
@@ -15,8 +15,9 @@ Esta página resume cómo protege las copias y cómo informar de una vulnerabili
   destino a claves que solo abre su clave maestra.
 - **Firmadas**: el agente firma el índice de cada cadena. Pitrus rechaza un objeto que el índice no incluya, o cuyo
   tamaño o huella difiera.
-- **La clave maestra se queda en su navegador.** Nunca llega al servidor, a un agente ni a un trabajo. Usted guarda su
-  archivo fuera del servidor; Pitrus la conserva sellada para cada administrador, o no la conserva en absoluto.
+- **La clave maestra se queda en su navegador.** Nunca llega al servidor, a un agente ni a un trabajo. Usted la guarda
+  en su archivo de rescate, fuera del servidor; Pitrus la conserva sellada para cada administrador, o no la conserva en
+  absoluto.
 - **El agente no tiene ninguna clave de Dokploy ni ninguna contraseña principal.** Se conecta con una cuenta limitada
   a la replicación, que aun así lee cada cambio, y no abre ningún puerto. Su contraseña es la barrera: la base de datos
   acepta esa cuenta desde todas las redes en las que está su contenedor, y desde fuera cuando su puerto está publicado.
@@ -25,6 +26,9 @@ Esta página resume cómo protege las copias y cómo informar de una vulnerabili
 - **Inicio de sesión con llave de acceso**, por HTTPS, o con uno de los códigos de recuperación que recibe cada
   administrador, cada uno utilizable una sola vez. Todo cambio de las claves o de un ajuste secreto vuelve a pedir su
   llave de acceso, incluso con la sesión iniciada.
+- **Simple o estricto, usted elige.** En el nivel simple, iniciar sesión abre sus claves, y su navegador las recuerda
+  durante un tiempo. En el nivel estricto, su llave de acceso se pide en cada operación. El
+  [modelo de seguridad](/guides/security-model#simple-or-strict) indica lo que podría hacer un ladrón en cada uno.
 - **El historial en el bucket.** Deje que las reglas de ciclo de vida del bucket eliminen las copias antiguas, y dé a
   Pitrus claves que no puedan eliminar: Pitrus indica las reglas y la política de las claves, comprueba lo que puede
   hacer la clave de almacenamiento de la interfaz, y lo advierte en cada página mientras esa clave pueda eliminar o el

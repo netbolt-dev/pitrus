@@ -1,6 +1,6 @@
 <script setup lang="ts">
-// Where the first visit stands: the account, the recovery codes, the keys, then the master key. An invited
-// administrator joins an installation whose master key exists: three steps.
+// Where the first visit stands (docs/adr/0054): the account, the rescue file, then the settings. An invited
+// administrator joins an installation already set up: their account, then their recovery codes.
 import { computed } from "vue";
 
 import { useTexts } from "../i18n/index.js";
@@ -10,9 +10,7 @@ const props = withDefaults(defineProps<{ current: number; guest?: boolean }>(), 
 const { t } = useTexts();
 const steps = computed(() => [
   t("firstVisit.account"),
-  t("firstVisit.recoveryCodes"),
-  t("firstVisit.keys"),
-  ...(props.guest ? [] : [t("firstVisit.masterKey")]),
+  ...(props.guest ? [t("firstVisit.recoveryCodes")] : [t("firstVisit.rescueFile"), t("firstVisit.settings")]),
 ]);
 </script>
 

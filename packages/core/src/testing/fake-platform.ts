@@ -57,7 +57,7 @@ export class FakeInterruption extends Error {
 /** A database of the fake platform, as a test sees and changes it. */
 export interface FakeDatabase {
   readonly ref: DatabaseRef;
-  readonly name: string;
+  name: string;
   readonly engine: string;
   readonly image: string;
   readonly server: ServerRef;
@@ -268,6 +268,8 @@ export class FakePlatform implements Platform {
     readonly serverName?: string;
     /** Where it stands on the platform, by the names the platform shows. */
     readonly place?: readonly string[];
+    /** The name the network reaches it by, unique on a real platform: its name by default. */
+    readonly host?: string;
     readonly mainUser?: string;
     readonly mainPassword: Secret;
     readonly startup?: readonly string[];
@@ -419,6 +421,13 @@ export class FakePlatform implements Platform {
         const database = this.find(handle);
         return Promise.resolve(database === undefined ? undefined : this.#details(database));
       },
+      renameDatabase: (ref, name) => {
+        const database = this.databases.get(ref);
+        if (database === undefined) return Promise.resolve("unseen");
+        if (database.createdByPitrus) return Promise.resolve("created-by-pitrus");
+        database.name = name;
+        return Promise.resolve("renamed");
+      },
       readDatabaseLogs: (handle, lines) => Promise.resolve(this.find(handle)?.logs.slice(-lines) ?? []),
       readJob: (name) => {
         const job = this.jobs.get(name);
@@ -450,6 +459,7 @@ export class FakePlatform implements Platform {
     readonly place?: readonly string[];
     readonly placeRef?: PlaceRef;
     readonly mainUser?: string;
+    readonly host?: string;
     readonly mainPassword: Secret;
     readonly dataPath?: string;
     readonly createdByPitrus: boolean;
@@ -466,7 +476,7 @@ export class FakePlatform implements Platform {
       serverName: fields.serverName,
       place: fields.place ?? ["project", "environment"],
       placeRef: fields.placeRef ?? placeRef("place-1"),
-      host: fields.name,
+      host: fields.host ?? fields.name,
       port: 4000,
       mainUser: fields.mainUser ?? "main",
       mainPassword: fields.mainPassword,
@@ -474,7 +484,7 @@ export class FakePlatform implements Platform {
       startup: withItems(channel, []),
       files: [],
       settingsInEffect: withItems(channel, []),
-      dataVolumes: [`${fields.name}-data`],
+      dataVolumes: [`${fields.host ?? fields.name}-data`],
       dataPath: fields.dataPath ?? "/var/lib/fake",
       volume: new Map(),
       volumeHasData: false,

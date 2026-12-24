@@ -131,6 +131,7 @@ const toolLine = computed(() => {
           <RouterLink :to="{ name: 'restore-database', params: { id: entry.database.database } }" class="card">
             <span class="card__words">
               <span class="card__title">{{ entry.name }}</span>
+              <span v-if="entry.place" class="card__text" data-testid="place">{{ entry.place }}</span>
               <span class="card__text">{{ reach(entry) }}</span>
             </span>
             <UiStatus :tone="stateOf(entry).tone">{{ t(stateOf(entry).key) }}</UiStatus>

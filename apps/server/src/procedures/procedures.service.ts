@@ -59,6 +59,7 @@ import {
   replicationPassword,
   requireCopyable,
   type ResourceName,
+  reservedName,
   resourceName,
   restoreCleanUpPlan,
   restoredName,
@@ -113,6 +114,7 @@ import { SessionSecrets } from "./session-secrets.js";
 import { configuredArguments, configuredStartup } from "./manual-startup.js";
 import { copyBackDatabases, fullBackupSeconds, keptOffFacts, repointDatabases } from "./switchover.js";
 import { engineDisplayName } from "../registry/engine-names.js";
+import { followLabels } from "../registry/labels.js";
 
 type ProcedureRow = typeof procedures.$inferSelect;
 type AgentRow = typeof agents.$inferSelect;
@@ -437,6 +439,9 @@ export interface RestoredView {
   readonly id: string;
   readonly databaseId: string;
   readonly databaseName: string;
+  /** Where the platform shows its original, empty until Pitrus read it, and the original's host name. */
+  readonly databasePlace: readonly string[];
+  readonly databaseHost: string;
   readonly name: string;
   readonly target: string;
   readonly image: string | null;
@@ -489,10 +494,16 @@ export interface ProcedureView {
   readonly createdBy: { readonly id: string; readonly name: string } | null;
   /**
    * What it is about, for its title: the database it acts on (the original, for a restore, a discard, the check of a
-   * copy back and a switchover), `null` for an agent's installation or a database since forgotten; and the name of the
-   * server it runs on, `null` for the platform's own server, which the platform shows unnamed.
+   * copy back and a switchover), `null` for an agent's installation or a database since forgotten, with where the
+   * platform shows it, empty until Pitrus read it, and its host name; and the name of the server it runs on, `null`
+   * for the platform's own server, which the platform shows unnamed.
    */
-  readonly subject: { readonly database: string | null; readonly server: string | null };
+  readonly subject: {
+    readonly database: string | null;
+    readonly place: readonly string[];
+    readonly host: string | null;
+    readonly server: string | null;
+  };
   readonly createdAt: string;
   readonly updatedAt: string;
   /** When it finished, or its clean-up did; `null` while it is unfinished, or if it ended before this was kept. */
@@ -701,6 +712,7 @@ export class ProceduresService implements OnModuleInit, OnModuleDestroy {
     const [summaries, listed, release] = await this.platformCall(() =>
       Promise.all([session.listDatabases(), session.listServers(), session.release()]),
     );
+    followLabels(this.database, summaries);
     const databases = summaries
       .filter((summary) => summary.engine === this.ports.engine.name)
       .map((summary) => this.known(summary, { listed }));
@@ -712,6 +724,25 @@ export class ProceduresService implements OnModuleInit, OnModuleDestroy {
     const session = this.session(sessionToken);
     const details = await this.readDetails(session, ref);
     return this.checkOf(details, { listed: await this.platformCall(() => session.listServers()) });
+  }
+
+  /**
+   * Changes the name the platform shows a protected database by, and follows it (docs/adr/0056): one write, which stops
+   * nothing, so no procedure. Its agent takes the name with its next settings. A name of the form Pitrus gives is
+   * refused, and so is renaming a database Pitrus created: it finds those by their names.
+   */
+  async renameDatabase(actor: Actor, sessionToken: string, id: string, name: string): Promise<void> {
+    const database = this.databaseRow(id);
+    if (database.state === "abandoned") throw new ApiError("database_not_found");
+    if (reservedName(name)) throw new ApiError("name_reserved");
+    const ref = database.platformRef as DatabaseDetails["ref"];
+    const outcome = await this.platformCall(() => this.session(sessionToken).renameDatabase(ref, name));
+    if (outcome === "unseen") throw new ApiError("database_not_on_platform");
+    if (outcome === "created-by-pitrus") throw new ApiError("restored_not_renamed");
+    if (outcome === "not-taken") throw new ApiError("rename_not_taken");
+    followLabels(this.database, [{ ref, name, place: [] }]);
+    if (database.name === name) return;
+    this.audit.record("database_renamed", actor, { databaseId: database.id, from: database.name, to: name });
   }
 
   /** In manual mode, what protecting a database checks first, from what the person read on the platform. */
@@ -968,6 +999,7 @@ export class ProceduresService implements OnModuleInit, OnModuleDestroy {
           agentId: agent,
           platformRef: details.ref,
           name: details.name,
+          place: details.place.length === 0 ? null : [...details.place],
           engine: this.ports.engine.name,
           version: input.version,
           host: details.host,
@@ -1379,6 +1411,8 @@ export class ProceduresService implements OnModuleInit, OnModuleDestroy {
           agentId: database.agentId,
           platformRef: restored.platformRef ?? "",
           name: restored.name,
+          // Restored next to the original, where the platform shows it too.
+          place: original.place.length === 0 ? database.place : [...original.place],
           engine: database.engine,
           version: database.version,
           host,
@@ -1547,7 +1581,12 @@ export class ProceduresService implements OnModuleInit, OnModuleDestroy {
   private restoredView(row: RestoredRow): RestoredView {
     // The copy runs next to its original, on the server of the original's agent (docs/adr/0033).
     const database = this.database
-      .select({ name: protectedDatabases.name, serverName: agents.serverName })
+      .select({
+        name: protectedDatabases.name,
+        place: protectedDatabases.place,
+        host: protectedDatabases.host,
+        serverName: agents.serverName,
+      })
       .from(protectedDatabases)
       .innerJoin(agents, eq(agents.id, protectedDatabases.agentId))
       .where(eq(protectedDatabases.id, row.databaseId))
@@ -1562,6 +1601,8 @@ export class ProceduresService implements OnModuleInit, OnModuleDestroy {
       id: row.id,
       databaseId: row.databaseId,
       databaseName: database?.name ?? "",
+      databasePlace: database?.place ?? [],
+      databaseHost: database?.host ?? "",
       name: row.name,
       target: row.target,
       image: row.image,
@@ -2356,7 +2397,10 @@ export class ProceduresService implements OnModuleInit, OnModuleDestroy {
     const details = await this.platformCall(() =>
       this.session(token).readDatabase({ ref: database.platformRef as never }),
     );
-    if (details !== undefined) return details;
+    if (details !== undefined) {
+      followLabels(this.database, [details]);
+      return details;
+    }
     if (required) throw new ApiError("database_not_on_platform");
     const agent = this.agentRow(database.agentId);
     return {
@@ -2678,15 +2722,20 @@ export class ProceduresService implements OnModuleInit, OnModuleDestroy {
       .where(eq(agents.id, row.agentId))
       .get();
     const server = shownServer(agent?.serverName);
-    if (row.kind === "install-agent") return { database: null, server };
-    if (restored !== null && restored.databaseName !== "") return { database: restored.databaseName, server };
-    if (row.databaseId === null) return { database: null, server };
+    const none = { database: null, place: [], host: null, server };
+    if (row.kind === "install-agent") return none;
+    if (restored !== null && restored.databaseName !== "") {
+      return { database: restored.databaseName, place: restored.databasePlace, host: restored.databaseHost, server };
+    }
+    if (row.databaseId === null) return none;
     const database = this.database
-      .select({ name: protectedDatabases.name })
+      .select({ name: protectedDatabases.name, place: protectedDatabases.place, host: protectedDatabases.host })
       .from(protectedDatabases)
       .where(eq(protectedDatabases.id, row.databaseId))
       .get();
-    return { database: database?.name ?? null, server };
+    return database === undefined
+      ? none
+      : { database: database.name, place: database.place ?? [], host: database.host, server };
   }
 
   /** The copy of a restore or a discard, as the screens show it. */
@@ -2942,6 +2991,7 @@ export class ProceduresService implements OnModuleInit, OnModuleDestroy {
   private async readDetails(session: PlatformSession, ref: string): Promise<DatabaseDetails> {
     const details = await this.platformCall(() => session.readDatabase({ ref: ref as never }));
     if (details?.engine !== this.ports.engine.name) throw new ApiError("database_not_found");
+    followLabels(this.database, [details]);
     return details;
   }
 

@@ -19,6 +19,7 @@ import {
   useNarrow,
 } from "../../kit/index.js";
 import { errorCode } from "../../passkeys.js";
+import DatabasePlace from "../DatabasePlace.vue";
 import RepointDialog from "../RepointDialog.vue";
 import { useProcedurePage } from "./context.js";
 import { longMinute, utcTime } from "./time.js";
@@ -94,7 +95,9 @@ async function followRepoint(procedureId: string): Promise<void> {
       data-testid="restored-name"
     />
     <UiProperties>
-      <UiProperty :label="t('procedure.original')">{{ restored.databaseName }}</UiProperty>
+      <UiProperty :label="t('procedure.original')">
+        <DatabasePlace :name="restored.databaseName" :place="restored.databasePlace" :host="restored.databaseHost" />
+      </UiProperty>
       <UiProperty :label="t('procedure.target')">
         <span data-testid="restored-target">{{ target }}</span>
         <span class="mono subtle small restored-utc">{{ utc }}</span>

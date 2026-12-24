@@ -6,7 +6,7 @@ import type { Messages } from "../src/i18n/messages.ts";
 import { expectAccessible } from "./accessibility.ts";
 import { addAuthenticator, addAuthenticatorWithUnknownPasskey } from "./authenticator.ts";
 import { LANGUAGES, SETUP_TOKEN } from "./settings.ts";
-import { finishKeySetup, finishMasterKey } from "./steps.ts";
+import { finishRescueFile, leaveFirstSettings } from "./steps.ts";
 
 // The first account, signing in and out, recovery codes, invitations and the audit log, in a real browser with a
 // virtual authenticator. The same journey runs in each language (projects of playwright.config.ts), against the
@@ -62,18 +62,14 @@ async function signOut(): Promise<void> {
   await expect(page.getByRole("heading", { name: m.signIn.title, level: 1 })).toBeVisible();
 }
 
-/** Saves the recovery codes, then protects the keys with the passkey, and creates the master key if none exists. */
-async function finishRecoveryCodes(target: Page, { first = false } = {}): Promise<string[]> {
+/** The recovery codes of an invited administrator, the last step of their visit. */
+async function finishRecoveryCodes(target: Page): Promise<string[]> {
   await expect(target.getByTestId("recovery-codes").locator("code")).toHaveCount(10);
   const codes = await target.getByTestId("recovery-codes").locator("code").allTextContents();
   const next = target.getByRole("button", { name: m.recoveryCodes.continue });
   await expect(next).toBeDisabled();
   await target.getByLabel(m.recoveryCodes.confirm).check();
   await next.click();
-  await finishKeySetup(target, m);
-  if (first) {
-    await finishMasterKey(target, m, { kept: false });
-  }
   await expect(target.getByRole("heading", { name: m.overview.title })).toBeVisible();
   return codes;
 }
@@ -94,10 +90,11 @@ test("refuses a wrong setup token", async () => {
   await expect(page.getByText(m.errors.invalid_setup_token)).toBeVisible();
 });
 
-test("creates the first account with the setup token and a passkey, and shows the recovery codes", async () => {
+test("creates the first account with the setup token and a passkey, and gives the rescue file", async () => {
   await page.getByLabel(m.setup.tokenLabel).fill(SETUP_TOKEN);
   await page.getByRole("button", { name: m.setup.submit }).click();
-  recoveryCodes = await finishRecoveryCodes(page, { first: true });
+  recoveryCodes = (await finishRescueFile(page, m, { kept: false })).recoveryCodes;
+  await leaveFirstSettings(page, m);
   expect(recoveryCodes).toHaveLength(10);
   expect(new Set(recoveryCodes).size).toBe(10);
   await expect(page.getByRole("heading", { name: m.overview.title, level: 1 })).toBeVisible();

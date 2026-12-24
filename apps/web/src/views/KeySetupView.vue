@@ -1,6 +1,6 @@
 <script setup lang="ts">
-// The administrator's account key, created at the end of the account's creation (docs/adr/0011): sealed with the
-// PRF output of their passkey, or with a passphrase where the passkey has none. Third step of the first visit.
+// The administrator's account key, when their visit was cut short before it was made (docs/adr/0054): sealed with the
+// PRF output of their passkey, or with a passphrase where the passkey has none. The rest of the account's step.
 import { ref, useTemplateRef } from "vue";
 import { useRouter } from "vue-router";
 
@@ -70,7 +70,7 @@ function back(): void {
 
 <template>
   <section class="stack" aria-labelledby="key-setup-title">
-    <FirstVisitJourney :current="2" :guest="guest" />
+    <FirstVisitJourney :current="0" :guest="guest" />
     <div class="stack-sm">
       <h1 id="key-setup-title">{{ t("keySetup.title") }}</h1>
       <p class="lead">{{ t("keySetup.intro") }}</p>

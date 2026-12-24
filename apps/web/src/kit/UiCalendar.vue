@@ -34,8 +34,17 @@ const props = withDefaults(
     /** What a marked day's dot means, read after the day by assistive technologies. */
     markLabel?: string | undefined;
     fill?: boolean;
+    /** The day whose month shows while none is chosen: today's otherwise. */
+    startAt?: DateValue | undefined;
   }>(),
-  { minValue: undefined, maxValue: undefined, isUnavailable: undefined, isMarked: undefined, markLabel: undefined },
+  {
+    minValue: undefined,
+    maxValue: undefined,
+    isUnavailable: undefined,
+    isMarked: undefined,
+    markLabel: undefined,
+    startAt: undefined,
+  },
 );
 const model = defineModel<DateValue | undefined>();
 const marked = (day: DateValue) => props.isMarked?.(day) === true;
@@ -46,7 +55,14 @@ const marked = (day: DateValue) => props.isMarked?.(day) === true;
     v-slot="{ weekDays, grid }"
     :model-value="model ?? null"
     :class="['ui-calendar', { 'ui-calendar--fill': fill }]"
-    v-bind="defined({ minValue: props.minValue, maxValue: props.maxValue, isDateUnavailable: props.isUnavailable })"
+    v-bind="
+      defined({
+        minValue: props.minValue,
+        maxValue: props.maxValue,
+        isDateUnavailable: props.isUnavailable,
+        defaultPlaceholder: props.startAt,
+      })
+    "
     :initial-focus="initialFocus"
     weekday-format="short"
     fixed-weeks

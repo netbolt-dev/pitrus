@@ -548,6 +548,39 @@ describe("the monitoring", () => {
     expect(read.agents[0]?.databases[0]?.restore).toMatchObject({ refusal: "unreadable-startup" });
   });
 
+  it("says in an alert where the platform shows the database, which the check itself reads", async () => {
+    await configure();
+    await agentWithAChain();
+    const platform = new FakePlatform();
+    const original = platform.addDatabase({
+      name: "Orders",
+      place: ["Storefront", "production"],
+      engine: engine.name,
+      mainPassword: Secret.of("main"),
+    });
+    original.startup = { channel: "arguments", command: ["their-own-wrapper"], arguments: [] };
+    protectedByItsProcedures();
+    app.get<Database>(TOOL_DATA).update(protectedDatabases).set({ platformRef: original.ref }).run();
+
+    await monitoring().checkDatabases(platform.open(Secret.of("platform-key")), [
+      { agent: AGENT, database: DATABASE, ref: original.ref },
+    ]);
+
+    expect(sentKinds()).toEqual(["restore-refused"]);
+    expect(JSON.parse(sent[0]?.request.body ?? "")).toMatchObject({
+      databaseName: "Orders",
+      databasePlace: ["Storefront", "production"],
+    });
+
+    // Renamed since: the next alert gives the name of now, though the agent still writes the former one.
+    app.get<Database>(TOOL_DATA).update(protectedDatabases).set({ name: "Shop orders" }).run();
+    clock.advance(7 * 3_600_000);
+    await agentWithAChain();
+    await monitoring().check();
+    const again = sent.map(({ request }) => JSON.parse(request.body) as Record<string, unknown>).slice(1);
+    expect(again.find((alert) => alert.kind === "restore-refused")).toMatchObject({ databaseName: "Shop orders" });
+  });
+
   it("shows a full backup older than the schedule its procedures write, for a database it protects", async () => {
     await configure();
     await agentWithAChain();

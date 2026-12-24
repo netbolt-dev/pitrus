@@ -30,6 +30,8 @@ import { createDatabase } from "../src/databases.js";
 import { record, servicesOf, testEnvironment, text, waitFor } from "../src/dokploy.js";
 import { AGENT_IMAGE, buildImage } from "../src/image.js";
 import {
+  askAgent,
+  askProtection,
   createDisposableKey,
   finishProcedure,
   firstVisit,
@@ -193,13 +195,13 @@ describe.each(chosenModes())("in $mode mode", ({ mode, version }) => {
       };
       await handOverKey(page, mode, disposable?.key);
       await openProtection();
-      await page.getByRole("button", { name: T.install }).click();
+      await askAgent(page, mode);
       await finishProcedure(page, place, `${mode}: the installation`);
       await handOverKey(page, mode, disposable?.key);
       await openProtection();
       await expectPage(page.getByText(T.agentReady)).toBeVisible({ timeout: 30_000 });
       if (mode === "manual") await page.getByLabel(T.manual.mainPassword).fill(mainPassword);
-      await page.getByRole("button", { name: T.protectSubmit }).click();
+      await askProtection(page);
       await finishProcedure(page, place, `${mode}: the protection`);
       const databaseId = await protectedDatabaseId(page, name);
 

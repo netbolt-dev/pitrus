@@ -22,7 +22,7 @@ next to the original. The [architecture](repo:docs/architecture.md) gives every 
 
 Pitrus drives Dokploy through its API, in one of three ways you choose in its settings:
 
-- **Sealed key**: the API key of an account of Pitrus's own on Dokploy, sealed in your browser and opened by a passkey
+- **Sealed key**: the API key of an account of Pitrus's own on Dokploy, sealed in your browser and opened by your keys
   for the time of a procedure.
 - **Disposable key**: a key you create with an expiry for one procedure, and paste then. Pitrus never stores it.
 - **By hand**: no key. Pitrus shows each step, you apply it in Dokploy, and Pitrus follows the progress.

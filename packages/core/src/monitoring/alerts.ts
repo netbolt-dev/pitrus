@@ -79,6 +79,8 @@ export interface Alert {
   readonly database?: DatabaseId;
   /** The database's name as the person knows it, when known. */
   readonly databaseName?: string;
+  /** Where the platform shows the database, from the widest group to the narrowest, when known. */
+  readonly databasePlace?: readonly string[];
   /** When the failure became an alert. */
   readonly time: Date;
 }
@@ -93,6 +95,7 @@ export interface AlertDocument {
   readonly agent?: string;
   readonly database?: string;
   readonly databaseName?: string;
+  readonly databasePlace?: readonly string[];
   readonly message: string;
   readonly time: string;
 }
@@ -110,6 +113,7 @@ export function alertDocument(alert: Alert): AlertDocument {
     ...(alert.agent === undefined ? {} : { agent: alert.agent }),
     ...(alert.database === undefined ? {} : { database: alert.database }),
     ...(alert.databaseName === undefined ? {} : { databaseName: alert.databaseName }),
+    ...(alert.databasePlace === undefined ? {} : { databasePlace: alert.databasePlace }),
     message: alertDescription(alert.kind),
     time: alert.time.toISOString(),
   };
@@ -127,7 +131,8 @@ function nowhere(kind: AlertKind): string {
 }
 
 /**
- * The text of an alert in a chat message: the sentence, then what fails, a database of an agent, or the agent itself
+ * The text of an alert in a chat message: the sentence, then what fails, a database of an agent, with where the
+ * platform shows it when that is known, since two databases may have the same name; or the agent itself
  * when the failure is its own (its state that cannot be written), the interface for its own backups, or the
  * repository when neither is known.
  */
@@ -138,11 +143,13 @@ function chatText(alert: Alert): string {
       : alert.databaseName === undefined
         ? `database ${alert.database}`
         : `database ${plain(alert.databaseName)} (${alert.database})`;
+  const place = (alert.databasePlace ?? []).map(plain).join(" / ");
+  const placed = database === undefined || place === "" ? database : `${database}, in ${place}`;
   const agent = alert.agent === undefined ? undefined : `agent ${alert.agent}`;
   const where =
-    database !== undefined && agent !== undefined
-      ? `${database}, of ${agent}`
-      : (database ?? (agent === undefined ? nowhere(alert.kind) : `${agent} itself`));
+    placed !== undefined && agent !== undefined
+      ? `${placed}, of ${agent}`
+      : (placed ?? (agent === undefined ? nowhere(alert.kind) : `${agent} itself`));
   return [`Pitrus: ${alertDescription(alert.kind)}`, `On ${where}.`, `${alert.kind}, ${alert.time.toISOString()}`].join(
     "\n",
   );

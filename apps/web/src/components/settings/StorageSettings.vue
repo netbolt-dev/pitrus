@@ -3,23 +3,19 @@
 // in Vue's state; the server never sends it back. Who deletes old backups has its own section, saved apart once the
 // storage exists: the first save takes the choice made there. A change of the place while Pitrus deletes would delete
 // what the current settings keep: it is shown first, then confirmed by typing the bucket's name (docs/adr/0035).
-import { computed, reactive, ref, useTemplateRef } from "vue";
+import { computed, ref, useTemplateRef } from "vue";
 
-import {
-  api,
-  type ErrorCode,
-  type RetentionMode,
-  type RetentionPreview,
-  type Settings,
-  type StorageSettings,
-} from "../../api.js";
+import { api, type ErrorCode, type RetentionMode, type RetentionPreview, type Settings } from "../../api.js";
 import { useTexts } from "../../i18n/index.js";
-import { type FieldApi, UiButton, UiCheckbox, UiSecretField, UiSection, UiTextField } from "../../kit/index.js";
+import { type FieldApi, UiButton, UiSection } from "../../kit/index.js";
 import { confirmation } from "../../keys/unlock.js";
 import { errorCode } from "../../passkeys.js";
 import { refresh } from "../../session.js";
 import ErrorMessage from "../ErrorMessage.vue";
+import { type StoragePlace, storagePlace } from "./places.js";
 import RetentionConfirmDialog from "./RetentionConfirmDialog.vue";
+import StorageFields from "./StorageFields.vue";
+import { storageLabels } from "./labels.js";
 
 const props = defineProps<{
   settings: Settings;
@@ -29,15 +25,7 @@ const props = defineProps<{
 const emit = defineEmits<{ changed: [] }>();
 const { t } = useTexts();
 const current = props.settings.storage;
-type Place = Omit<StorageSettings, "retention" | "keepDays">;
-const form = reactive<{ -readonly [K in keyof Place]: Place[K] }>({
-  endpoint: current?.endpoint ?? "",
-  region: current?.region ?? "us-east-1",
-  bucket: current?.bucket ?? "",
-  prefix: current?.prefix ?? "pitrus",
-  pathStyle: current?.pathStyle ?? true,
-  accessKeyId: current?.accessKeyId ?? "",
-});
+const form = ref<StoragePlace>(storagePlace(current));
 /** What the change would delete beyond the current settings, while its confirmation is open. */
 const preview = ref<RetentionPreview>();
 const confirming = ref(false);
@@ -46,15 +34,7 @@ const busy = ref(false);
 const error = ref<ErrorCode>();
 const saved = ref(false);
 /** The label of each field, by its name in the request: a refused request names the field. */
-const fields = computed(() => ({
-  endpoint: t("settings.endpoint"),
-  region: t("settings.region"),
-  bucket: t("settings.bucket"),
-  prefix: t("settings.prefix"),
-  accessKeyId: t("settings.accessKeyId"),
-  secretAccessKey: t("settings.secretAccessKey"),
-  keepDays: t("settings.keepDays"),
-}));
+const fields = computed(() => storageLabels(t));
 /** The choice saved with the storage: the one saved already, or the one made in its section the first time. */
 const retention = computed(() =>
   current ? { retention: current.retention, keepDays: current.keepDays } : props.retention,
@@ -70,11 +50,11 @@ async function save(deletionConfirmation?: string[]): Promise<void> {
     if (deletionConfirmation === undefined && retention.value.retention === "pitrus_deletes") {
       const proposed = await api.previewRetention({
         ...retention.value,
-        endpoint: form.endpoint,
-        region: form.region,
-        pathStyle: form.pathStyle,
-        bucket: form.bucket,
-        prefix: form.prefix,
+        endpoint: form.value.endpoint,
+        region: form.value.region,
+        pathStyle: form.value.pathStyle,
+        bucket: form.value.bucket,
+        prefix: form.value.prefix,
       });
       // Nothing to type when no database would lose backups: the 24 hours before any deletion still hold.
       if (proposed.confirmation.length > 0) {
@@ -83,10 +63,10 @@ async function save(deletionConfirmation?: string[]): Promise<void> {
         return;
       }
     }
-    const secretAccessKey = secret.value?.read().trim() ?? "";
+    const secretAccessKey = secret.value?.read() ?? "";
     await api.setStorage(
       {
-        ...form,
+        ...form.value,
         ...retention.value,
         ...(secretAccessKey === "" ? {} : { secretAccessKey }),
         ...(deletionConfirmation === undefined ? {} : { deletionConfirmation }),
@@ -110,22 +90,7 @@ async function save(deletionConfirmation?: string[]): Promise<void> {
 <template>
   <UiSection id="storage" :title="t('settings.storageTitle')" :description="t('settings.storageIntro')">
     <form class="form" @submit.prevent="save()">
-      <UiTextField v-model="form.endpoint" :label="t('settings.endpoint')" type="url" inputmode="url" mono required />
-      <div class="form-grid">
-        <UiTextField v-model="form.region" :label="t('settings.region')" mono required />
-        <UiTextField v-model="form.bucket" :label="t('settings.bucket')" mono required />
-      </div>
-      <UiTextField v-model="form.prefix" :label="t('settings.prefix')" mono required />
-      <UiCheckbox v-model="form.pathStyle" :label="t('settings.pathStyle')" />
-      <UiTextField v-model="form.accessKeyId" :label="t('settings.accessKeyId')" autocomplete="off" mono required />
-      <UiSecretField
-        ref="secret"
-        :label="t('settings.secretAccessKey')"
-        :hint="props.settings.storage ? t('settings.secretSet') : undefined"
-        :kept="props.settings.storage !== null"
-        :required="!props.settings.storage"
-        mono
-      />
+      <StorageFields ref="secret" v-model="form" :kept="props.settings.storage !== null" />
       <ErrorMessage :code="error" :fields="fields" />
       <div class="actions">
         <UiButton type="submit" variant="primary" :loading="busy && !confirming">{{

@@ -50,8 +50,8 @@ The [comparison](/comparison) says when another tool fits better.
 
 1. Create the service from the **Pitrus** template, from Dokploy's catalog once it lists it, or imported by hand, and
    serve it over HTTPS: Pitrus refuses plain HTTP.
-2. Create the first account with a passkey, and keep the master key away from the server.
-3. Enter the bucket of the backups and an alert channel, then protect a database.
+2. Create the first account with a passkey, and keep the rescue file away from the server.
+3. On one page, enter the key of Dokploy and the bucket of the backups. Then protect a database.
 
 <BeforeRelease />
 

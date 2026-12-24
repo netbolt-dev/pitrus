@@ -1,5 +1,6 @@
 <script setup lang="ts">
-// Joining by an invitation: a name and a passkey, first of three steps. A link without its token, or one that no
+// Joining by an invitation: a name and a passkey, which also seals the keys of the account, or a passphrase when it
+// cannot (docs/adr/0054); then the recovery codes, second and last step. A link without its token, or one that no
 // longer opens (used or expired), is said on arrival, as a page of its own.
 import { computed, onMounted, ref } from "vue";
 import { useRouter } from "vue-router";
@@ -7,11 +8,13 @@ import { useRouter } from "vue-router";
 import { api, ApiFailure, type ErrorCode } from "../api.js";
 import ErrorMessage from "../components/ErrorMessage.vue";
 import FirstVisitJourney from "../components/FirstVisitJourney.vue";
+import NewAccountPassphrase from "../components/NewAccountPassphrase.vue";
 import RecoveryCodes from "../components/RecoveryCodes.vue";
 import { useTexts } from "../i18n/index.js";
 import { UiButton, UiTextField } from "../kit/index.js";
-import { createPasskey, errorCode } from "../passkeys.js";
-import { refresh } from "../session.js";
+import { createAccount, type NewAccount } from "../keys/flows.js";
+import { errorCode } from "../passkeys.js";
+import { refresh, state } from "../session.js";
 
 const { t } = useTexts();
 const router = useRouter();
@@ -21,7 +24,10 @@ const name = ref("");
 const busy = ref(false);
 const error = ref<ErrorCode>();
 const expired = ref(false);
-const recoveryCodes = ref<string[]>();
+const recoveryCodes = ref<readonly string[]>();
+/** The account made, whose keys wait for a passphrase: its passkey cannot seal them. Never in the state of Vue. */
+let account: NewAccount | undefined;
+const passphraseAsked = ref(false);
 /** Why the link does not open, if it does not. */
 const unusable = computed(() => (token === "" ? "missing" : expired.value ? "expired" : undefined));
 
@@ -38,15 +44,31 @@ async function submit(): Promise<void> {
   busy.value = true;
   error.value = undefined;
   try {
-    const credential = await createPasskey(() => api.invitationOptions(token, name.value));
-    recoveryCodes.value = (await api.invitationVerify(credential)).recoveryCodes;
+    account = await createAccount(
+      () => api.invitationOptions(token, name.value),
+      (credential, browserKey) => api.invitationVerify(credential, browserKey),
+    );
     window.history.replaceState(null, "", window.location.pathname);
+    if (account.accountKey === undefined) passphraseAsked.value = true;
+    else recoveryCodes.value = account.recoveryCodes;
   } catch (failure) {
     error.value = errorCode(failure);
-    if (error.value === "invalid_invitation") expired.value = true;
+    if (error.value === "invalid_invitation") {
+      expired.value = true;
+      return;
+    }
+    // The account may exist all the same: the visit then goes on from what is missing.
+    await refresh().catch(() => undefined);
+    if (state.session !== undefined) await router.push({ name: "overview" });
   } finally {
     busy.value = false;
   }
+}
+
+async function protect(passphrase: string): Promise<void> {
+  await account?.protectWithPassphrase(passphrase);
+  recoveryCodes.value = account?.recoveryCodes;
+  passphraseAsked.value = false;
 }
 
 async function done(): Promise<void> {
@@ -57,7 +79,12 @@ const linkMissing = computed(() => unusable.value === "missing");
 </script>
 
 <template>
-  <RecoveryCodes v-if="recoveryCodes" :codes="recoveryCodes" guest @done="done" />
+  <RecoveryCodes v-if="recoveryCodes" :codes="recoveryCodes" @done="done" />
+  <section v-else-if="passphraseAsked" class="stack" aria-labelledby="passphrase-title">
+    <FirstVisitJourney :current="0" guest />
+    <h1 id="passphrase-title">{{ t("keySetup.passphraseTitle") }}</h1>
+    <NewAccountPassphrase :protect="protect" />
+  </section>
   <section v-else-if="unusable" class="stack" aria-labelledby="invitation-title" data-testid="invitation-unusable">
     <div class="stack-sm">
       <h1 id="invitation-title">

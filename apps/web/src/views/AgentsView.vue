@@ -31,12 +31,15 @@ import {
 } from "../kit/index.js";
 import { confirmation } from "../keys/unlock.js";
 import { errorCode } from "../passkeys.js";
+import { tellApart } from "../place.js";
 
 const { t, dateTime, locale, server } = useTexts();
 const router = useRouter();
 const agents = ref<AgentSummary[]>([]);
 /** The databases of the registry, for the names of each agent's databases. */
 const databases = ref<DatabaseSummary[]>([]);
+/** Databases of the same name are told apart by their place. */
+const apart = computed(() => tellApart(databases.value));
 const loaded = ref(false);
 const error = ref<ErrorCode>();
 /** The agent whose heartbeat dialog is open. */
@@ -81,7 +84,9 @@ function count(agent: AgentSummary): string {
 /** The names of an agent's databases, or why it has none. */
 function names(agent: AgentSummary): string {
   if (agent.state === "retired") return t("agents.namesRetired");
-  const own = databases.value.filter((database) => database.agentId === agent.id).map((database) => database.name);
+  const own = databases.value
+    .filter((database) => database.agentId === agent.id)
+    .map((database) => apart.value.get(database.id)?.label ?? database.name);
   return own.length === 0 ? t("agents.namesNone") : own.join(", ");
 }
 

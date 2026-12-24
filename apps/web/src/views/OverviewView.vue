@@ -125,6 +125,9 @@ function since(iso: string): string {
   }).format(time);
 }
 
+/** Nothing of the first settings is saved: their page asks for all of them at once (docs/adr/0054). */
+const nothingSet = computed(() => settings.value?.platformAccess === null && !settings.value.storage);
+
 /** What is left of the installation: the platform's access, the storage, the alert channel. */
 const todo = computed(() => {
   const value = settings.value;
@@ -225,7 +228,7 @@ const todoDone = computed(() => todo.value.filter((step) => step.done).length);
       <ul class="todo__list" data-testid="next-steps">
         <li v-for="step in todo" :key="step.hash">
           <RouterLink
-            :to="{ name: 'settings', hash: step.hash }"
+            :to="nothingSet ? { name: 'first-settings' } : { name: 'settings', hash: step.hash }"
             :class="['todo__step', { 'todo__step--done': step.done }]"
           >
             <span class="todo__mark" aria-hidden="true">

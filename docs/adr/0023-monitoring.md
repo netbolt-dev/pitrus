@@ -5,6 +5,7 @@
 - Amended: 2026-12-20, the procedures of step S16 write the alert format and the schedule, check the platform
   after each run, and the server's calls follow ADR 0028 (see "Amendment" below)
 - Amended: 2026-12-20, its delays are settings at these values by default, within bounds (ADR 0031)
+- Amended: 2026-12-24, the alerts of the interface say where the database is on the platform (ADR 0055)
 
 ## Context
 
@@ -190,3 +191,9 @@ Step S16 writes the agents' settings and holds the platform key during its proce
   (`backupOverdueAfter`: a day, or half the interval when shorter). The agent counts from the same end of the same
   backup, so the screen never warns before the agent alerts. The agent alerts on it; the interface only shows it. A
   database the interface does not protect, or released, is not compared.
+
+## Amendment of 2026-12-24: where the database is
+
+Two databases may have the same name. An alert of the interface about a database says where the platform shows it, once
+Pitrus read it: after the name in a chat message, each part cleaned as the name is, and under `databasePlace` in the JSON
+document ([ADR 0055](0055-tell-databases-of-the-same-name-apart-by-their-place.md)). The agent's alerts do not change.

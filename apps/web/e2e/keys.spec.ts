@@ -6,12 +6,18 @@ import { en } from "../src/i18n/en.ts";
 import { fr } from "../src/i18n/fr.ts";
 import type { Messages } from "../src/i18n/messages.ts";
 import { randomBytes } from "../src/keys/encoding.ts";
-import { masterKeyFile as fileOf } from "../src/keys/master-key-file.ts";
+import { rescueFile } from "../src/keys/master-key-file.ts";
 import { seal } from "../src/keys/sealing.ts";
 import { expectAccessible } from "./accessibility.ts";
 import { addAuthenticator, withholdPrf } from "./authenticator.ts";
-import { languageOf, portOf, SETUP_TOKEN } from "./settings.ts";
-import { cancelPassphraseOver, finishKeySetup, finishMasterKey, setPassphrase } from "./steps.ts";
+import { languageOf, portOf } from "./settings.ts";
+import {
+  cancelPassphraseOver,
+  createFirstAccount,
+  finishRescueFile,
+  leaveFirstSettings,
+  setPassphrase,
+} from "./steps.ts";
 
 // The keys of an installation (docs/adr/0011): the master key made and downloaded on the first visit, then kept sealed
 // or provided; the platform key sealed, handed over for a while and forgotten; the settings whose secrets the server
@@ -94,35 +100,32 @@ test.afterAll(async () => {
   await grace.close();
 });
 
-test("on the first visit, protects the keys with the passkey, then has the master key saved and kept", async () => {
+test("on the first visit, seals the keys with the passkey, then has the rescue file kept", async () => {
   // A long journey, its passkeys and three checks of accessibility: under the load of a whole `pnpm e2e`, more than
   // the default 30 s.
   test.slow();
-  await page.goto("/setup");
-  await page.getByLabel(m.setup.tokenLabel).fill(SETUP_TOKEN);
-  await page.getByLabel(m.setup.nameLabel).fill("Ada Lovelace");
-  await page.getByRole("button", { name: m.setup.submit }).click();
-  await saveRecoveryCodes(page);
-
-  // Until the keys are protected and the master key exists, every page leads to them.
-  await expect(page.getByRole("heading", { name: m.keySetup.title })).toBeVisible();
+  await createFirstAccount(page, m);
   await expectAccessible(page);
+  // Until the rescue file is kept, every page leads to it. A reload loses the codes made with the account: the file
+  // takes new ones, once the passkey confirmed.
   await page.goto("/audit-log");
-  await expect(page).toHaveURL(/\/keys\/setup$/u);
-  await finishKeySetup(page, m);
-
-  await expect(page.getByRole("heading", { name: m.masterKey.title })).toBeVisible();
-  await expect(page.getByRole("button", { name: m.masterKey.finish })).toBeDisabled();
-  await expectAccessible(page);
+  await expect(page).toHaveURL(/\/keys\/rescue-file$/u);
+  await expect(page.getByTestId("new-codes")).toBeVisible();
+  await expect(page.getByRole("button", { name: m.rescueFile.continue })).toBeDisabled();
+  await page.getByRole("button", { name: m.rescueFile.options }).click();
   const publicKey = (await page.getByTestId("master-public-key").textContent()) ?? "";
-  masterKeyFile = await finishMasterKey(page, m);
+  await expectAccessible(page);
+  const file = await finishRescueFile(page, m);
+  masterKeyFile = file.text;
+  expect(new Set(file.recoveryCodes).size).toBe(10);
 
-  // The file is that of age-keygen: age reads it as it is.
-  expect(masterKeyFile).toMatch(
-    /^# created: \d{4}-\d\d-\d\dT[\d:]+Z\n# public key: age1pq1\w+\nAGE-SECRET-KEY-PQ-1\w+\n$/u,
-  );
-  expect(masterKeyFile).toContain(`# public key: ${publicKey}\n`);
-  await page.goto("/keys/master-key");
+  // All but the key is in comments, as age-keygen writes them: age reads the file as it is.
+  const lines = masterKeyFile.trimEnd().split("\n");
+  expect(lines.filter((line) => !line.startsWith("#"))).toEqual([expect.stringMatching(/^AGE-SECRET-KEY-PQ-1\w+$/u)]);
+  expect(lines).toContain(`# public key: ${publicKey}`);
+  await expectAccessible(page);
+  await leaveFirstSettings(page, m);
+  await page.goto("/keys/rescue-file");
   await expect(page).toHaveURL(/\/$/u);
 });
 
@@ -130,10 +133,13 @@ test("lists the next steps, and saves the storage and the alert channel without 
   // A long journey, and a check of the key that waits for the storage's last attempt: under the load of a whole
   // `pnpm e2e`, more than the default 30 s.
   test.slow();
+  // Nothing set yet: the steps left lead to the page that asks for all of them at once.
   const steps = page.getByTestId("next-steps");
   await expect(steps.getByRole("listitem")).toHaveCount(3);
   await steps.getByRole("link", { name: m.overview.nextStorage }).click();
-  await expect(page).toHaveURL(/\/settings#storage$/u);
+  await expect(page).toHaveURL(/\/first-settings$/u);
+  await leaveFirstSettings(page, m);
+  await openSettings(page);
 
   await page.getByLabel(m.settings.endpoint, { exact: true }).fill("https://storage.example.invalid");
   await page.getByLabel(m.settings.region, { exact: true }).fill("Not A Region");
@@ -364,7 +370,7 @@ test("stops keeping the master key and keeps it again, only with the right key",
   await expect(section.getByRole("alert")).toHaveText(m.errors.not_hybrid_key);
   // The key of another installation.
   const other = await ageStreamEncryption.generateKeyPair();
-  await pasted.fill(fileOf(other, new Date()));
+  await pasted.fill(rescueFile(other, [], new Date(), { intro: "", codes: "", masterKey: "" }));
   await submit.click();
   await expect(section.getByRole("alert")).toHaveText(m.errors.wrong_master_key);
 
@@ -392,11 +398,10 @@ test("an administrator whose passkey has no PRF protects the keys with a passphr
   await guest.goto(link);
   await guest.getByLabel(m.setup.nameLabel).fill("Grace Hopper");
   await guest.getByRole("button", { name: m.invitation.submit }).click();
-  await saveRecoveryCodes(guest);
-  await finishKeySetup(guest, m);
+  // The passphrase is asked in place, with the reason.
   await expect(guest.getByRole("status").filter({ hasText: m.keySetup.noPrf })).toBeVisible();
 
-  const first = guest.getByLabel(m.keySetup.passphraseLabel).first();
+  const first = guest.getByLabel(m.keySetup.passphraseLabel).and(guest.locator("input")).first();
   const second = guest.getByLabel(m.keySetup.confirmLabel);
   const submit = guest.getByRole("button", { name: m.keySetup.passphraseSubmit });
   // What the passphrase must meet is checked as it is typed: the button waits for both criteria.
@@ -412,6 +417,7 @@ test("an administrator whose passkey has no PRF protects the keys with a passphr
   await first.fill(PASSPHRASE);
   await second.fill(PASSPHRASE);
   await submit.click();
+  await saveRecoveryCodes(guest);
   // The master key exists already: the new administrator goes straight to the overview.
   await expect(guest.getByRole("heading", { name: m.overview.title })).toBeVisible();
 });

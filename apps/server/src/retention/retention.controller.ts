@@ -9,6 +9,7 @@ import type { Database } from "../database/database.js";
 import { DATABASE } from "../database/database.module.js";
 import { agents } from "../database/schema.js";
 import { WithoutConfirmation } from "../keys/confirmations.js";
+import { labelOf } from "../registry/labels.js";
 import { ApiError } from "../security/api-error.js";
 import { SignedInGuard } from "../security/signed-in.guard.js";
 import { parse } from "../security/validation.js";
@@ -134,13 +135,18 @@ export class RetentionController {
       // The names to type, each one (docs/adr/0035, amended on 21/12/2026): none when nothing is to confirm.
       confirmation: this.retention.confirmationNames(proposed),
       known,
-      databases: changes.map((change) => ({
-        agent: change.agent,
-        database: change.database,
-        databaseName: change.databaseName ?? null,
-        chains: change.chains,
-        lostWindow: ranges(change.lostWindow),
-      })),
+      databases: changes.map((change) => {
+        const label = labelOf(this.database, change.database);
+        return {
+          agent: change.agent,
+          database: change.database,
+          databaseName: change.databaseName ?? null,
+          databasePlace: label?.place ?? [],
+          databaseHost: label?.host ?? null,
+          chains: change.chains,
+          lostWindow: ranges(change.lostWindow),
+        };
+      }),
     };
   }
 }

@@ -22,6 +22,7 @@ import {
 import { confirmation } from "../../keys/unlock.js";
 import { errorCode } from "../../passkeys.js";
 import { shownSession, shownWarnings } from "../../switchover.js";
+import DatabasePlace from "../DatabasePlace.vue";
 import ErrorMessage from "../ErrorMessage.vue";
 import { useProcedurePage } from "./context.js";
 import ProcedureCard from "./ProcedureCard.vue";
@@ -251,6 +252,11 @@ async function acted(): Promise<void> {
     :busy="busy"
     @confirm="confirmSwitchover"
   >
+    <UiProperties>
+      <UiProperty :label="t('procedure.original')">
+        <DatabasePlace :name="confirming.expected" :place="procedure.subject.place" :host="procedure.subject.host" />
+      </UiProperty>
+    </UiProperties>
     <ErrorMessage :code="error" />
   </UiConfirmDialog>
 </template>

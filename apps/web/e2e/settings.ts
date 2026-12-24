@@ -25,6 +25,17 @@ export const SUITES = [
   { prefix: "kit-", file: "kit.spec.ts", portOffset: 20, webRoot: "dist-gallery", entry: "dist/main.js" },
   // The procedures, against the development entry of the server: a fake platform, a bucket in memory, a fake agent.
   { prefix: "procedures-", file: "procedures.spec.ts", portOffset: 30, webRoot: "dist", entry: "dist-e2e/e2e.js" },
+  // The simple level (docs/adr/0054): the same journeys, with the number of passkeys each asks for.
+  { prefix: "simple-", file: "simple.spec.ts", portOffset: 5, webRoot: "dist", entry: "dist-e2e/e2e.js" },
+  // Two databases of the same name in two projects (docs/adr/0055), told apart by their place.
+  {
+    prefix: "places-",
+    file: "places.spec.ts",
+    portOffset: 15,
+    webRoot: "dist",
+    entry: "dist-e2e/e2e.js",
+    env: { PITRUS_E2E_SCENE: "same-names" },
+  },
   { prefix: "manual-", file: "manual.spec.ts", portOffset: 40, webRoot: "dist", entry: "dist-e2e/e2e.js" },
   // The switchovers of a restored database, against the same development entry.
   { prefix: "switchovers-", file: "switchovers.spec.ts", portOffset: 80, webRoot: "dist", entry: "dist-e2e/e2e.js" },

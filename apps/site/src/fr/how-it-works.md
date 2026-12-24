@@ -1,5 +1,5 @@
 ---
-sourceHash: ce4e62dd19db36e6
+sourceHash: 86ebcc92a6fd960f
 description: Comment Pitrus protège une base PostgreSQL de Dokploy, la sauvegarde dans votre bucket, la restaure à une minute à côté d'elle, et ce qu'il coûte au serveur.
 outline: 2
 ---
@@ -24,7 +24,7 @@ minute à côté de l'originale. L'[architecture](repo:docs/architecture.md) don
 Pitrus pilote Dokploy par son API, de l'une des trois façons que vous choisissez dans ses réglages :
 
 - **Clé scellée** : la clé d'API d'un compte propre à Pitrus sur Dokploy, scellée dans votre navigateur et ouverte par
-  une passkey le temps d'un geste.
+  vos clés le temps d'un geste.
 - **Clé jetable** : une clé que vous créez avec une expiration pour un seul geste, et que vous collez à ce moment-là.
   Pitrus ne l'enregistre jamais.
 - **À la main** : aucune clé. Pitrus montre chaque étape, vous l'appliquez dans Dokploy, et Pitrus suit l'avancement.

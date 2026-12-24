@@ -28,6 +28,8 @@ const EXEMPT: Record<string, string> = {
   "POST /api/invitations/check": "checks an invitation: there is no session yet",
   "POST /api/invitations/options": "accepts an invitation: there is no session yet",
   "POST /api/invitations/verify": "accepts an invitation: there is no session yet",
+  "POST /api/session/challenge": "gives a challenge that only the browser bound to the session can sign",
+  "POST /api/keys/reopen": "gives sealed forms to the browser that signed for them; changes nothing",
   "POST /api/sign-in/options": "signs in: there is no session yet",
   "POST /api/sign-in/verify": "signs in: there is no session yet",
   "POST /api/sign-in/recovery-code": "signs in: there is no session yet",

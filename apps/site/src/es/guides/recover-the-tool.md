@@ -1,5 +1,5 @@
 ---
-sourceHash: 7ed137196a776a69
+sourceHash: ebfea3c85f6d5d79
 ---
 
 # Recuperar Pitrus desde sus copias de seguridad de la herramienta {#recover-pitrus-from-its-tool-backups}
@@ -8,7 +8,7 @@ Cuando se pierde el servidor de la interfaz, las copias de las bases de datos se
 copias de seguridad de la herramienta: copias de los datos propios de la interfaz, hechas cada día, después de cada
 cambio y antes de cada actualización
 ([ADR 0032](../adr/0032-back-up-the-tool-data-signed-by-a-certified-interface-key.md)). Una nueva instalación lo
-recupera todo con solo dos cosas: el archivo de la clave maestra y el bucket.
+recupera todo con solo dos cosas: el archivo de rescate y el bucket.
 
 Lo que contiene una copia de seguridad de la herramienta: las cuentas, sus llaves de acceso y sus códigos de
 recuperación, las claves de cuenta y sus copias selladas, la clave maestra, la clave de la plataforma y las claves de
@@ -56,9 +56,11 @@ ofrece entonces certificar la nueva clave con la clave maestra, lo que reanuda s
 
 ## Lo que necesita {#what-you-need}
 
-- **El archivo de la clave maestra**, `pitrus-master-key-<address>-<fingerprint>.txt`, descargado en la primera visita.
-  Una clave maestra que Pitrus guardaba sellada está en los datos de la herramienta que se perdieron: sus copias
-  selladas solo vuelven una vez hecha la restauración, así que se necesita el propio archivo para empezar.
+- **El archivo de rescate**, `pitrus-rescue-<address>-<fingerprint>.txt`, descargado en la primera visita: contiene la
+  clave maestra. Una instalación hecha con una versión anterior dio un archivo de la clave maestra,
+  `pitrus-master-key-<address>-<fingerprint>.txt`, que sirve de la misma manera. Una clave maestra que Pitrus guardaba
+  sellada está en los datos de la herramienta que se perdieron: sus copias selladas solo vuelven una vez hecha la
+  restauración, así que se necesita el propio archivo para empezar.
 - **El almacenamiento de las copias**: la dirección del servicio, la región, el bucket y el prefijo de la instalación,
   y una clave de acceso que pueda leer y enumerar ese prefijo, y escribir en él. Tras una intrusión, la nueva clave;
   si no, la clave de la instalación perdida, si sigue siendo válida.
@@ -155,11 +157,12 @@ restauración.
 - **Sesiones**: todas cerradas. Todos vuelven a iniciar sesión.
 - **Llaves de acceso, en otra dirección.** Una llave de acceso solo responde en el dominio para el que se registró
   (`PITRUS_RP_ID`). Si la interfaz responde ahora en otro, cada administrador:
-  1. inicia sesión con uno de sus códigos de recuperación;
+  1. inicia sesión con uno de sus códigos de recuperación, que para el primer administrador están en el archivo de
+     rescate;
   2. registra una nueva llave de acceso en los 15 minutos siguientes;
   3. desbloquea sus claves con su frase de contraseña. Un administrador sin frase de contraseña reemplaza su clave de
      cuenta, y luego otro administrador vuelve a compartir las claves con esa persona, o esa persona vuelve a
-     proporcionar el archivo de la clave maestra.
+     proporcionar el archivo de rescate.
 - **Lo que cambió después de la copia de seguridad.** Cada cambio va seguido de una copia de seguridad en un minuto
   aproximadamente, así que se pierde poco, pero lo que se hizo después de la copia de seguridad elegida no está: una
   frase de contraseña cambiada desde entonces no abre nada (la anterior sí), un administrador invitado desde entonces
@@ -178,10 +181,10 @@ restauración.
 ## Leer una copia de seguridad de la herramienta a mano {#reading-a-tool-backup-by-hand}
 
 Toda copia de seguridad de la herramienta se puede abrir sin Pitrus, con [age](https://age-encryption.org) 1.3 o
-posterior y el archivo de la clave maestra, para inspeccionarla:
+posterior y el archivo de rescate, que age lee tal como está, para inspeccionarla:
 
 ```sh
-age --decrypt -i pitrus-master-key-<address>-<fingerprint>.txt -o backup-key.txt interface/<interface>/<backup>/key
+age --decrypt -i pitrus-rescue-<address>-<fingerprint>.txt -o backup-key.txt interface/<interface>/<backup>/key
 age --decrypt -i backup-key.txt -o pitrus.sqlite interface/<interface>/<backup>/data
 ```
 

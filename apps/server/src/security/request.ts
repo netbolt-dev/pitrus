@@ -6,6 +6,8 @@ import type { SignedInAccount } from "./sessions.service.js";
 export interface SignedInRequest extends Request {
   account: SignedInAccount;
   sessionToken: string;
+  /** Whether the browser bound to the session signed this very request (docs/adr/0054). */
+  provenByBrowser: boolean;
 }
 
 /** The cookies of a request, parsed by cookie-parser. */

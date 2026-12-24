@@ -518,6 +518,8 @@ describe("the settings", () => {
       platformAccess: null,
       storage: { ...STORAGE, retention: "pitrus_deletes", keepDays: 30, secretAccessKeySet: true },
       alertChannel: { format: "discord", urlSet: true },
+      // An installation that never chose is strict (docs/adr/0054).
+      keyOpening: { level: "strict" },
     });
     expect(shown).not.toContain(SECRET_KEY);
     expect(shown).not.toContain("secret-path");

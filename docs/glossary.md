@@ -120,6 +120,8 @@ French: _emplacement_. Spanish: _ubicación_.
 
 Where the platform shows databases and services, from the widest group to the narrowest (on Dokploy, a project and an
 environment). The core knows it by a reference the platform gives and reads back, and puts the agent's service in one.
+The screens tell two databases of the same name apart by their place, which the interface keeps as last read
+(docs/adr/0055).
 
 ### Server
 
@@ -1222,6 +1224,21 @@ French: _journal des actions_. Spanish: _registro de auditoría_.
 The record of who did what in the interface, and when: restores and switchovers, and also account creations,
 sign-ins, failed sign-ins and sign-outs. Never a secret in it.
 
+### Browser proof
+
+French: _signature du navigateur_. Spanish: _firma del navegador_.
+
+The signature that a browser which remembers the keys puts on each request that changes something, with a key it cannot
+export, on a challenge of the server used once (ADR 0054). It shows that the request comes from the browser of the
+session, and stands for the passkey on the gestures that delete nothing. A session cookie copied elsewhere lacks it.
+
+### Browser vault
+
+French: _coffre du navigateur_. Spanish: _caja fuerte del navegador_.
+
+Where a browser keeps the account key at the simple level, closed by two halves: a key of the browser, which it cannot
+export, and a half the server keeps with the session. Neither opens it alone; the sign-out deletes the server's half.
+
 ### Confirmation
 
 French: _confirmation_. Spanish: _confirmación_.
@@ -1242,6 +1259,15 @@ by voice or in person before one shares the keys with the other. Its first eight
 French: _lien d'invitation_. Spanish: _enlace de invitación_.
 
 A single-use link an administrator sends to create a new account.
+
+### Key opening
+
+French: _ouverture des clés_. Spanish: _apertura de las claves_.
+
+How often Pitrus asks for the keys, a setting of the installation with two levels (ADR 0054). **Simple** (French:
+_Simple_, Spanish: _Simple_): signing in opens the keys, and the browser remembers them for the duration chosen.
+**Strict** (French: _Strict_, Spanish: _Estricto_): the keys close after each gesture, and each gesture asks for the
+passkey.
 
 ### Passkey
 
@@ -1273,6 +1299,14 @@ French: _codes de secours_. Spanish: _códigos de recuperación_.
 Single-use codes given when an account is created, to sign in without its passkey, for instance after a change of
 domain.
 
+### Rescue file
+
+French: _fichier de secours_. Spanish: _archivo de rescate_.
+
+The file downloaded on the first visit: the recovery codes, to sign in without the passkey, and the master key, to read
+the backups without Pitrus. `age` reads it as it is. Whoever finds it can sign in and read the backups: it is kept off the
+server.
+
 ### Sealed copy
 
 French: _copie scellée_. Spanish: _copia sellada_.
@@ -1286,7 +1320,8 @@ a passkey adds a copy; changing the passphrase replaces its copy; no change over
 French: _session_. Spanish: _sesión_.
 
 What keeps a person signed in to the interface after a passkey or a recovery code, until sign-out or until it expires.
-A cookie holds it; the tool data keeps only its hash.
+A cookie holds it; the tool data keeps only its hash. At the simple level it is bound to the browser that opened it, which
+signs each change.
 
 ### Setup token
 

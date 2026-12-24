@@ -36,16 +36,29 @@ export class PlatformKeyHolder implements OnModuleDestroy {
 
   /** Holds the key for the session, in place of any it held, and says until when. */
   hold(sessionToken: string, accountId: string, key: Secret, mode: HandoverMode): Date {
-    const sessionHash = hashToken(sessionToken);
-    this.forget(sessionHash);
     const expiresAt = this.clock.now().getTime() + PLATFORM_KEY_LIFETIME;
+    this.keep(hashToken(sessionToken), { accountId, mode, expiresAt, key });
+    return new Date(expiresAt);
+  }
+
+  /** Gives the key a session holds to the one that replaces it, for the time it had left. */
+  move(fromToken: string, toToken: string): void {
+    const from = hashToken(fromToken);
+    const held = this.current(from);
+    if (held === undefined) return;
+    const { accountId, mode, expiresAt, key } = held;
+    this.forget(from);
+    this.keep(hashToken(toToken), { accountId, mode, expiresAt, key });
+  }
+
+  private keep(sessionHash: string, held: Omit<Held, "timer">): void {
+    this.forget(sessionHash);
     // The timer runs on the real time, the expiry on the clock: either one forgets the key.
     const timer = setTimeout(() => {
       this.forget(sessionHash);
-    }, PLATFORM_KEY_LIFETIME);
+    }, held.expiresAt - this.clock.now().getTime());
     timer.unref();
-    this.held.set(sessionHash, { accountId, mode, expiresAt, key, timer });
-    return new Date(expiresAt);
+    this.held.set(sessionHash, { ...held, timer });
   }
 
   /** The key the session holds, for a step of a procedure; undefined once it is forgotten or expired. */

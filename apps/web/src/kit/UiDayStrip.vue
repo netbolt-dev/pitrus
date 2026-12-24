@@ -11,12 +11,11 @@ const props = defineProps<{ label: string; days: StripDay[]; markLabel?: string 
 const model = defineModel<string | undefined>();
 const strip = useTemplateRef<HTMLElement>("strip");
 
-/** Scrolls the chosen day into view, at the end of the strip when it is the latest. */
+/** Scrolls the chosen day into view, at the end of the strip when it is the latest; none chosen, the latest. */
 function reveal(): void {
   void nextTick(() => {
-    strip.value
-      ?.querySelector<HTMLElement>('[aria-pressed="true"]')
-      ?.scrollIntoView({ inline: "nearest", block: "nearest" });
+    const chosen = strip.value?.querySelector<HTMLElement>('[aria-pressed="true"]') ?? strip.value?.lastElementChild;
+    chosen?.scrollIntoView({ inline: "nearest", block: "nearest" });
   });
 }
 

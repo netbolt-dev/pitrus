@@ -507,6 +507,37 @@ describe("a value Dokploy would change", () => {
   });
 });
 
+describe("the name of a database", () => {
+  it("changes in one call that touches nothing else, and is read back", async () => {
+    const { fake, session, original } = setUp();
+    const { appName, settings } = original;
+    const before = { ...settings };
+    fake.calls.length = 0;
+    expect(await session.renameDatabase(postgresRef(original.postgresId), "Orders of the shop")).toBe("renamed");
+    expect(original.name).toBe("Orders of the shop");
+    expect(original.appName).toBe(appName);
+    expect(original.settings).toEqual(before);
+    // Neither a deployment nor a stop: the database runs on, untouched.
+    expect(fake.calls.filter((call) => /postgres\.(?!one)/u.test(call))).toEqual(["POST postgres.update"]);
+  });
+
+  it("is told not taken when Dokploy drops it without an error", async () => {
+    const { fake, session, original } = setUp();
+    fake.droppedSettings.add("name");
+    expect(await session.renameDatabase(postgresRef(original.postgresId), "shop")).toBe("not-taken");
+  });
+
+  it("stays when Pitrus created the database, which it finds by its name, or when the key does not see it", async () => {
+    const { fake, session, original } = setUp();
+    const name = original.name;
+    original.description = CREATED_MARK;
+    expect(await session.renameDatabase(postgresRef(original.postgresId), "shop")).toBe("created-by-pitrus");
+    expect(original.name).toBe(name);
+    fake.postgres.delete(original.postgresId);
+    expect(await session.renameDatabase(postgresRef(original.postgresId), "shop")).toBe("unseen");
+  });
+});
+
 describe("a file of the user's", () => {
   it("blocks a file Pitrus would mount at its path, and stays as it is", async () => {
     const { fake, session, original } = setUp();

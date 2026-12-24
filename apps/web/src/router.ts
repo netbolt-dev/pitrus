@@ -6,15 +6,16 @@ import AdministratorsView from "./views/AdministratorsView.vue";
 import AgentsView from "./views/AgentsView.vue";
 import AuditLogView from "./views/AuditLogView.vue";
 import DatabasesView from "./views/DatabasesView.vue";
+import FirstSettingsView from "./views/FirstSettingsView.vue";
 import InvitationView from "./views/InvitationView.vue";
 import KeySetupView from "./views/KeySetupView.vue";
-import MasterKeyView from "./views/MasterKeyView.vue";
 import NotFoundView from "./views/NotFoundView.vue";
 import OverviewView from "./views/OverviewView.vue";
 import RestoreView from "./views/RestoreView.vue";
 import ProcedureScreen from "./views/ProcedureScreen.vue";
 import ProtectView from "./views/ProtectView.vue";
 import RefusedView from "./views/RefusedView.vue";
+import RescueFileView from "./views/RescueFileView.vue";
 import RestoreDatabaseView from "./views/RestoreDatabaseView.vue";
 import SettingsView from "./views/SettingsView.vue";
 import SetupView from "./views/SetupView.vue";
@@ -49,7 +50,8 @@ export const router = createRouter({
     { path: "/account", name: "account", component: AccountView },
     { path: "/settings", name: "settings", component: SettingsView },
     { path: "/keys/setup", name: "key-setup", component: KeySetupView },
-    { path: "/keys/master-key", name: "master-key", component: MasterKeyView },
+    { path: "/keys/rescue-file", name: "rescue-file", component: RescueFileView },
+    { path: "/first-settings", name: "first-settings", component: FirstSettingsView },
     // The gallery of the kit (src/gallery) exists in development and in the build of the gallery only: in production,
     // Vite drops this branch, and the gallery with it.
     ...(import.meta.env.MODE === "production"
@@ -94,15 +96,16 @@ router.beforeEach(async (to) => {
     return { name: "sign-in" };
   }
   // The first visit goes on until the keys are in place: the account key of this administrator, then the master key
-  // of the installation. Each step checks what is done, so that a visit cut short resumes where it stopped.
+  // of the installation, in its rescue file. Each step checks what is done, so that a visit cut short resumes where
+  // it stopped. The first settings can wait: their page leads to the overview, which offers them again.
   const installation = state.installation;
   if (installation !== undefined && !installation.accountKey) {
     return to.name === "key-setup" ? true : { name: "key-setup" };
   }
   if (installation?.masterKey === "missing") {
-    return to.name === "master-key" ? true : { name: "master-key" };
+    return to.name === "rescue-file" ? true : { name: "rescue-file" };
   }
-  if (to.name === "key-setup" || to.name === "master-key") {
+  if (to.name === "key-setup" || to.name === "rescue-file") {
     return { name: "overview" };
   }
   return true;

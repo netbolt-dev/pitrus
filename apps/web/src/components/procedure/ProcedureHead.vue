@@ -17,6 +17,7 @@ import {
   UiText,
   useNarrow,
 } from "../../kit/index.js";
+import { placeText } from "../../place.js";
 import { copyBackRefusals } from "../../switchover.js";
 import { useTrail } from "../../trail.js";
 import { shortMinute } from "./time.js";
@@ -106,6 +107,8 @@ const refused = computed(() => {
 const stateLabel = computed(() => (refused.value ? t("procedure.stateRefused") : t(STATES[props.procedure.state][0])));
 const stateTone = computed<Tone>(() => (refused.value ? "err" : STATES[props.procedure.state][1]));
 
+/** Where the database is on the platform, which tells it from another of the same name (docs/adr/0055). */
+const place = computed(() => placeText(props.procedure.subject));
 /** Where it runs, for a restore: the server of the original, next to which the copy runs; a switchover's minute. */
 const where = computed(() => {
   const shown = props.procedure;
@@ -141,6 +144,7 @@ const where = computed(() => {
         <template #time><UiRelativeTime :time="procedure.createdAt" /></template>
         <template #name>{{ procedure.createdBy?.name }}</template>
       </UiText>
+      <span v-if="place" class="procedure-where" data-testid="place">{{ place }}</span>
       <span v-if="where" class="procedure-where">{{ where }}</span>
     </template>
     <template #state>

@@ -7,7 +7,13 @@ import type { Messages } from "../src/i18n/messages.ts";
 import { addAuthenticator } from "./authenticator.ts";
 import { expectComplete } from "./completeness.ts";
 import { languageOf, PLATFORM_KEY, portOf, SETUP_TOKEN } from "./settings.ts";
-import { chooseInRowMenu, finishKeySetup, finishMasterKey } from "./steps.ts";
+import {
+  chooseFiveMinutesAgo,
+  chooseInRowMenu,
+  confirmProtection,
+  finishRescueFile,
+  leaveFirstSettings,
+} from "./steps.ts";
 
 // Each screen of the interface, and its dialogs, in each of its languages (docs/adr/0043): no text left in English
 // or shown by its key, and none past its place. Against the development entry of the server (apps/server/src/e2e.ts):
@@ -85,7 +91,7 @@ async function runUntilFinished(): Promise<void> {
   }).toPass({ timeout: 45_000 });
 }
 
-test("the first visit: setup, recovery codes, account key, master key", async () => {
+test("the first visit: setup, rescue file, first settings", async () => {
   await page.goto("/setup/restore");
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   await expectComplete(page, m, "the restore of an installation");
@@ -101,17 +107,21 @@ test("the first visit: setup, recovery codes, account key, master key", async ()
   await page.getByLabel(m.setup.tokenLabel).fill(SETUP_TOKEN);
   await page.getByRole("button", { name: m.setup.submit }).click();
 
-  await expect(page.getByTestId("recovery-codes").locator("code")).toHaveCount(10);
-  await expectComplete(page, m, "the recovery codes");
-  await page.getByLabel(m.recoveryCodes.confirm).check();
-  await page.getByRole("button", { name: m.recoveryCodes.continue }).click();
-
-  await expect(page.getByRole("heading", { name: m.keySetup.title })).toBeVisible();
-  await expectComplete(page, m, "the account key");
-  await finishKeySetup(page, m);
-  await expect(page.getByRole("heading", { name: m.masterKey.title })).toBeVisible();
-  await expectComplete(page, m, "the master key");
-  await finishMasterKey(page, m);
+  await expect(page.getByRole("heading", { name: m.rescueFile.title })).toBeVisible();
+  await expectComplete(page, m, "the rescue file");
+  // A reload loses the codes made with the account: the page says that the file takes new ones.
+  await page.reload();
+  await expect(page.getByTestId("new-codes")).toBeVisible();
+  await page.getByRole("button", { name: m.rescueFile.options }).click();
+  await expectComplete(page, m, "the rescue file, new codes and options");
+  await finishRescueFile(page, m);
+  await expectComplete(page, m, "the first settings");
+  for (const label of [m.firstSettings.otherAccess, m.firstSettings.storageOptions]) {
+    await page.getByRole("button", { name: label }).click();
+  }
+  await page.getByLabel(m.keyOpening.strict, { exact: true }).check();
+  await expectComplete(page, m, "the first settings, unfolded, the strict level chosen");
+  await leaveFirstSettings(page, m);
   await expectComplete(page, m, "the overview, before any setting");
 });
 
@@ -150,17 +160,27 @@ test("the databases, protected: the agent installed, then the protection", async
     .locator('[data-platform-database="orders"]')
     .getByRole("link", { name: m.databases.protect })
     .click();
-  await expect(page.getByText(m.protect.agentNone)).toBeVisible();
+  await expect(page.getByText(m.protect.agentWithProtection)).toBeVisible();
+  await page.getByRole("button", { name: m.protect.agentOptions }).click();
   await expectComplete(page, m, "the protection, without an agent");
-  await page.getByRole("button", { name: m.protect.install }).click();
+  await page.getByRole("button", { name: m.protect.submit }).click();
+  await expect(page.getByRole("dialog").getByTestId("protect-confirm")).toBeVisible();
+  await expectComplete(page, m, "the confirmation of a protection");
+  await page.getByRole("dialog").getByTestId("protect-confirm").click();
 
   await expect(page.getByText(m.procedure.kindInstall, { exact: true })).toBeVisible();
-  await expect(page.getByTestId("procedure-state")).toHaveText(m.procedure.stateReady, { timeout: 15_000 });
-  await expectComplete(page, m, "the installation of an agent, ready");
+  await expect(page.getByTestId("procedure-state")).toHaveText(m.procedure.stateWaiting, { timeout: 15_000 });
+  await expectComplete(page, m, "the installation of an agent, waiting for it");
   await runUntilFinished();
   await expectComplete(page, m, "the installation of an agent, finished");
 
-  await page.getByRole("link", { name: m.procedure.next }).click();
+  // The protection asked with it left for later: its page is opened again from the databases.
+  await page.goto("/databases");
+  await page
+    .getByTestId("platform-databases")
+    .locator('[data-platform-database="orders"]')
+    .getByRole("link", { name: m.databases.protect })
+    .click();
   await expect(page.getByText(m.protect.agentReady)).toBeVisible();
   await expectComplete(page, m, "the protection, with an agent");
 
@@ -186,8 +206,18 @@ test("the databases, protected: the agent installed, then the protection", async
   await page.reload();
   await expect(page.getByText(m.protect.agentReady)).toBeVisible();
   await expect(page.getByTestId("restore-risk")).toHaveCount(0);
-  await page.getByRole("button", { name: m.protect.submit }).click();
+  // The start on arrival held back: the procedure's page as a person who comes back to it sees it, its restart to
+  // agree to there.
+  const runs = /\/api\/procedures\/[^/]+\/run$/u;
+  await page.route(runs, (route) =>
+    route.fulfill({ status: 409, contentType: "application/json", body: '{"code":"agent_busy"}' }),
+  );
+  await confirmProtection(page, m);
   await expect(page.getByText(m.procedure.kindActivate, { exact: true })).toBeVisible();
+  await expect(page.getByTestId("procedure-state")).toHaveText(m.procedure.stateReady, { timeout: 15_000 });
+  await page.unroute(runs);
+  await page.reload();
+  await expectComplete(page, m, "the protection, ready");
   await page.getByTestId("procedure-run").click();
   await expect(page.getByTestId("procedure-state")).toHaveText(m.procedure.stateUnconfirmed, { timeout: 15_000 });
   await expectComplete(page, m, "the protection, its restart to agree to");
@@ -203,14 +233,12 @@ test("the restore of a database to a minute, and the restored database", async (
   await expect(page.getByRole("heading", { name: format(m.restoreDatabase.title, { name: "orders" }) })).toBeVisible();
   await expect(page.getByTestId("restore-window").getByText(m.restoreDatabase.gapNote)).toHaveCount(1);
   await expectComplete(page, m, "the restore of a database");
-  await page.getByTestId("restore-submit").click();
+  await chooseFiveMinutesAgo(page, m);
   await expect(page.getByRole("dialog").getByTestId("restore-confirm")).toBeVisible();
   await expectComplete(page, m, "the confirmation of a restore");
   await page.getByRole("dialog").getByTestId("restore-confirm").click();
 
   await expect(page.getByText(m.procedure.kindRestore, { exact: true })).toBeVisible();
-  await expect(page.getByTestId("procedure-state")).toHaveText(m.procedure.stateReady, { timeout: 15_000 });
-  await page.getByTestId("procedure-run").click();
   await expect(page.getByTestId("procedure-state")).toHaveText(m.procedure.stateFinished, { timeout: 15_000 });
   await expect(page.getByTestId("restore-summary")).toBeVisible();
   await expectComplete(page, m, "the restore, finished, with its summary");
@@ -370,7 +398,6 @@ test("manual mode: the settings, a database entered by hand, and a step to apply
   await expect(page.getByRole("heading", { name: format(m.protect.title, { name: "ledger" }) })).toBeVisible();
   await page.getByRole("button", { name: m.protect.install }).click();
   await expect(page.getByText(m.procedure.kindInstall, { exact: true })).toBeVisible();
-  await page.getByTestId("procedure-run").click();
   await expect(page.getByTestId("instruction").getByText(m.platform.dokploy.deployAgent)).toBeVisible();
   // The fake platform names each setting of the agent by its variable, `settings.PITRUS_...`, a value the screen
   // shows as it is, wider than its column; the platforms themselves give the settings in the agent's compose file.

@@ -42,6 +42,14 @@ export function inWindow(ranges: readonly MinuteRange[], minute: string): boolea
   return at % MINUTE === 0 && ranges.some((range) => range.start <= at && at <= range.end);
 }
 
+/**
+ * About when the first minute can be restored after the first full backup: the agent sends the log every minute, and
+ * proves a minute once the next one is stored; the server reads the storage every minute too.
+ */
+export function firstMinuteAfter(fullBackup: string): number {
+  return Math.ceil(Date.parse(fullBackup) / MINUTE) * MINUTE + 4 * MINUTE;
+}
+
 /** An instant of the screen as an ISO string, in UTC. */
 export function iso(at: number): string {
   return new Date(at).toISOString();

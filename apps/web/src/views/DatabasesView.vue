@@ -9,7 +9,9 @@
 // changes nothing; repointing asks first whether the original is stopped. A repoint leaves the copy as the working
 // database, which is discarded like any restored one, the agent letting it go first. A release of the platform this
 // version of Pitrus was not verified against is said at the top, with the guide of the releases it supports:
-// nothing is refused, but a procedure may fail midway (architecture, section 7). On a phone, the same lists as rows
+// nothing is refused, but a procedure may fail midway (architecture, section 7). Each database shows its place on the
+// platform, which tells it from another of the same name (docs/adr/0055): the lists are read again once the platform
+// gave a place Pitrus did not know, and the host name stands in for one still unknown. On a phone, the same lists as rows
 // to touch, each opening its detail in a sheet; protecting, copying back, repointing and discarding are done on a
 // computer (docs/adr/0053).
 import { computed, onMounted, ref, watch } from "vue";
@@ -25,7 +27,9 @@ import {
   type RestoredDatabase,
   type WatchedDatabase,
 } from "../api.js";
+import DatabasePlace from "../components/DatabasePlace.vue";
 import ErrorMessage from "../components/ErrorMessage.vue";
+import RenameDialog from "../components/RenameDialog.vue";
 import RepointDialog from "../components/RepointDialog.vue";
 import { useTexts } from "../i18n/index.js";
 import {
@@ -55,8 +59,12 @@ import {
   UiText,
   useNarrow,
 } from "../kit/index.js";
+import { handOverSealedPlatformKey } from "../keys/flows.js";
+import { withKeys } from "../keys/handover.js";
 import { confirmation } from "../keys/unlock.js";
 import { errorCode } from "../passkeys.js";
+import { placeText, tellApart } from "../place.js";
+import { startOnArrival } from "../procedures/planned.js";
 import { minuteRanges, gapsOf } from "../restore-window.js";
 import { releasesGuide } from "../site.js";
 
@@ -72,6 +80,10 @@ const loaded = ref(false);
 const platformLoaded = ref(false);
 const error = ref<ErrorCode>();
 const platformError = ref<ErrorCode>();
+/** Why the platform's key could not be opened here. */
+const keyError = ref<ErrorCode>();
+/** The database whose rename dialog is open. */
+const renaming = ref<DatabaseSummary>();
 /** The database whose deactivation dialog is open. */
 const deactivating = ref<DatabaseSummary>();
 const removeSettings = ref(false);
@@ -133,6 +145,16 @@ function databaseActions(database: DatabaseSummary): MenuAction[] {
   const actions: MenuAction[] = [
     { label: t("databases.seeAgent"), icon: "agent", select: () => void router.push({ name: "agents" }) },
   ];
+  // Renamed on the platform, which manual mode does not reach, nor for a database Pitrus restored (docs/adr/0056).
+  if (database.state === "protected" && database.renamable && mode.value !== undefined && mode.value !== "manual") {
+    actions.push({
+      label: t("databases.rename"),
+      confirms: true,
+      select: () => {
+        renaming.value = database;
+      },
+    });
+  }
   if (database.state === "protected") {
     actions.push({
       label: t("databases.deactivate"),
@@ -174,7 +196,7 @@ function restoredActions(copy: RestoredDatabase): MenuAction[] {
 async function checkCopyBack(copy: RestoredDatabase): Promise<void> {
   restoredError.value = undefined;
   try {
-    const { procedureId } = await api.checkCopyBack(copy.id);
+    const { procedureId } = await withKeys(() => api.checkCopyBack(copy.id));
     await router.push({ name: "procedure", params: { id: procedureId } });
   } catch (failure) {
     restoredError.value = errorCode(failure);
@@ -189,6 +211,7 @@ async function followRepoint(procedureId: string): Promise<void> {
 const columns = computed<TableColumn[]>(() => [
   { key: "name", label: t("databases.name") },
   { key: "server", label: t("databases.server") },
+  { key: "place", label: t("databases.place") },
   { key: "state", label: t("databases.state") },
   { key: "since", label: t("databases.protectedSince") },
   { key: "action", label: t("databases.actions"), hideLabel: true, align: "end" },
@@ -209,6 +232,13 @@ const platformColumns = computed<TableColumn[]>(() => [
   { key: "action", label: t("databases.actions"), hideLabel: true, align: "end" },
 ]);
 
+/** What tells each protected database from the others: its place, or its host name until Pitrus read the place. */
+const apart = computed(() => tellApart(databases.value));
+const placeOf = (database: DatabaseSummary) => apart.value.get(database.id)?.place ?? placeText(database);
+const labelOf = (database: DatabaseSummary) => apart.value.get(database.id)?.label ?? database.name;
+/** Whether a protected database still has no place known: its host name stands in for it, which the list says. */
+const placeMissing = computed(() => databases.value.some((database) => database.place.length === 0));
+
 /** The restored databases still on the platform, or under way: those discarded are not listed. */
 const shownRestored = computed(() => restored.value.filter((copy) => copy.state !== "discarded"));
 /** The databases of the platform Pitrus does not protect yet. */
@@ -220,6 +250,9 @@ const unprotected = computed(() => platform.value.filter((database) => database.
 const hasPlatformKey = computed(
   () => platformError.value !== "platform_key_needed" && platformError.value !== "platform_access_missing",
 );
+
+/** The platform's key is sealed, and only waits for the passkey that opens it. */
+const keySealed = computed(() => mode.value === "sealed" && platformError.value === "platform_key_needed");
 
 const countOf = (count: number) => (count === 1 ? t("databases.countOne") : t("databases.count", { count }));
 const unprotectedCount = computed(() =>
@@ -260,7 +293,6 @@ const utcClock = (iso: string) =>
   );
 const engineOf = (database: { engineName: string; version: string }) =>
   t("databases.engineVersion", { engine: database.engineName, version: database.version });
-const placeOf = (database: PlatformDatabase) => database.place.join(" / ");
 const serverOfCopy = (copy: RestoredDatabase) =>
   server(databases.value.find((database) => database.id === copy.databaseId)?.serverName ?? null);
 
@@ -276,17 +308,69 @@ async function load(): Promise<void> {
   } finally {
     loaded.value = true;
   }
+  await loadPlatform();
+  if (narrow.value) await loadWatched();
+}
+
+/** The databases of the platform, read with its key: this browser hands it over alone when it remembers the keys. */
+async function loadPlatform(): Promise<void> {
   try {
-    const listing = await api.platformDatabases();
+    const listing = await withKeys(api.platformDatabases);
     platform.value = listing.databases;
     release.value = listing.release;
     platformError.value = undefined;
+    await followLabels(listing.databases);
   } catch (failure) {
     platformError.value = errorCode(failure);
   } finally {
     platformLoaded.value = true;
   }
-  if (narrow.value) await loadWatched();
+}
+
+/** Reads the lists again when the platform, just read, shows a protected database by a name or at a place they do not. */
+async function followLabels(listed: readonly PlatformDatabase[]): Promise<void> {
+  const known = new Map(databases.value.map((database) => [database.id, database]));
+  const changed = listed.some(({ protection, name, place }) => {
+    const shown = protection === null ? undefined : known.get(protection.id);
+    return shown !== undefined && (shown.name !== name || (place.length > 0 && placeText(shown) !== place.join(" / ")));
+  });
+  if (!changed && !placeMissing.value) return;
+  try {
+    await readRegistry();
+  } catch {
+    // The lists keep what they show: the next visit reads the names and the places.
+  }
+}
+
+/** The protected and the restored databases, as Pitrus now shows them. */
+async function readRegistry(): Promise<void> {
+  const [registry, copies] = await Promise.all([api.databases(), api.restored()]);
+  databases.value = registry.databases;
+  restored.value = copies.restored;
+}
+
+/** After a rename: the lists again, then the platform's, whose key the rename may just have handed over. */
+async function readAfterRename(): Promise<void> {
+  try {
+    await readRegistry();
+  } catch (failure) {
+    error.value = errorCode(failure);
+  }
+  await loadPlatform();
+}
+
+/** Opens the sealed key of the platform with the passkey, here rather than in the settings, then reads the list. */
+async function openPlatformKey(): Promise<void> {
+  busy.value = true;
+  keyError.value = undefined;
+  try {
+    await handOverSealedPlatformKey();
+    await loadPlatform();
+  } catch (failure) {
+    keyError.value = errorCode(failure);
+  } finally {
+    busy.value = false;
+  }
 }
 
 /** What the monitoring read, for the details of a phone: read once the screen is narrow. */
@@ -337,6 +421,7 @@ async function discard(typed: string): Promise<void> {
   dialogError.value = undefined;
   try {
     const { procedureId } = await api.discard(copy.id, typed, await confirmation());
+    startOnArrival(procedureId);
     discarding.value = undefined;
     await router.push({ name: "procedure", params: { id: procedureId } });
   } catch (failure) {
@@ -355,6 +440,7 @@ async function deactivate(): Promise<void> {
   dialogError.value = undefined;
   try {
     const { procedureId } = await api.deactivate(database.id, removeSettings.value, await confirmation());
+    startOnArrival(procedureId);
     deactivating.value = undefined;
     await router.push({ name: "procedure", params: { id: procedureId } });
   } catch (failure) {
@@ -370,7 +456,7 @@ const protectedItems = computed<TapItem[]>(() =>
   databases.value.map((database) => ({
     key: database.id,
     title: database.name,
-    detail: `${engineOf(database)} · ${server(database.serverName)}`,
+    detail: `${placeOf(database)} · ${server(database.serverName)}`,
     status: { tone: STATES[database.state][1], label: t(STATES[database.state][0]) },
   })),
 );
@@ -378,10 +464,11 @@ const restoredItems = computed<TapItem[]>(() =>
   shownRestored.value.map((copy) => ({
     key: copy.id,
     title: t("databases.restoredFrom", { name: copy.databaseName }),
-    detail:
+    detail: `${placeText({ place: copy.databasePlace, host: copy.databaseHost })} · ${
       copy.keepUntil === null
         ? dayAndClock(copy.target)
-        : t("databases.targetKept", { time: dayAndClock(copy.target), date: shortDay(copy.keepUntil) }),
+        : t("databases.targetKept", { time: dayAndClock(copy.target), date: shortDay(copy.keepUntil) })
+    }`,
     code: copy.name,
   })),
 );
@@ -394,6 +481,11 @@ const openedTitle = computed(() => opened.value?.name ?? "");
 const openedDescription = computed(() =>
   opened.value === undefined ? undefined : `${engineOf(opened.value)} · ${server(opened.value.serverName)}`,
 );
+/** Why a protected database shows its host name in place of its place, and what reads the place. */
+const placeNote = computed(() => {
+  const why = t("databases.placeUnknown", { platform: platformName.value });
+  return keySealed.value ? `${why} ${t("databases.placeUnknownKey", { platform: platformName.value })}` : why;
+});
 const platformTitle = computed(() =>
   mode.value === "manual"
     ? t("databases.onPlatform", { platform: platformName.value })
@@ -508,15 +600,20 @@ function selectCopy(key: string): void {
       <template #aside>
         <UiStatus v-if="opened" :tone="STATES[opened.state][1]">{{ t(STATES[opened.state][0]) }}</UiStatus>
       </template>
-      <UiProperties v-if="detail">
-        <UiProperty v-if="detail.window" :label="t('databases.windowLabel')">{{ detail.window }}</UiProperty>
-        <UiProperty v-if="detail.gap" :label="t('databases.gapLabel')">
-          <span class="databases__warn">{{ detail.gap }}</span>
+      <UiProperties v-if="opened">
+        <UiProperty :label="t('databases.place')">
+          <DatabasePlace :place="opened.place" :host="opened.host" />
         </UiProperty>
-        <UiProperty v-if="detail.fullBackup" :label="t('databases.fullBackupLabel')">
-          <UiRelativeTime :time="detail.fullBackup" />
-        </UiProperty>
-        <UiProperty :label="t('databases.uploadsLabel')">{{ detail.uploads }}</UiProperty>
+        <template v-if="detail">
+          <UiProperty v-if="detail.window" :label="t('databases.windowLabel')">{{ detail.window }}</UiProperty>
+          <UiProperty v-if="detail.gap" :label="t('databases.gapLabel')">
+            <span class="databases__warn">{{ detail.gap }}</span>
+          </UiProperty>
+          <UiProperty v-if="detail.fullBackup" :label="t('databases.fullBackupLabel')">
+            <UiRelativeTime :time="detail.fullBackup" />
+          </UiProperty>
+          <UiProperty :label="t('databases.uploadsLabel')">{{ detail.uploads }}</UiProperty>
+        </template>
       </UiProperties>
       <template #actions>
         <UiButton
@@ -549,7 +646,13 @@ function selectCopy(key: string): void {
           />
         </div>
         <UiProperties>
-          <UiProperty :label="t('databases.original')">{{ openedCopy.databaseName }}</UiProperty>
+          <UiProperty :label="t('databases.original')">
+            <DatabasePlace
+              :name="openedCopy.databaseName"
+              :place="openedCopy.databasePlace"
+              :host="openedCopy.databaseHost"
+            />
+          </UiProperty>
           <UiProperty :label="t('databases.atMinute')">
             <span class="databases__minute">
               {{ weekdayAndClock(openedCopy.target) }}
@@ -613,6 +716,9 @@ function selectCopy(key: string): void {
             <span class="muted small databases__engine">{{ engineOf(row) }}</span>
           </template>
           <template #cell-server="{ row }">{{ server(row.serverName) }}</template>
+          <template #cell-place="{ row }">
+            <span :class="{ 'mono small muted': row.place.length === 0 }" data-testid="place">{{ placeOf(row) }}</span>
+          </template>
           <template #cell-state="{ row }">
             <UiStatus :tone="STATES[row.state][1]">{{ t(STATES[row.state][0]) }}</UiStatus>
           </template>
@@ -640,11 +746,14 @@ function selectCopy(key: string): void {
                 >
                   {{ t("databases.restore") }}
                 </UiButton>
-                <UiMenu :label="t('databases.more', { name: row.name })" :items="databaseActions(row)" />
+                <UiMenu :label="t('databases.more', { name: labelOf(row) })" :items="databaseActions(row)" />
               </template>
             </div>
           </template>
         </UiTable>
+        <p v-if="placeMissing && platformLoaded" class="databases__note" data-testid="place-unknown">
+          <UiIcon name="info" :size="14" />{{ placeNote }}
+        </p>
       </div>
     </UiSection>
 
@@ -676,6 +785,9 @@ function selectCopy(key: string): void {
                 ><strong class="databases__original">{{ row.databaseName }}</strong></template
               >
             </UiText>
+            <span class="small subtle block" data-testid="place">{{
+              placeText({ place: row.databasePlace, host: row.databaseHost })
+            }}</span>
           </template>
           <template #cell-state="{ row }">
             <UiStatus :tone="RESTORED_STATES[row.state][1]">{{ t(RESTORED_STATES[row.state][0]) }}</UiStatus>
@@ -726,9 +838,17 @@ function selectCopy(key: string): void {
         icon="key"
         framed
         :title="t('databases.keyTitle', { platform: platformName })"
-        :text="t('databases.keyText', { platform: platformName })"
+        :text="
+          keySealed
+            ? t('databases.keySealedText', { platform: platformName })
+            : t('databases.keyText', { platform: platformName })
+        "
       >
-        <UiButton :to="{ name: 'settings' }">{{ t("databases.accessSettings") }}</UiButton>
+        <UiButton v-if="keySealed" icon="key" :loading="busy" data-testid="open-platform-key" @click="openPlatformKey">
+          {{ t("settings.unlockAndHandOver") }}
+        </UiButton>
+        <UiButton v-else :to="{ name: 'settings' }">{{ t("databases.accessSettings") }}</UiButton>
+        <ErrorMessage :code="keyError" />
       </UiEmptyState>
       <UiEmptyState
         v-else-if="platformError === 'manual_mode_not_supported'"
@@ -770,7 +890,7 @@ function selectCopy(key: string): void {
             ><span class="mono small">{{ row.image }}</span></template
           >
           <template #cell-server="{ row }">{{ server(row.serverName) }}</template>
-          <template #cell-place="{ row }">{{ placeOf(row) }}</template>
+          <template #cell-place="{ row }">{{ placeText({ place: row.place, host: null }) }}</template>
           <template #cell-action="{ row }">
             <UiButton size="sm" icon="shield" :to="{ name: 'protect', params: { ref: row.ref } }">
               {{ t("databases.protect") }}
@@ -783,6 +903,14 @@ function selectCopy(key: string): void {
 
   <RepointDialog v-model="repointing" @started="followRepoint" />
 
+  <RenameDialog
+    v-model="renaming"
+    :platform-name="platformName"
+    :sealed="mode === 'sealed'"
+    :key-needed="keySealed"
+    @renamed="readAfterRename"
+  />
+
   <UiConfirmDialog
     v-model:open="discardOpen"
     :title="t('databases.discardTitle', { name: discardingName })"
@@ -792,6 +920,15 @@ function selectCopy(key: string): void {
     :busy="busy"
     @confirm="discard"
   >
+    <UiProperties v-if="discarding">
+      <UiProperty :label="t('databases.original')">
+        <DatabasePlace
+          :name="discarding.databaseName"
+          :place="discarding.databasePlace"
+          :host="discarding.databaseHost"
+        />
+      </UiProperty>
+    </UiProperties>
     <ErrorMessage :code="dialogError" />
   </UiConfirmDialog>
 
@@ -802,6 +939,11 @@ function selectCopy(key: string): void {
     @update:open="(value) => (deactivating = value ? deactivating : undefined)"
   >
     <div class="stack-sm">
+      <UiProperties v-if="deactivating">
+        <UiProperty :label="t('databases.place')">
+          <DatabasePlace :place="deactivating.place" :host="deactivating.host" />
+        </UiProperty>
+      </UiProperties>
       <UiCheckbox
         v-model="removeSettings"
         :label="t('databases.removeSettings')"
@@ -845,6 +987,23 @@ function selectCopy(key: string): void {
 
 .databases__frame :deep(tr:last-child td) {
   border-bottom: 0;
+}
+
+.databases__note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  padding: 12px 20px;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--muted);
+}
+
+.databases__note :deep(.ui-icon) {
+  flex: none;
+  margin-top: 3px;
 }
 
 .databases__engine {

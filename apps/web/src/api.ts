@@ -43,6 +43,9 @@ const SERVER_CODES = new Set<string>([
   "unknown_recipient",
   "possession_refused",
   "confirmation_required",
+  "browser_proof_required",
+  "browser_not_remembered",
+  "settings_done",
   "unlock_method_exists",
   "unlock_method_missing",
   "key_changed",
@@ -86,6 +89,9 @@ const SERVER_CODES = new Set<string>([
   "manual_mode_not_supported",
   "database_not_found",
   "database_not_on_platform",
+  "name_reserved",
+  "restored_not_renamed",
+  "rename_not_taken",
   "original_not_on_platform",
   "original_changed",
   "database_protected",
@@ -134,6 +140,32 @@ function isErrorCode(value: unknown): value is ErrorCode {
 /** The header of a fresh confirmation, which every change of a key or of a setting with a secret carries. */
 const CONFIRMATION_HEADER = "pitrus-confirmation";
 
+/** The header of the signature of a browser that remembers the keys (docs/adr/0054). */
+const BROWSER_PROOF_HEADER = "pitrus-browser-proof";
+
+/** The requests that do without that signature: a passkey answers them, or they only take away. */
+const UNSIGNED = /^\/api\/(?:keys\/(?:unlock\/|confirm$)|session\/challenge$|sign-|setup|invitations\/)/u;
+
+interface SignedRequest {
+  readonly method: string;
+  readonly path: string;
+  readonly body: string;
+}
+type RequestSigner = (
+  request: SignedRequest,
+  /** Asks the server for the challenge to sign, used once. */
+  challenge: () => Promise<string>,
+  /** Whether the server has just refused this request for want of a signature. */
+  refused: boolean,
+) => Promise<string | undefined>;
+
+let signer: RequestSigner | undefined;
+
+/** Has the requests that write signed by this browser, when the session is bound to it (keys/browser-vault.ts). */
+export function signRequestsWith(sign: RequestSigner): void {
+  signer = sign;
+}
+
 /**
  * The error of the last change refused after its confirmation was used: the server spends a confirmation before it
  * reads the request, so trying again asks for the passkey again, which the message of that error says. No secret.
@@ -151,26 +183,45 @@ export async function request<T>(
   body?: unknown,
   confirmation?: string,
 ): Promise<T> {
-  let response: Response;
-  try {
-    response = await fetch(path, {
-      method,
-      credentials: "same-origin",
-      headers: {
-        ...(body === undefined ? { accept: "application/json" } : { "content-type": "application/json" }),
-        ...(confirmation === undefined ? {} : { [CONFIRMATION_HEADER]: confirmation }),
-      },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    });
-  } catch {
-    throw new ApiFailure("network");
+  const text = body === undefined ? undefined : JSON.stringify(body);
+  const send = async (refused: boolean): Promise<Response> => {
+    const proof =
+      method === "GET" || UNSIGNED.test(path)
+        ? undefined
+        : await signer?.(
+            { method, path, body: text ?? "" },
+            async () => (await request<{ challenge: string }>("POST", "/api/session/challenge", {})).challenge,
+            refused,
+          );
+    try {
+      return await fetch(path, {
+        method,
+        credentials: "same-origin",
+        headers: {
+          ...(text === undefined ? { accept: "application/json" } : { "content-type": "application/json" }),
+          ...(confirmation === undefined ? {} : { [CONFIRMATION_HEADER]: confirmation }),
+          ...(proof === undefined ? {} : { [BROWSER_PROOF_HEADER]: proof }),
+        },
+        ...(text === undefined ? {} : { body: text }),
+      });
+    } catch {
+      throw new ApiFailure("network");
+    }
+  };
+  const failureOf = async (refusal: Response) =>
+    (await refusal.json().catch(() => undefined)) as
+      { code?: unknown; procedureId?: unknown; field?: unknown } | undefined;
+  let response = await send(false);
+  let payload = response.ok || response.status === 429 ? undefined : await failureOf(response);
+  if (payload?.code === "browser_proof_required") {
+    // Another tab bound the session, or signed in again, since this page last asked: signed again, once.
+    response = await send(true);
+    payload = response.ok || response.status === 429 ? undefined : await failureOf(response);
   }
   if (response.status === 429) {
     throw new ApiFailure("too_many_attempts");
   }
   if (!response.ok) {
-    const payload = (await response.json().catch(() => undefined)) as
-      { code?: unknown; procedureId?: unknown; field?: unknown } | undefined;
     const code = isErrorCode(payload?.code) ? payload.code : "unexpected";
     if (code === "agent_busy") {
       busyProcedure.value = typeof payload?.procedureId === "string" ? payload.procedureId : undefined;
@@ -187,8 +238,8 @@ export async function request<T>(
     spentConfirmation.value = undefined;
   }
   // A response without a body (204, or 202 for work that goes on in the background) gives nothing.
-  const text = response.status === 204 ? "" : await response.text();
-  return (text === "" ? undefined : JSON.parse(text)) as T;
+  const answer = response.status === 204 ? "" : await response.text();
+  return (answer === "" ? undefined : JSON.parse(answer)) as T;
 }
 
 /** An agent, as the screens show it: whether a heartbeat address is set, never the address. */
@@ -211,6 +262,10 @@ export interface AgentSummary {
 export interface DatabaseSummary {
   readonly id: string;
   readonly name: string;
+  /** Where the platform shows it, from the widest group to the narrowest; empty until Pitrus read it. */
+  readonly place: readonly string[];
+  /** Its host name in the platform's network, which no other database has. */
+  readonly host: string;
   readonly engine: string;
   /** The name the screens show the engine by, before the version: "PostgreSQL". */
   readonly engineName: string;
@@ -218,6 +273,8 @@ export interface DatabaseSummary {
   readonly agentId: string;
   readonly serverName: string;
   readonly state: "activating" | "protected" | "deactivating" | "abandoned";
+  /** Whether Pitrus can rename it: not a database Pitrus restored, which it finds by its name (docs/adr/0056). */
+  readonly renamable: boolean;
   readonly createdAt: string;
   /** The activation or deactivation under way. */
   readonly procedureId: string | null;
@@ -413,9 +470,15 @@ export interface ProcedureView {
   readonly createdBy: { readonly id: string; readonly name: string } | null;
   /**
    * What it is about: the database it acts on (the original, for a copy), `null` for an agent's installation or a
-   * database since forgotten; the name of its server, `null` for the platform's own, shown through `useTexts().server`.
+   * database since forgotten, with its place, empty until Pitrus read it, and its host name; the name of its server,
+   * `null` for the platform's own, shown through `useTexts().server`.
    */
-  readonly subject: { readonly database: string | null; readonly server: string | null };
+  readonly subject: {
+    readonly database: string | null;
+    readonly place: readonly string[];
+    readonly host: string | null;
+    readonly server: string | null;
+  };
   readonly createdAt: string;
   readonly updatedAt: string;
   /** When it finished, or its clean-up did, in UTC; `null` while unfinished, or if it ended before this was kept. */
@@ -454,6 +517,9 @@ export interface RestoredDatabase {
   readonly id: string;
   readonly databaseId: string;
   readonly databaseName: string;
+  /** The place of its original, empty until Pitrus read it, and the original's host name. */
+  readonly databasePlace: readonly string[];
+  readonly databaseHost: string;
   readonly name: string;
   readonly target: string;
   readonly image: string | null;
@@ -585,7 +651,24 @@ export interface Session {
 export interface CreatedAccount {
   readonly account: AccountRef;
   readonly recoveryCodes: string[];
+  /** The passkey just made confirms the account key made next, without a second gesture. */
+  readonly confirmation: string;
+  /** For a session bound to this browser: the half of its vault the server keeps. */
+  readonly vaultHalf: string | null;
 }
+
+/** A sign-in by a passkey; bound to this browser, it comes with the sealed forms of the keys (docs/adr/0054). */
+export interface PasskeySignIn {
+  readonly account: AccountRef;
+  readonly vaultHalf: string | null;
+  readonly keys: SealedAccount | null;
+}
+
+/** How long a browser remembers the keys at the simple level. */
+export type KeyOpeningDuration = "one_hour" | "eight_hours" | "one_day" | "until_sign_out";
+/** How often Pitrus asks for the keys (docs/adr/0054). */
+export type KeyOpening =
+  { readonly level: "strict" } | { readonly level: "simple"; readonly duration: KeyOpeningDuration };
 
 export interface PasskeyInfo {
   readonly id: string;
@@ -625,6 +708,10 @@ export interface Installation {
   readonly historyUnprotected: boolean;
   /** The hosts this server calls over plain http although public: a development server's (docs/adr/0034). */
   readonly clearOutboundHosts: readonly string[];
+  /** How often Pitrus asks for the keys (docs/adr/0054). */
+  readonly keyOpening: KeyOpening;
+  /** Whether the session is bound to the browser that remembers the keys. */
+  readonly remembered: boolean;
   /** The platform Pitrus drives, named on the screens of the platform access only. */
   readonly platform: string;
   readonly rpId: string;
@@ -656,18 +743,33 @@ export type NewCopy =
   | { readonly method: "passkey"; readonly credentialId: string; readonly sealed: SealedCopy }
   | { readonly method: "passphrase"; readonly sealed: SealedCopy };
 
-/** What an unlock gives: sealed forms only, which the browser opens. */
-export interface UnlockMaterial {
-  readonly credentialId: string;
+/** The secrets sealed to the account key, which the browser opens with it. */
+export interface SealedKeys {
   readonly publicKey: string;
-  readonly passkeyCopy: SealedCopy | null;
-  readonly passphraseCopy: SealedCopy | null;
   readonly masterKey: string | null;
   readonly platformKey: string | null;
   /** The signing keys of the agents in service this administrator holds, by agent (docs/adr/0027). */
   readonly signingKeys: Readonly<Record<string, string>>;
+}
+
+/** The same with the sealed copies of the account key: for the passkey that answered, and for the passphrase. */
+export interface SealedAccount extends SealedKeys {
+  readonly credentialId: string;
+  readonly passkeyCopy: SealedCopy | null;
+  readonly passphraseCopy: SealedCopy | null;
+}
+
+/** What an unlock by a passkey gives: sealed forms only, which the browser opens. */
+export interface UnlockMaterial extends SealedAccount {
   /** A fresh confirmation, for one change after the unlock. */
   readonly confirmation: string;
+  /** Once the unlock bound the session to this browser: the half of its vault the server keeps. */
+  readonly vaultHalf: string | null;
+}
+
+/** What a browser that remembers the keys gets without a passkey: the sealed keys and the half of its vault. */
+export interface ReopenedKeys extends SealedKeys {
+  readonly vaultHalf: string;
 }
 
 export interface PossessionProof {
@@ -742,6 +844,9 @@ export interface RetentionPreview {
     readonly agent: string;
     readonly database: string;
     readonly databaseName: string | null;
+    /** Its place, empty until Pitrus read it, and its host name, `null` for a database Pitrus does not know. */
+    readonly databasePlace: readonly string[];
+    readonly databaseHost: string | null;
     readonly chains: number;
     readonly lostWindow: readonly { readonly start: string; readonly end: string }[];
   }[];
@@ -757,6 +862,20 @@ export interface Settings {
   readonly platformAccess: { readonly mode: PlatformAccessMode; readonly panelUrl: string | null } | null;
   readonly storage: (StorageSettings & { readonly secretAccessKeySet: true }) | null;
   readonly alertChannel: { readonly format: AlertFormat; readonly urlSet: true } | null;
+  readonly keyOpening: KeyOpening;
+}
+
+/** What the last step of the first visit saves, under one confirmation. */
+export interface FirstSettings {
+  readonly platformAccess: {
+    readonly mode: PlatformAccessMode;
+    readonly panelUrl: string | null;
+    readonly copies?: Record<string, string>;
+  };
+  readonly storage: StorageSettings & { readonly secretAccessKey: string };
+  readonly alertChannel: { readonly format: AlertFormat; readonly url: string } | null;
+  readonly keyOpening: KeyOpening;
+  readonly browserKey?: string | undefined;
 }
 
 /** The failures the interface finds itself; the agents send theirs to the channel, and their state carries none. */
@@ -845,14 +964,18 @@ export const api = {
   checkInvitation: (token: string) => request<undefined>("POST", "/api/invitations/check", { token }),
   invitationOptions: (token: string, name: string) =>
     request<PublicKeyCredentialCreationOptionsJSON>("POST", "/api/invitations/options", { token, name }),
-  invitationVerify: (credential: RegistrationResponseJSON) =>
-    request<CreatedAccount>("POST", "/api/invitations/verify", { credential: withoutPrfOutput(credential) }),
+  /** With `browserKey`, at the simple level, the session opens bound to this browser. */
+  invitationVerify: (credential: RegistrationResponseJSON, browserKey?: string) =>
+    request<CreatedAccount>("POST", "/api/invitations/verify", {
+      credential: withoutPrfOutput(credential),
+      browserKey,
+    }),
   createInvitation: (confirmation: string) =>
     request<{ token: string; expiresAt: string }>("POST", "/api/invitations", {}, confirmation),
 
   signInOptions: () => request<PublicKeyCredentialRequestOptionsJSON>("POST", "/api/sign-in/options", {}),
-  signInVerify: (credential: AuthenticationResponseJSON) =>
-    request<{ account: AccountRef }>("POST", "/api/sign-in/verify", { credential: withoutPrfOutput(credential) }),
+  signInVerify: (credential: AuthenticationResponseJSON, browserKey?: string) =>
+    request<PasskeySignIn>("POST", "/api/sign-in/verify", { credential: withoutPrfOutput(credential), browserKey }),
   signInWithRecoveryCode: (code: string) =>
     request<{ account: AccountRef }>("POST", "/api/sign-in/recovery-code", { code }),
   signOut: () => request<undefined>("POST", "/api/sign-out", {}),
@@ -878,11 +1001,14 @@ export const api = {
   platformDatabases: () =>
     request<{ databases: PlatformDatabase[]; release: PlatformRelease }>("GET", "/api/platform/databases"),
   checkDatabase: (ref: string) => request<DatabaseCheck>("GET", `/api/platform/databases/${encodeURIComponent(ref)}`),
-  installAgent: (input: AgentInstallation, confirmation: string) =>
+  installAgent: (input: AgentInstallation, confirmation: string | undefined) =>
     request<{ procedureId: string }>("POST", "/api/agents", input, confirmation),
   /** Answers the question of a server: it is this agent's, under another name (`server` is null by hand). */
-  matchServer: (agent: string, input: { server: string | null; serverName: string }, confirmation: string) =>
-    request<undefined>("POST", `/api/agents/${encodeURIComponent(agent)}/server`, input, confirmation),
+  matchServer: (
+    agent: string,
+    input: { server: string | null; serverName: string },
+    confirmation: string | undefined,
+  ) => request<undefined>("POST", `/api/agents/${encodeURIComponent(agent)}/server`, input, confirmation),
   handOverSigningKey: (agentId: string, key: string) =>
     request<{ expiresAt: string }>("POST", `/api/agents/${encodeURIComponent(agentId)}/signing-key`, { key }),
   checkManual: (details: ManualDetails) => request<DatabaseCheck>("POST", "/api/manual/databases/check", details),
@@ -902,8 +1028,10 @@ export const api = {
       restoreRiskAccepted: boolean;
       manual?: { details: ManualDetails; mainPassword: string };
     },
-    confirmation: string,
+    confirmation: string | undefined,
   ) => request<{ procedureId: string; databaseId: string }>("POST", "/api/protections", input, confirmation),
+  renameDatabase: (id: string, name: string, confirmation: string | undefined) =>
+    request<undefined>("PUT", `/api/databases/${encodeURIComponent(id)}/name`, { name }, confirmation),
   deactivate: (databaseId: string, removeSettings: boolean, confirmation: string) =>
     request<{ procedureId: string }>(
       "POST",
@@ -911,7 +1039,7 @@ export const api = {
       { removeSettings },
       confirmation,
     ),
-  restore: (input: { databaseId: string; target: string; image: string | null }, confirmation: string) =>
+  restore: (input: { databaseId: string; target: string; image: string | null }, confirmation: string | undefined) =>
     request<{ procedureId: string; chains: string[] }>("POST", "/api/restores", input, confirmation),
   sealedChainKeys: (id: string) =>
     request<{ sealed: Record<string, string> }>("GET", `/api/procedures/${encodeURIComponent(id)}/chain-keys`),
@@ -931,7 +1059,7 @@ export const api = {
   checkCopyBack: (id: string) =>
     request<{ procedureId: string }>("POST", `/api/restored/${encodeURIComponent(id)}/copy-back-check`, {}),
   /** Plans the copy back a finished check found possible. */
-  copyBack: (checkId: string, copyAgain: boolean, confirmation: string) =>
+  copyBack: (checkId: string, copyAgain: boolean, confirmation: string | undefined) =>
     request<{ procedureId: string }>(
       "POST",
       `/api/procedures/${encodeURIComponent(checkId)}/copy-back`,
@@ -939,7 +1067,7 @@ export const api = {
       confirmation,
     ),
   /** Plans pointing the applications at a restored copy. */
-  repoint: (id: string, stopOriginal: boolean, confirmation: string) =>
+  repoint: (id: string, stopOriginal: boolean, confirmation: string | undefined) =>
     request<{ procedureId: string; databaseId: string }>(
       "POST",
       `/api/restored/${encodeURIComponent(id)}/repoint`,
@@ -986,8 +1114,13 @@ export const api = {
       confirmation,
     ),
   unlockOptions: () => request<PublicKeyCredentialRequestOptionsJSON>("POST", "/api/keys/unlock/options", {}),
-  unlockVerify: (credential: AuthenticationResponseJSON) =>
-    request<UnlockMaterial>("POST", "/api/keys/unlock/verify", { credential: withoutPrfOutput(credential) }),
+  unlockVerify: (credential: AuthenticationResponseJSON, browserKey?: string) =>
+    request<UnlockMaterial>("POST", "/api/keys/unlock/verify", {
+      credential: withoutPrfOutput(credential),
+      browserKey,
+    }),
+  /** The sealed keys without a passkey, for the browser that remembers them (docs/adr/0054). */
+  reopenKeys: () => request<ReopenedKeys>("POST", "/api/keys/reopen", {}),
   confirm: (credential: AuthenticationResponseJSON) =>
     request<{ credentialId: string; confirmation: string; expiresAt: string }>("POST", "/api/keys/confirm", {
       credential: withoutPrfOutput(credential),
@@ -1025,8 +1158,16 @@ export const api = {
   releasePlatformKey: () => request<undefined>("DELETE", "/api/platform-key"),
 
   settings: () => request<Settings>("GET", "/api/settings"),
-  setPlatformAccess: (value: { mode: PlatformAccessMode; panelUrl: string | null }, confirmation: string) =>
-    request<undefined>("PUT", "/api/settings/platform-access", value, confirmation),
+  /** With `copies`, the key sealed again, a new address keeps it; without, a new address erases the sealed key. */
+  setPlatformAccess: (
+    value: { mode: PlatformAccessMode; panelUrl: string | null; copies?: Record<string, string> },
+    confirmation: string,
+  ) => request<undefined>("PUT", "/api/settings/platform-access", value, confirmation),
+  setKeyOpening: (value: { keyOpening: KeyOpening; browserKey?: string | undefined }, confirmation: string) =>
+    request<{ vaultHalf: string | null }>("PUT", "/api/settings/key-opening", value, confirmation),
+  /** The settings of the first visit, saved all at once, or not at all. */
+  saveFirstSettings: (value: FirstSettings, confirmation: string) =>
+    request<{ vaultHalf: string | null }>("POST", "/api/settings/first", value, confirmation),
   setStorage: (
     value: StorageSettings & { secretAccessKey?: string; deletionConfirmation?: string[] },
     confirmation: string,

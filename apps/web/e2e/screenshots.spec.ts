@@ -8,8 +8,8 @@ import { es } from "../src/i18n/es.ts";
 import { fr } from "../src/i18n/fr.ts";
 import type { Messages } from "../src/i18n/messages.ts";
 import { addAuthenticator } from "./authenticator.ts";
-import { languageOf, PLATFORM_KEY, SCREENS_DIR, SCREENS_SIZES, SCREENS_VIEWPORT, SETUP_TOKEN } from "./settings.ts";
-import { finishKeySetup, finishMasterKey } from "./steps.ts";
+import { languageOf, PLATFORM_KEY, SCREENS_DIR, SCREENS_SIZES, SCREENS_VIEWPORT } from "./settings.ts";
+import { confirmProtection, firstVisit, protectNext } from "./steps.ts";
 
 // The screenshots of the public site (apps/site, docs/adr/0051): the real screens, on the scene of the development
 // entry of the server made for them (apps/server/src/e2e.ts, PITRUS_E2E_SCENE=screenshots: a fake platform with three
@@ -235,29 +235,17 @@ async function openProtection(name: string): Promise<void> {
   await expect(page.getByRole("heading", { name: format(m.protect.title, { name }) })).toBeVisible();
 }
 
-/** Protects a database whose agent is installed, from its protection's page, once the restart is agreed to. */
+/** Protects a database whose agent is installed, from its protection's page. */
 async function protect(): Promise<void> {
   await expect(page.getByText(m.protect.agentReady)).toBeVisible();
-  await page.getByRole("button", { name: m.protect.submit }).click();
+  await confirmProtection(page, m);
   await expect(page.getByText(m.procedure.kindActivate, { exact: true })).toBeVisible();
-  await page.getByTestId("procedure-run").click();
-  await procedureReaches(m.procedure.stateUnconfirmed);
-  await page.getByLabel(m.procedure.agree).check();
-  await page.getByTestId("procedure-run").click();
   await procedureReaches(m.procedure.stateWaiting);
   await resumeUntilFinished();
 }
 
 test("sets up an installation with an alert channel, and installs the agent", async () => {
-  await page.goto("/setup");
-  await page.getByLabel(m.setup.tokenLabel).fill(SETUP_TOKEN);
-  await page.getByLabel(m.setup.nameLabel).fill("Ada Lovelace");
-  await page.getByRole("button", { name: m.setup.submit }).click();
-  await expect(page.getByTestId("recovery-codes").locator("code")).toHaveCount(10);
-  await page.getByLabel(m.recoveryCodes.confirm).check();
-  await page.getByRole("button", { name: m.recoveryCodes.continue }).click();
-  await finishKeySetup(page, m);
-  await finishMasterKey(page, m);
+  await firstVisit(page, m);
 
   await page.goto("/settings");
   await page.getByLabel(m.settings.endpoint, { exact: true }).fill("https://storage.example.invalid");
@@ -287,17 +275,17 @@ test("sets up an installation with an alert channel, and installs the agent", as
   await expect(alerts.getByRole("status")).toHaveText(m.settings.saved);
 
   await openProtection("shop");
-  await page.getByRole("button", { name: m.protect.install }).click();
-  await procedureReaches(m.procedure.stateReady);
-  await page.getByTestId("procedure-run").click();
+  await confirmProtection(page, m);
+  await expect(page.getByText(m.procedure.kindInstall, { exact: true })).toBeVisible();
   await procedureReaches(m.procedure.stateWaiting);
   await resumeUntilFinished();
 });
 
 test("protects three databases, taking the protection of one", async () => {
   test.setTimeout(120_000);
-  await page.getByRole("link", { name: m.procedure.next }).click();
-  await protect();
+  await protectNext(page, m);
+  await procedureReaches(m.procedure.stateWaiting);
+  await resumeUntilFinished();
   await openProtection("crm");
   await expect(page.getByText(m.protect.agentReady)).toBeVisible();
   await expect(page.getByLabel(m.protect.version)).toHaveValue("17");
@@ -349,8 +337,6 @@ test("takes a restore in progress", async () => {
   await page.getByTestId("restore-submit").click();
   await page.getByRole("dialog").getByTestId("restore-confirm").click();
   await expect(page.getByText(m.procedure.kindRestore, { exact: true })).toBeVisible();
-  await procedureReaches(m.procedure.stateReady);
-  await page.getByTestId("procedure-run").click();
   // The scene holds the restore's download job: the steps before it are done, and it is the one in progress.
   await procedureReaches(m.procedure.stateRunning);
   await expect(page.locator(".ui-step--current")).toHaveCount(1);

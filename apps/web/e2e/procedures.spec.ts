@@ -6,23 +6,24 @@ import type { Messages } from "../src/i18n/messages.ts";
 import { expectAccessible } from "./accessibility.ts";
 import { ageStreamEncryption } from "@pitrus/core";
 
-import { masterKeyFile as fileOf } from "../src/keys/master-key-file.ts";
+import { rescueFile } from "../src/keys/master-key-file.ts";
 import { addAuthenticator, withholdPrf } from "./authenticator.ts";
-import { languageOf, PLATFORM_KEY, portOf, SETUP_TOKEN } from "./settings.ts";
+import { languageOf, PLATFORM_KEY, portOf } from "./settings.ts";
 import {
   cancelPassphraseOver,
   chooseInRowMenu,
   expectPassphraseInFront,
-  finishKeySetup,
-  finishMasterKey,
+  firstVisit,
+  protectNext,
   setPassphrase,
 } from "./steps.ts";
 
 // The procedures of S16 (docs/adr/0027), against the development entry of the server (apps/server/src/e2e.ts): a fake
 // platform with two databases, a bucket in memory, and a fake agent that writes its signed state. An agent installed
-// from the page of a database, its key made in the browser; the database protected, the restart agreed to; then
+// from the page of a database, its key made in the browser; the database protected, one confirmation for both; then
 // deactivated. No request carries the agent's key in clear but the one that hands it over for the procedure. Between
 // the two, the database is restored to a minute of its window and the restored database discarded (docs/adr/0033).
+// All of it at the strict level (docs/adr/0054), where each gesture asks for a passkey: simple.spec.ts plays the other.
 
 test.describe.configure({ mode: "serial" });
 
@@ -84,15 +85,7 @@ async function resumeUntilFinished(): Promise<void> {
 }
 
 test("sets up the installation: keys, storage, and the platform key handed over", async () => {
-  await page.goto("/setup");
-  await page.getByLabel(m.setup.tokenLabel).fill(SETUP_TOKEN);
-  await page.getByLabel(m.setup.nameLabel).fill("Ada Lovelace");
-  await page.getByRole("button", { name: m.setup.submit }).click();
-  await expect(page.getByTestId("recovery-codes").locator("code")).toHaveCount(10);
-  await page.getByLabel(m.recoveryCodes.confirm).check();
-  await page.getByRole("button", { name: m.recoveryCodes.continue }).click();
-  await finishKeySetup(page, m);
-  masterKeyFile = await finishMasterKey(page, m);
+  masterKeyFile = (await firstVisit(page, m)).text;
 
   await page.goto("/settings");
   await page.getByLabel(m.settings.endpoint, { exact: true }).fill("https://storage.example.invalid");
@@ -151,11 +144,10 @@ test("asks for the master key in a window to install an agent while Pitrus does 
     .locator('[data-platform-database="orders"]')
     .getByRole("link", { name: m.databases.protect })
     .click();
-  await expect(page.getByText(m.protect.masterKeyAsked)).toBeVisible();
-  const install = page.getByRole("button", { name: m.protect.install });
-  await install.click();
-  // The window asks for the key and says why; cancelled, it installs nothing.
-  const window = page.getByRole("dialog", { name: m.protect.masterKeyTitle });
+  const submit = page.getByRole("button", { name: m.protect.submit });
+  await submit.click();
+  // The window that says what the protection does asks for the key and says why; cancelled, it installs nothing.
+  const window = page.getByRole("dialog", { name: format(m.protect.title, { name: "orders" }) });
   await expect(window).toBeVisible();
   await expect(window.getByText(m.protect.masterKeyHint)).toBeVisible();
   await expectAccessible(page);
@@ -163,19 +155,22 @@ test("asks for the master key in a window to install an agent while Pitrus does 
   await expect(window).toHaveCount(0);
   await expect(page).toHaveURL(/\/protect$/u);
   // The key of another installation: refused, and no procedure starts.
-  await install.click();
+  await submit.click();
   const other = await ageStreamEncryption.generateKeyPair();
-  await window.getByLabel(m.masterKeyInput.pasteLabel).fill(fileOf(other, new Date()));
-  await window.getByRole("button", { name: m.protect.install }).click();
+  await window
+    .getByLabel(m.masterKeyInput.pasteLabel)
+    .fill(rescueFile(other, [], new Date(), { intro: "", codes: "", masterKey: "" }));
+  await window.getByTestId("protect-confirm").click();
   await expect(page.getByRole("alert")).toHaveText(m.errors.wrong_master_key);
   await expect(page).toHaveURL(/\/protect$/u);
+  await window.getByRole("button", { name: m.kit.cancel }).click();
   // The right key, but a passkey without PRF: cancelled, the passphrase leaves the window open with the key given.
   await setPassphrase(page, m, PASSPHRASE);
   await page.goBack();
   await withholdPrf(page);
-  await install.click();
+  await submit.click();
   await window.getByLabel(m.masterKeyInput.pasteLabel).fill(masterKeyFile);
-  await window.getByRole("button", { name: m.protect.install }).click();
+  await window.getByTestId("protect-confirm").click();
   await cancelPassphraseOver(page, m, window, "button");
   await expect(window.getByLabel(m.masterKeyInput.pasteLabel)).toHaveValue(masterKeyFile);
   await window.getByRole("button", { name: m.kit.cancel }).click();
@@ -194,7 +189,7 @@ test("asks for the master key in a window to install an agent while Pitrus does 
   await expect(page.getByTestId("master-key-state")).toHaveText(m.settings.masterKeyKept);
 });
 
-test("installs the agent of a database's server, its key made in the browser", async () => {
+test("protects a database: first the agent of its server, its key made in the browser", async () => {
   await page.getByRole("navigation", { name: m.nav.label }).getByRole("link", { name: m.nav.databases }).click();
   const platform = page.getByTestId("platform-databases");
   await expect(platform.locator("[data-platform-database]")).toHaveCount(3);
@@ -209,21 +204,23 @@ test("installs the agent of a database's server, its key made in the browser", a
   await platform.locator('[data-platform-database="orders"]').getByRole("link", { name: m.databases.protect }).click();
 
   await expect(page.getByRole("heading", { name: format(m.protect.title, { name: "orders" }) })).toBeVisible();
-  await expect(page.getByText(m.protect.agentNone)).toBeVisible();
+  await expect(page.getByText(m.protect.agentWithProtection)).toBeVisible();
+  await expect(page.getByLabel(m.protect.version)).toHaveValue("1");
   await expectAccessible(page);
-  await page.getByRole("button", { name: m.protect.install }).click();
+  // One confirmation says all that happens: the agent, and the restart of the database.
+  await page.getByRole("button", { name: m.protect.submit }).click();
+  const dialog = page.getByRole("dialog");
+  for (const text of [m.protect.confirmAgent, m.protect.confirmRestart, m.procedure.noticeConnectionStrings]) {
+    await expect(dialog.getByText(text)).toBeVisible();
+  }
+  await expectAccessible(page);
+  await dialog.getByTestId("protect-confirm").click();
 
+  // Confirmed there, the installation starts as its page opens.
   await expect(page.getByText(m.procedure.kindInstall, { exact: true })).toBeVisible();
-  await procedureReaches(m.procedure.stateReady);
-  // Before it is started, its first step is the next one, not one in progress.
-  const first = page.getByTestId("procedure-steps").getByRole("listitem").first();
-  await expect(first).toHaveClass(/ui-step--next/u);
-  await expect(first).toContainText(m.kit.stepNext);
-  await expect(page.locator(".ui-step--current")).toHaveCount(0);
-  await expectAccessible(page);
-  await page.getByTestId("procedure-run").click();
   await procedureReaches(m.procedure.stateWaiting);
   await resumeUntilFinished();
+  await expectAccessible(page);
 
   // The agent's key went sealed for the administrators, and in clear only to be held for the procedure.
   const install = sent.find((request) => request.path === "POST /api/agents");
@@ -234,17 +231,10 @@ test("installs the agent of a database's server, its key made in the browser", a
   ]);
 });
 
-test("protects the database once the restart is agreed to", async () => {
-  await page.getByRole("link", { name: m.procedure.next }).click();
-  await expect(page.getByText(m.protect.agentReady)).toBeVisible();
-  // The agent's service, named for its identifier, the word `agent` once.
-  await expect(page.getByText(/^pitrus-agent-[a-z2-7]{10}$/u)).toBeVisible();
-  await expect(page.getByLabel(m.protect.version)).toHaveValue("1");
-  await page.getByRole("button", { name: m.protect.submit }).click();
-
-  await expect(page.getByText(m.procedure.kindActivate, { exact: true })).toBeVisible();
-  await page.getByTestId("procedure-run").click();
-  await procedureReaches(m.procedure.stateUnconfirmed);
+test("goes on to the protection it was asked with, its restart agreed to once", async () => {
+  // At the strict level, the protection takes a passkey of its own: a button leads to it.
+  await protectNext(page, m);
+  await procedureReaches(m.procedure.stateWaiting);
   // One procedure at a time on an agent: protecting another database of its server leads to the one in progress.
   const inProgress = page.url();
   await page.goto("/databases");
@@ -254,15 +244,15 @@ test("protects the database once the restart is agreed to", async () => {
     .getByRole("link", { name: m.databases.protect })
     .click();
   await expect(page.getByText(m.protect.agentReady)).toBeVisible();
+  // The agent's service, named for its identifier, the word `agent` once.
+  await expect(page.getByText(/^pitrus-agent-[a-z2-7]{10}$/u)).toBeVisible();
   await page.getByRole("button", { name: m.protect.submit }).click();
+  // The agent is there: the confirmation does not speak of installing it.
+  await expect(page.getByRole("dialog").getByText(m.protect.confirmAgent)).toHaveCount(0);
+  await page.getByRole("dialog").getByTestId("protect-confirm").click();
   await expect(page.getByRole("alert").filter({ hasText: m.errors.agent_busy })).toBeVisible();
   await page.getByTestId("busy-procedure").click();
   await expect(page).toHaveURL(inProgress);
-  await expect(page.getByText(m.procedure.noticeRestart)).toBeVisible();
-  await expect(page.getByTestId("procedure-run")).toBeDisabled();
-  await page.getByLabel(m.procedure.agree).check();
-  await page.getByTestId("procedure-run").click();
-  await procedureReaches(m.procedure.stateWaiting);
   await resumeUntilFinished();
   await expectAccessible(page);
   await expect(page.getByTestId("procedure-note")).toHaveText(
@@ -302,6 +292,9 @@ test("restores the database to a minute of its window, confirmed in local time a
   await expect(page.getByRole("heading", { name: format(m.restoreDatabase.title, { name: "orders" }) })).toBeVisible();
   // The fake agent wrote two chains, with ten minutes of log lost between them: the window shows the gap.
   await expect(page.getByTestId("restore-window").getByText(m.restoreDatabase.gapNote)).toHaveCount(1);
+  // No minute is proposed: the latest one is often after the mistake.
+  await expect(page.getByText(m.restoreDatabase.chooseMinute)).toBeVisible();
+  await expect(page.getByTestId("restore-submit")).toBeDisabled();
   await expectAccessible(page);
 
   // A minute in the gap is refused here, before anything is planned.
@@ -328,9 +321,8 @@ test("restores the database to a minute of its window, confirmed in local time a
   await expectAccessible(page);
   await dialog.getByTestId("restore-confirm").click();
 
+  // Confirmed, it starts by itself.
   await expect(page.getByText(m.procedure.kindRestore, { exact: true })).toBeVisible();
-  await procedureReaches(m.procedure.stateReady);
-  await page.getByTestId("procedure-run").click();
   await procedureReaches(m.procedure.stateFinished);
   // What the restored database holds, read from its summary task, and where it runs.
   const summary = page.getByTestId("restore-summary");
@@ -379,7 +371,6 @@ test("keeps the restored database longer, then discards it once its name is type
   await confirm.click();
 
   await expect(page.getByText(m.procedure.kindDiscard, { exact: true })).toBeVisible();
-  await page.getByTestId("procedure-run").click();
   await procedureReaches(m.procedure.stateFinished);
   await expect(page.getByText(m.procedure.discardDone)).toBeVisible();
   await page.getByRole("link", { name: m.procedure.toDatabases }).click();
@@ -396,6 +387,7 @@ test("asks for the passphrase in front of the confirmation of a restore, on a co
   const confirmation = page.getByRole("dialog", { name: format(m.restoreDatabase.confirmTitle, { name: "orders" }) });
   const unlock = page.getByRole("dialog", { name: m.unlock.title });
   const computer = page.viewportSize() ?? { width: 1280, height: 720 };
+  await page.locator(".ui-datetime .ui-chip").first().click();
   for (const [size, how] of [
     [computer, "Escape"],
     [{ width: 390, height: 844 }, "button"],
@@ -430,7 +422,6 @@ test("deactivates the database, keeping its settings", async () => {
   await dialog.getByRole("button", { name: m.databases.deactivateConfirm }).click();
 
   await expect(page.getByText(m.procedure.kindDeactivate, { exact: true })).toBeVisible();
-  await page.getByTestId("procedure-run").click();
   await procedureReaches(m.procedure.stateWaiting);
   // The page checks the wait by itself, without a key and without a click, and the procedure goes on once it is over.
   await expect(page.getByTestId("procedure-state")).toHaveText(m.procedure.stateFinished, { timeout: 25_000 });

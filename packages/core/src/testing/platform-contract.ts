@@ -286,6 +286,27 @@ export const platformContract: readonly ContractCheck<PlatformContractSubject>[]
     },
   },
   {
+    name: "renames a database, whose host name, start-up, data and state stay",
+    async run(subject) {
+      const before = await subject.session.readDatabase({ ref: subject.existing });
+      ensure(before !== undefined, "The database the key sees cannot be read.");
+      const name = `Renamed ${subject.unique}`;
+      await withCleanUp(async () => {
+        const outcome = await subject.session.renameDatabase(subject.existing, name);
+        ensure(outcome === "renamed", `The rename answers ${outcome}.`);
+        const after = await subject.session.readDatabase({ ref: subject.existing });
+        ensure(after?.name === name, "The details do not give the new name.");
+        const listed = (await subject.session.listDatabases()).find((database) => database.ref === subject.existing);
+        ensure(listed?.name === name, "The listing does not give the new name.");
+        const kept = ({ host, port, startup, dataVolumes, status }: DatabaseDetails) =>
+          JSON.stringify({ host, port, startup, dataVolumes, status });
+        ensure(kept(after) === kept(before), "The rename changed more than the name.");
+      }, [() => subject.session.renameDatabase(subject.existing, before.name)]);
+      const again = await subject.session.readDatabase({ ref: subject.existing });
+      ensure(again?.name === before.name, "The database did not take its first name back.");
+    },
+  },
+  {
     name: "refuses to delete a database Pitrus did not create, or to take over one that has a Pitrus name",
     async run(subject) {
       const deletion = await subject.session.observe({ kind: "delete-database", database: { ref: subject.existing } });

@@ -13,6 +13,7 @@ import {
   copyBackPlan,
   type DatabaseDetails,
   type DatabaseHandle,
+  type DatabaseRef,
   type DatabaseSummary,
   type PlatformRelease,
   type ServerSummary,
@@ -26,6 +27,7 @@ import {
   type ProcedureId,
   type ProcedureProgress,
   type ProcedureResult,
+  type RenameOutcome,
   type ResourceName,
   runProcedure,
   type StepOutcome,
@@ -180,6 +182,10 @@ export class ReadingSession implements PlatformSession {
 
   readDatabase(database: DatabaseHandle): Promise<DatabaseDetails | undefined> {
     return this.session.readDatabase(database);
+  }
+
+  renameDatabase(database: DatabaseRef, name: string): Promise<RenameOutcome> {
+    return this.session.renameDatabase(database, name);
   }
 
   readDatabaseLogs(database: DatabaseHandle, lines: number): Promise<readonly string[]> {

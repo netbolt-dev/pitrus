@@ -1,5 +1,5 @@
 ---
-sourceHash: 5a5682ab1e7d1a0b
+sourceHash: 12ee3f0473559476
 ---
 
 # Restaurar una base de datos a un minuto {#restore-a-database-to-a-minute}
@@ -26,11 +26,17 @@ sus aplicaciones.
 
 ## 1. Elegir la base de datos {#1-choose-the-database}
 
-En Pitrus, abra **Bases de datos** y haga clic en **Restaurar** en la fila de la base de datos protegida. Se abre la
-página **Restaurar**.
+En Pitrus, haga clic en **Restaurar** en la fila de la base de datos, en la **Vista general** o en **Bases de datos**.
+Se abre la página **Restaurar**. Bajo su título, da la ubicación de la base de datos, su proyecto y su entorno en
+Dokploy: compruébela cuando dos bases de datos tienen el mismo nombre.
 
-Con una clave, Pitrus necesita la clave de Dokploy para restaurar: si no la tiene, la página lo indica, y la operación
-la pide.
+Una base de datos protegida por Pitrus 1.0.1 o una versión anterior muestra en su lugar su nombre interno en Dokploy,
+hasta que Pitrus lee su ubicación: abra **Bases de datos**, y abra allí la clave de Dokploy si la página la pide.
+
+Hasta que termina la primera copia completa, la página indica que la primera copia está en curso, o que el primer minuto
+estará listo unos minutos después. Se actualiza sola: déjela abierta, o vuelva más tarde.
+
+Con una clave desechable, pegue primero una en **Ajustes**, **Acceso a Dokploy**: la página lo indica si falta.
 
 ## 2. Elegir el minuto {#2-choose-the-minute}
 
@@ -41,14 +47,14 @@ enviado: en una base de datos con mucha actividad, con menos de un minuto de ret
 último minuto en que se escribió algo. Cada tramo empieza en el minuto siguiente al final de su copia. La ventana se lee
 al abrir la página: recargue la página para ver los últimos minutos.
 
-1. **Minuto al que restaurar**: elija el **Día** y la **Hora**, en la hora de su dispositivo. La página propone el
-   último minuto de la ventana: cámbielo por el minuto que desee, escribiéndolo, en el calendario y las columnas de
-   horas y minutos, o con un atajo (**ayer, a la misma hora** entre ellos). El calendario atenúa en gris los días que
-   ninguna copia cubre, y marca con un punto un día con un hueco. Un minuto dentro de un hueco se rechaza: la página
-   ofrece el minuto anterior y el minuto siguiente. El día en que se atrasa el reloj, una hora que se repite le pide
-   elegir cuál de las dos; una hora que el reloj se salta no existe.
-2. Si Pitrus no guarda la clave maestra, proporcione el archivo de la clave maestra: abre las claves de cadena y se
-   queda en su navegador.
+1. **Minuto al que restaurar**: elija un minuto anterior al problema, en la hora de su dispositivo. La página no propone
+   ninguno, ya que el último suele ser posterior al error: use un atajo (hace unos minutos, hace una hora, **ayer, a la
+   misma hora**), escriba el **Día** y la **Hora**, o elíjalos en el calendario y las columnas de horas y minutos. El
+   calendario atenúa en gris los días que ninguna copia cubre, y marca con un punto un día con un hueco. Un minuto
+   dentro de un hueco se rechaza: la página ofrece el minuto anterior y el minuto siguiente. El día en que se atrasa el
+   reloj, una hora que se repite le pide elegir cuál de las dos; una hora que el reloj se salta no existe.
+2. Si Pitrus no guarda la clave maestra, proporcione el archivo de rescate: su clave maestra abre las claves de cadena y
+   se queda en su navegador.
 3. En modo manual, escriba la **Contraseña principal** de la original: la base de datos restaurada la recibe, y Pitrus
    la guarda solo para esta sesión.
 4. **Opciones avanzadas**, **Imagen de la base de datos restaurada**: opcional. La de la original por defecto; indique
@@ -57,22 +63,24 @@ al abrir la página: recargue la página para ver los últimos minutos.
    una de las imágenes que Pitrus restaura, listadas en [Proteger una base de datos](protect.md).
 5. Haga clic en **Restaurar a este minuto**.
 
-La confirmación muestra el minuto en la hora de su dispositivo y el mismo minuto en UTC. Compruebe ambos y luego haga
-clic en **Restaurar**.
+La confirmación muestra la ubicación de la base de datos, el minuto en la hora de su dispositivo y el mismo minuto en
+UTC. Compruébelos y luego haga clic en **Restaurar**. La restauración empieza de inmediato.
 
 ## 3. Seguir la restauración {#3-follow-the-restore}
 
-Cuando hace clic en **Restaurar**, su navegador abre con la clave maestra (desbloqueada por su llave de acceso, o desde
-el archivo que proporcionó) las claves de cadena que necesita la restauración, y las entrega al servidor, que las
-guarda en memoria durante 15 minutos como máximo y las olvida, en todas las sesiones, en cuanto se han leído las copias
-o se ha limpiado la restauración.
+Cuando hace clic en **Restaurar**, su navegador abre con la clave maestra las claves de cadena que necesita la
+restauración, y las entrega al servidor, que las guarda en memoria durante 15 minutos como máximo y las olvida, en todas
+las sesiones, en cuanto se han leído las copias o se ha limpiado la restauración. En el nivel simple, no se pide nada
+más: usted abrió sus claves al iniciar sesión. En el nivel estricto, su llave de acceso las abre (consulte
+[con qué frecuencia pide Pitrus sus claves](install.md#7-choose-how-often-pitrus-asks-for-your-keys)). Si Pitrus no
+guarda la clave maestra, proviene del archivo que usted proporcionó.
 
-La página de la operación, **Restauración de una base de datos**, se abre en **Lista**, con los pasos anteriores: haga
-clic en **Comenzar**, y la página sigue el avance por sí sola. Una vez **Terminada**, muestra también la base de datos
-restaurada, la original y el minuto en UTC.
+La página de la operación, **Restauración de una base de datos**, sigue por sí sola el avance de los pasos anteriores.
+Una vez **Terminada**, muestra también la base de datos restaurada, la original y el minuto en UTC.
 
-Si el servidor ya no tiene las claves de cadena cuando hay que leer las copias (pasaron los 15 minutos, o el servidor
-se reinició), la página muestra **Abrir las claves de cadena**: haga clic en ese botón y luego en **Reanudar**.
+Si el servidor ya no tiene una clave cuando un paso la necesita (pasaron los 15 minutos, o el servidor se reinició), en
+el nivel simple el navegador vuelve a dársela por sí solo, mientras la página esté abierta. En el nivel estricto, la
+página la pide: **Abrir las claves de cadena**, y luego **Reanudar**.
 
 Si un trabajo falla, la página lo indica, y sus logs en Dokploy dicen por qué. **Limpiar** quita lo que creó la
 restauración, y luego puede empezar una nueva (con otra imagen en las opciones avanzadas, si la imagen se rechazó). Si
@@ -100,8 +108,8 @@ parte no se pudo leer, la página indica que el resumen está incompleto: mire l
 
 ## 5. Conservarla o descartarla {#5-keep-or-discard-it}
 
-**Bases de datos** enumera cada base de datos restaurada en **Restauradas**, con la base de datos y el minuto desde
-los que se restauró (**Restaurada desde … · a las …**), y la fecha hasta la que Pitrus propone conservarla
+**Bases de datos** enumera cada base de datos restaurada en **Restauradas**, con la base de datos de la que procede, su
+ubicación, y el minuto al que se restauró (**Restaurada desde … · a las …**), y la fecha hasta la que Pitrus propone conservarla
 (**Conservada hasta el …**, una semana después de la restauración). No se elimina nada en esa fecha: una fecha pasada
 solo se señala. Su menú **Más acciones** (los tres puntos) ofrece **Ver la restauración**, que vuelve a abrir la
 página de su restauración y su resumen, y **Conservar 7 días más**, que aplaza la fecha. Una base de datos restaurada
@@ -116,8 +124,8 @@ restaurada para confirmar, haga clic en **Descartar la base de datos restaurada*
 > Un descarte no se puede deshacer. Tras una [redirección](switch-over.md#repoint), la base de datos restaurada es la
 > **Base de datos de trabajo** de sus aplicaciones: descartarla elimina sus datos. Su confirmación lo indica.
 
-La página de la operación, **Descarte de una base de datos restaurada**, se abre en **Lista**: haga clic en
-**Comenzar**. Su único paso, **Base de datos restaurada eliminada con sus datos**, abarca lo que sigue.
+La página de la operación, **Descarte de una base de datos restaurada**, sigue su único paso, **Base de datos restaurada
+eliminada con sus datos**, que abarca lo que sigue.
 
 En Dokploy, un descarte detiene la base de datos restaurada, vacía su volumen con un trabajo, elimina el trabajo y
 luego elimina la base de datos. Un descarte ya empezado no se puede limpiar: se reanuda hasta que termina.
@@ -125,18 +133,18 @@ luego elimina la base de datos. Un descarte ya empezado no se puede limpiar: se 
 ## Practicar una restauración {#practise-a-restore}
 
 Una restauración que usted ha practicado es una restauración con la que puede contar. Un ensayo pone a prueba todo el
-camino: las copias en el bucket, la clave maestra (desbloqueada por su llave de acceso, o el archivo que usted guarda),
-el acceso a Dokploy, y la versión de Dokploy que usa. Un fallo aparece entonces en un día tranquilo, no en plena
+camino: las copias en el bucket, la clave maestra (que Pitrus guarda sellada, o en el archivo que usted guarda), el
+acceso a Dokploy, y la versión de Dokploy que usa. Un fallo aparece entonces en un día tranquilo, no en plena
 emergencia.
 
 Practique con regularidad, por ejemplo cada mes, y después de cada actualización de Pitrus o de Dokploy: una versión de
 Dokploy puede cambiar aquello en lo que se apoyan las operaciones (consulte las
 [versiones de Dokploy compatibles](dokploy-versions.md)).
 
-1. En **Bases de datos**, haga clic en **Restaurar** en una base de datos protegida. Conserve el minuto que propone la
-   página, el último de la ventana, o elija otro minuto reciente.
-2. Haga clic en **Restaurar a este minuto**, compruebe el minuto, haga clic en **Restaurar** y luego en **Comenzar**.
-   Siga la restauración hasta que esté **Terminada**, como en el [paso 3](#3-follow-the-restore).
+1. En **Bases de datos**, haga clic en **Restaurar** en una base de datos protegida, y elija un minuto reciente con un
+   atajo.
+2. Haga clic en **Restaurar a este minuto**, compruebe el minuto y luego haga clic en **Restaurar**. Siga la
+   restauración hasta que esté **Terminada**, como en el [paso 3](#3-follow-the-restore).
 3. Compruebe la base de datos restaurada, como en el [paso 4](#4-check-the-restored-database): las tablas y sus filas
    en **Lo que contiene la base de datos restaurada**, y luego una consulta propia en su terminal. Las filas más
    recientes deberían detenerse en el minuto que usted eligió.

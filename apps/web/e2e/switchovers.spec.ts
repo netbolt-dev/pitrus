@@ -5,12 +5,12 @@ import { fr } from "../src/i18n/fr.ts";
 import type { Messages } from "../src/i18n/messages.ts";
 import { expectAccessible } from "./accessibility.ts";
 import { addAuthenticator } from "./authenticator.ts";
-import { languageOf, PLATFORM_KEY, portOf, SETUP_TOKEN } from "./settings.ts";
-import { chooseInRowMenu, finishKeySetup, finishMasterKey } from "./steps.ts";
+import { languageOf, PLATFORM_KEY, portOf } from "./settings.ts";
+import { chooseFiveMinutesAgo, chooseInRowMenu, confirmProtection, firstVisit, protectNext } from "./steps.ts";
 
 // The switchovers of a restored database (docs/adr/0037), against the development entry of the server
 // (apps/server/src/e2e.ts): a fake platform, a bucket in memory, a fake agent. `orders` is protected with a sealed key,
-// then restored to its latest minute. The restored database is copied back into it: a check that changes nothing,
+// then restored to a minute. The restored database is copied back into it: a check that changes nothing,
 // what it found, the warnings, the original's name typed, and the applications stopped then restarted by the person.
 // Then the applications are pointed at it: the original abandoned and stopped, the copy protected as the working
 // database, which is discarded at the end, the agent letting it go first.
@@ -130,16 +130,9 @@ async function confirmByName(confirmLabel: string, slowReload = false): Promise<
   await expect(dialog).toHaveCount(0);
 }
 
-test("protects `orders` with a sealed key, then restores it to its latest minute", async () => {
+test("protects `orders` with a sealed key, then restores it to a minute", async () => {
   test.setTimeout(120_000);
-  await page.goto("/setup");
-  await page.getByLabel(m.setup.tokenLabel).fill(SETUP_TOKEN);
-  await page.getByLabel(m.setup.nameLabel).fill("Ada Lovelace");
-  await page.getByRole("button", { name: m.setup.submit }).click();
-  await page.getByLabel(m.recoveryCodes.confirm).check();
-  await page.getByRole("button", { name: m.recoveryCodes.continue }).click();
-  await finishKeySetup(page, m);
-  await finishMasterKey(page, m);
+  await firstVisit(page, m);
 
   await page.goto("/settings");
   await page.getByLabel(m.settings.endpoint, { exact: true }).fill("https://storage.example.invalid");
@@ -166,23 +159,18 @@ test("protects `orders` with a sealed key, then restores it to its latest minute
     .locator('[data-platform-database="orders"]')
     .getByRole("link", { name: m.databases.protect })
     .click();
-  await page.getByRole("button", { name: m.protect.install }).click();
-  await page.getByTestId("procedure-run").click();
-  await goOnUntilFinished();
-  await page.getByRole("link", { name: m.procedure.next }).click();
   await expect(page.getByLabel(m.protect.version)).toHaveValue("1");
-  await page.getByRole("button", { name: m.protect.submit }).click();
-  await page.getByTestId("procedure-run").click();
-  await page.getByLabel(m.procedure.agree).check();
-  await page.getByTestId("procedure-run").click();
+  await confirmProtection(page, m);
+  await expect(page.getByText(m.procedure.kindInstall, { exact: true })).toBeVisible();
+  await goOnUntilFinished();
+  await protectNext(page, m);
   await goOnUntilFinished();
 
   await page.getByRole("link", { name: m.procedure.toDatabases }).click();
   await page.getByTestId("databases").getByRole("link", { name: m.databases.restore }).click();
-  await page.getByTestId("restore-submit").click();
+  await chooseFiveMinutesAgo(page, m);
   await page.getByRole("dialog").getByTestId("restore-confirm").click();
   await expect(page.getByText(m.procedure.kindRestore, { exact: true })).toBeVisible();
-  await page.getByTestId("procedure-run").click();
   await procedureReaches(m.procedure.stateFinished);
 });
 
@@ -284,7 +272,6 @@ test("discards the working database, the agent letting it go first", async () =>
   await dialog.getByRole("button", { name: m.databases.discardConfirm }).click();
 
   await expect(page.getByText(m.procedure.kindDiscard, { exact: true })).toBeVisible();
-  await page.getByTestId("procedure-run").click();
   await goOnUntilFinished();
   await expect(page.getByText(m.procedure.discardDone)).toBeVisible();
   await page.getByRole("link", { name: m.procedure.toDatabases }).click();

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { gapsOf, inWindow, iso, minuteRanges } from "./restore-window.js";
+import { firstMinuteAfter, gapsOf, inWindow, iso, minuteRanges } from "./restore-window.js";
 
 // The restore window to the minute (docs/adr/0033): the picker's bounds, the gaps shown, the minutes refused.
 
@@ -31,6 +31,10 @@ describe("the restore window, to the minute", () => {
     expect(inWindow(ranges, "2026-12-20T09:31:00.000Z")).toBe(false);
     expect(inWindow(ranges, "2026-12-20T09:45:00.000Z")).toBe(true);
     expect(inWindow(ranges, "2026-12-20T09:46:30.000Z")).toBe(false);
+  });
+
+  it("says about when the first minute can be restored, a few minutes after the first copy", () => {
+    expect(iso(firstMinuteAfter("2026-12-20T09:00:20.000Z"))).toBe("2026-12-20T09:05:00.000Z");
   });
 
   it("shows no gap between ranges a minute apart", () => {

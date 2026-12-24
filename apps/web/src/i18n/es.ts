@@ -145,6 +145,7 @@ export const es: Messages = {
     account: "Mi cuenta",
     settings: "Ajustes",
     signOut: "Cerrar sesión",
+    lockAndSignOut: "Bloquear y cerrar sesión",
     signedInAs: "Sesión de {name}",
     goTo: "Ir a",
     menu: "Menú",
@@ -253,6 +254,8 @@ export const es: Messages = {
     },
     unknown: "Sin informar",
     restore: "Restauración",
+    restoreAction: "Restaurar",
+    restoreName: "Restaurar {name}",
     windowNone: "Aún no: se abre al final de la primera copia completa.",
     never: "Nunca",
     restoreUnchecked: "Sin comprobar: Pitrus la comprueba cuando tiene una clave de la plataforma.",
@@ -391,7 +394,7 @@ export const es: Messages = {
     passphraseRemoved: "La frase de contraseña se ha quitado.",
     resetTitle: "¿No puede desbloquear sus claves?",
     resetHint:
-      "Las claves selladas para usted se pierden: un administrador se las vuelve a compartir, o usted aporta el archivo de la clave maestra.",
+      "Las claves selladas para usted se pierden: un administrador se las vuelve a compartir, o usted aporta la clave maestra.",
     resetWord: "reemplazar",
     reset: "Reemplazar mi clave de cuenta",
     resetDone: "Su clave de cuenta se ha reemplazado.",
@@ -412,7 +415,7 @@ export const es: Messages = {
     resetOpen: "Sustituir mi clave de cuenta…",
     resetDialogTitle: "Sustituir su clave de cuenta",
     resetDialogIntro:
-      "Las claves selladas para usted se pierden, y es irreversible. Un administrador se las vuelve a compartir, o usted aporta el archivo de la clave maestra.",
+      "Las claves selladas para usted se pierden, y es irreversible. Un administrador se las vuelve a compartir, o usted aporta la clave maestra.",
   },
   keySetup: {
     title: "Proteger sus claves",
@@ -437,31 +440,74 @@ export const es: Messages = {
     usePasskey: "Usar mejor mi llave de acceso",
   },
   masterKey: {
-    title: "Guardar la clave maestra",
-    intro:
-      "Cada copia se cifra para ella. Sin su clave privada, ninguna copia se puede leer, ni por usted ni por nadie.",
     publicKey: "Clave pública",
-    download: "Descargar la clave maestra",
-    downloaded: "Descargada",
-    confirm: "He guardado la clave maestra fuera de este servidor",
     keepTitle: "Para restaurar",
     keepSealed: "Pitrus la guarda sellada",
     keepSealedHint:
-      "Una restauración solo pide su llave de acceso. El servidor guarda la clave sellada para cada administrador, sin poder abrirla.",
+      "Una restauración no pide este archivo. El servidor guarda la clave sellada para cada administrador, sin poder abrirla.",
     provide: "Aporto el archivo en cada restauración",
     provideHint: "Nada en el servidor abre las copias, pero cada restauración y cada nuevo agente piden el archivo.",
-    finish: "Terminar",
     uncertified:
       "Sin certificado, no se hace ninguna copia de seguridad de la herramienta. La vista general le propone certificarla.",
-    toOverview: "Ir a la vista general",
     provideAgain: "Demuestre que la ha guardado: proporcione el archivo que descargó.",
-    leaveWarning:
-      "Esta clave solo existe en esta página. Salir de ella crea una nueva, y este archivo ya no abriría nada.",
-    storeTitle: "Guarde la clave fuera de este servidor",
-    storeHint: "En un gestor de contraseñas, en un disco sin conexión, o impresa en una caja fuerte.",
+    storeHint: "En un gestor de contraseñas, en un disco sin conexión, o impreso en una caja fuerte.",
     recommended: "Recomendado",
     keptTitle: "Clave maestra conservada",
     uncertifiedIntro: "Pero esta instalación no pudo certificarse para sus copias de seguridad.",
+  },
+  rescueFile: {
+    title: "Conserve su archivo de rescate",
+    intro: "Un solo archivo, para el día en que se pierda algo.",
+    useCodes: "Su llave de acceso se pierde: sus códigos de recuperación inician su sesión.",
+    useMasterKey: "El servidor se pierde: su clave maestra lee sus copias.",
+    warning: "Quien encuentre este archivo puede iniciar sesión y leer sus copias. Guárdelo fuera de este servidor.",
+    newCodes:
+      "Los códigos de recuperación creados con su cuenta se han perdido. Este archivo recibe otros nuevos, que los sustituyen: antes se pide su llave de acceso.",
+    download: "Descargar el archivo de rescate",
+    downloadAgain: "Descargar de nuevo",
+    stay: "Termine este paso antes de salir de la página: hasta entonces, este archivo no abre nada.",
+    confirm: "He guardado este archivo fuera de este servidor",
+    options: "Opciones avanzadas",
+    continue: "Continuar",
+    passkeyHint: "Su llave de acceso lo confirma.",
+    fileIntro:
+      "Archivo de rescate de Pitrus ({address}). Quien lo tenga puede iniciar sesión y leer las copias: guárdelo fuera del servidor.",
+    fileCodes: "Códigos de recuperación: cada uno inicia su sesión una vez, si pierde su llave de acceso.",
+    fileMasterKey: "Clave maestra: lee las copias, si se pierde el servidor. Pitrus pide este archivo entero.",
+  },
+  firstSettings: {
+    title: "Sus ajustes",
+    intro:
+      "Dónde están sus bases de datos y dónde copiarlas. Después de esta página, podrá proteger su primera base de datos.",
+    keyHint: "Sellada en este navegador: el servidor la guarda sin poder leerla.",
+    otherAccess: "Otras formas de dar acceso",
+    storageOptions: "Opciones del almacenamiento",
+    alertTitle: "Canal de alertas (opcional)",
+    changeLater: "Podrá cambiar de opinión en los ajustes.",
+    submit: "Terminar la instalación",
+    passkeyHint: "Su llave de acceso lo confirma todo a la vez.",
+    later: "Más tarde",
+  },
+  keyOpening: {
+    title: "Apertura de las claves",
+    intro: "Con qué frecuencia Pitrus pide las claves, para todos los administradores.",
+    question: "¿Con qué frecuencia debe Pitrus pedirle sus claves?",
+    simple: "Simple",
+    advised: "Recomendado",
+    simpleHint: "Iniciar sesión abre sus claves. Restaurar y proteger ya no piden nada.",
+    simpleRisk:
+      "Quien use este ordenador abierto puede restaurar sus bases de datos, y copiar sus claves si sabe cómo. Bloquee su pantalla cuando se vaya. Eliminar una base de datos o cambiar las claves siempre pide su llave de acceso.",
+    strict: "Estricto",
+    strictHint: "Sus claves se cierran después de cada operación. Su llave de acceso se pide cada vez.",
+    strictPrice:
+      "Una llave de acceso en cada operación, y su frase de contraseña si su llave de acceso no puede abrir claves. Una operación interrumpida más de 15 minutos las pide de nuevo.",
+    remembers: "Este navegador las recuerda",
+    oneHour: "1 hora",
+    eightHours: "8 horas",
+    oneDay: "24 horas",
+    untilSignOut: "Hasta cerrar sesión (30 días como máximo)",
+    save: "Guardar la apertura de las claves",
+    lockNow: "Bloquear ahora",
   },
   toolBackup: {
     title: "Copias de seguridad de la herramienta",
@@ -472,7 +518,7 @@ export const es: Messages = {
     waitsForCertificate:
       "Empiezan una vez que la clave maestra certifica esta instalación, cosa que hace una sola vez, aquí o en la primera visita.",
     certify: "Certificar con la clave maestra",
-    certifyWithFile: "Proporcionar el archivo de la clave maestra",
+    certifyWithFile: "Proporcionar la clave maestra",
     state: "Estado",
     failing: "Fallando desde el {time}",
     upToDate: "Al día",
@@ -568,7 +614,7 @@ export const es: Messages = {
     otherAddress3: "Desbloquee sus claves con su frase de contraseña, o pida a otro administrador que se las comparta.",
   },
   masterKeyInput: {
-    fileLabel: "Archivo de la clave maestra",
+    fileLabel: "Archivo de rescate, o de la clave maestra",
     pasteLabel: "O pegue la clave maestra",
   },
   unlock: {
@@ -599,7 +645,7 @@ export const es: Messages = {
       "Proteger una base de datos, restaurar e instalar un agente son operaciones en {platform}. Las copias y la supervisión no necesitan ninguna clave.",
     modeSealed: "Clave sellada",
     modeSealedHint:
-      "La clave de la cuenta de Pitrus en la plataforma, guardada sellada y desbloqueada por una llave de acceso durante una operación.",
+      "La clave de la cuenta de Pitrus en la plataforma, guardada sellada y abierta por sus claves durante una operación.",
     modeDisposable: "Clave desechable",
     modeDisposableHint:
       "Una clave de la cuenta de Pitrus en la plataforma, que usted crea en esa cuenta con una caducidad para una sola operación, y que pega en ese momento. Pitrus nunca la guarda.",
@@ -609,6 +655,11 @@ export const es: Messages = {
     panelHint:
       "Si Pitrus se ejecuta en el servidor de la plataforma, use {address}, su dirección dentro de la red de {platform}. Si no, su dirección https.",
     saveAccess: "Guardar el acceso",
+    erasesKeyAddress:
+      "La clave sellada se hizo para la dirección guardada. Guardar otra dirección la borra: tendrá que introducir la clave de nuevo.",
+    erasesKeyMode: "Guardar esta opción borra la clave sellada.",
+    keepSameKey: "Conservar la misma clave para esta dirección",
+    keepSameKeyHint: "Solo si es el mismo {platform} en otra dirección: la clave se envía a la dirección introducida.",
     saved: "Guardado.",
     keyTitle: "Clave de API",
     keySealedState: "Hay una clave sellada",
@@ -618,8 +669,9 @@ export const es: Messages = {
     sealKey: "Sellar esta clave",
     keySealedDone: "La clave está sellada.",
     handOverTitle: "Entregar para una operación",
-    handOverHint: "El servidor la guarda en memoria 15 minutos como máximo, solo para esta sesión.",
-    unlockAndHandOver: "Desbloquear y entregar",
+    handOverHint:
+      "Pitrus las necesita para actuar en {platform}. El servidor guarda la clave 15 minutos como máximo, en memoria, solo para esta sesión.",
+    unlockAndHandOver: "Abrir mis claves durante 15 minutos",
     disposableLabel: "Clave de API desechable",
     handOver: "Entregar esta clave",
     held: "Guardada por el servidor hasta {time}",
@@ -768,10 +820,18 @@ export const es: Messages = {
       "La plataforma está en la versión {release}, con la que esta versión de Pitrus no se ha verificado: una operación puede fallar a medio camino. No se rechaza nada, pero compruebe las versiones que Pitrus admite antes de actuar.",
     toSettings: "Ajustes de acceso a la plataforma",
     place: "Ubicación",
+    placeUnknown: "Ubicación desconocida: en su lugar se muestra el nombre interno de la base de datos en {platform}.",
+    placeUnknownKey: "Abra la clave de {platform} más abajo para leerla.",
     actions: "Acciones",
     protect: "Proteger",
     notProtected: "Sin proteger",
     deactivate: "Desactivar",
+    rename: "Renombrar",
+    renameTitle: "Renombrar {name}",
+    renameIntro:
+      "{platform} también mostrará este nombre. La base de datos no se reinicia, y sus aplicaciones se conectan a ella como antes.",
+    renameLabel: "Nombre nuevo",
+    renameConfirm: "Renombrar la base de datos",
     seeProcedure: "Ver la operación",
     deactivateTitle: "Desactivar {name}",
     deactivateIntro:
@@ -833,6 +893,8 @@ export const es: Messages = {
     noneManual: "Proteja una base de datos a mano para iniciar sus copias de seguridad.",
     keyTitle: "Clave de {platform} por entregar",
     keyText: "Pitrus lee las bases de datos de {platform} con su clave: entréguela en los ajustes del acceso.",
+    keySealedText:
+      "Pitrus lee las bases de datos de {platform} con su clave, que guarda sellada: su llave de acceso la abre.",
     accessSettings: "Ajustes del acceso",
     manualTitle: "Modo manual",
     manualText:
@@ -886,6 +948,8 @@ export const es: Messages = {
     agent: "Agente del servidor",
     agentNone:
       "Aún no se ejecuta ningún agente en este servidor. Instálelo primero: su clave se crea en este navegador y se certifica con la clave maestra.",
+    agentWithProtection: "Aún no se ejecuta ningún agente en este servidor: Pitrus lo instala con la protección.",
+    agentOptions: "Opciones del agente",
     agentInstalling: "El agente de este servidor se está instalando.",
     agentReady: "Instalado",
     heartbeat: "Dirección de señal de vida",
@@ -895,6 +959,10 @@ export const es: Messages = {
     install: "Instalar el agente",
     seeInstall: "Ver la instalación",
     submit: "Proteger la base de datos",
+    confirm: "Proteger",
+    confirmIntro: "Después, Pitrus copia esta base de datos de forma continua y puede restaurarla al minuto.",
+    confirmAgent: "Pitrus instala primero su agente en este servidor.",
+    confirmRestart: "La base de datos se reinicia una vez: sus conexiones se cortan un instante.",
     already: "Esta base de datos ya está protegida.",
     serverQuestion: "¿Es este servidor el de un agente instalado antes?",
     serverQuestionIntro:
@@ -911,6 +979,8 @@ export const es: Messages = {
     agentText: "Uno por servidor: respalda, cifra y firma sus bases de datos.",
     reasonBlocked: "Corrija primero la base de datos en {platform}.",
     reasonAgent: "Instale primero el agente.",
+    reasonInstalling: "Espere a que el agente esté instalado.",
+    reasonServer: "Diga primero cuál es este servidor.",
     reasonRisk: "Marque primero la casilla de arriba.",
     checkAgain: "Comprobar de nuevo",
     optionalHeartbeat: "opcional",
@@ -956,7 +1026,8 @@ export const es: Messages = {
     stateCleanedUp: "Limpiada",
     start: "Comenzar",
     resume: "Reanudar",
-    waitingHint: "Pitrus vuelve a mirar cada 15 segundos mientras esta página esté abierta.",
+    waitingHint:
+      "El agente da noticias una vez por minuto: cuente entre uno y dos minutos. Esta página se actualiza sola. Pasados cinco minutos, lea los logs del agente en {platform}.",
     noticeRestart: "El siguiente paso reinicia la base de datos: sus conexiones se cortan un momento.",
     noticeConnectionStrings:
       "Las aplicaciones llegan a la base de datos como antes: nada cambia en sus cadenas de conexión.",
@@ -1426,6 +1497,7 @@ export const es: Messages = {
     mainPasswordHint:
       "La base de datos restaurada recibe la contraseña principal de la original. Pitrus la guarda solo para esta sesión.",
     submit: "Restaurar a este minuto",
+    chooseMinute: "Elija un minuto anterior al problema.",
     confirmTitle: "Restaurar {name}",
     confirmIntro:
       "Pitrus crea una base de datos restaurada junto a la original, en su servidor, y la abre una vez reproducido el registro. La original no se toca.",
@@ -1451,8 +1523,14 @@ export const es: Messages = {
     protectingText: "Se podrá restaurar una vez terminada su protección.",
     unknownTitle: "Ventana de restauración desconocida",
     retry: "Reintentar",
-    emptyTitle: "Ningún minuto restaurable por ahora",
-    emptyText: "La ventana se abre al terminar la primera copia completa de {name}.",
+    emptyTitle: "Primera copia en curso",
+    emptyText:
+      "Pitrus copia {name} por primera vez: cuanto más grande es la base de datos, más tarda. Esta página se actualiza sola.",
+    copiedTitle: "Primera copia terminada, casi listo",
+    copiedText:
+      "La copia terminó a las {time}. El primer minuto restaurable estará listo hacia las {ready}. Esta página se actualiza sola.",
+    copiedSoon:
+      "La copia terminó a las {time}. El primer minuto restaurable estará listo en cualquier momento. Esta página se actualiza sola.",
     back: "Volver a las bases de datos",
     computerTitle: "Restaurar en un ordenador",
     computerManual:
@@ -1462,7 +1540,7 @@ export const es: Messages = {
     masterKeyTitle: "Clave maestra",
     mainPasswordFor:
       "La base de datos restaurada recibe la contraseña principal de {name}. Pitrus la guarda solo durante esta sesión.",
-    confirmPasskey: "Su passkey abre las claves de la restauración.",
+    confirmPasskey: "Su llave de acceso abre las claves de la restauración.",
     createdTextOwn:
       "Una base de datos restaurada junto a {name}, en el servidor de la plataforma. Pitrus propone conservarla 7 días y luego descartarla: nada se elimina sin usted.",
     silentReasonOwn: "el agente del servidor de la plataforma está en silencio",
@@ -1551,6 +1629,7 @@ export const es: Messages = {
       accountKeyReset: "Clave de cuenta reemplazada, y perdidas las claves selladas para ella",
       passphraseChanged: "Frase de contraseña cambiada",
       keysUnlocked: "Claves desbloqueadas",
+      keysReopened: "Claves abiertas, recordadas por el navegador",
       masterKeyCreatedKept: "Clave maestra creada, guardada sellada",
       masterKeyCreatedNotKept: "Clave maestra creada, no guardada",
       masterKeyKept: "Clave maestra guardada sellada desde ahora",
@@ -1567,6 +1646,8 @@ export const es: Messages = {
       storageChangedPitrusDeletes: "Almacenamiento cambiado, copias antiguas eliminadas por Pitrus",
       storageChangedKeepEverything: "Almacenamiento cambiado, no se elimina nada",
       alertChannelChanged: "Canal de alertas cambiado",
+      keyOpeningSimple: "Apertura de las claves en modo simple: iniciar sesión las abre",
+      keyOpeningStrict: "Apertura de las claves en modo estricto: una llave de acceso en cada operación",
       toolBackupCertified: "Copias de seguridad de la herramienta certificadas con la clave maestra",
       toolBackupRekeyed:
         "Una restauración en otro lugar retiró esta interfaz: una nueva clave para las copias de seguridad de la herramienta espera a certificarse con la clave maestra",
@@ -1591,6 +1672,7 @@ export const es: Messages = {
       agentServerMatched: "Agente asociado a su servidor, por la persona",
       agentServerMatchedAutomatic: "Agente asociado a su servidor, por su nombre",
       agentServerRenamed: "Servidor de un agente mostrado con un nuevo nombre",
+      databaseRenamed: "Base de datos {from} renombrada como {to}",
       agentServerNamesUnread:
         "Modo manual elegido sin volver a leer los nombres de los servidores: la plataforma no respondió, o rechazó la clave",
       mainPasswordHandedOver: "Contraseña principal de una base de datos entregada",
@@ -1754,6 +1836,10 @@ export const es: Messages = {
     not_a_guarantor:
       "Solo un administrador que tenga la clave maestra, o en su defecto la clave de la plataforma, puede avalar la clave de cuenta de otro.",
     confirmation_required: "Este cambio necesita su llave de acceso. Vuelva a intentarlo y confirme con ella.",
+    browser_proof_required: "Pitrus ya no reconoce este navegador. Cierre la sesión y vuelva a iniciarla.",
+    browser_not_remembered:
+      "Este navegador ya no recuerda sus claves. Vuelva a intentarlo: su llave de acceso las abre.",
+    settings_done: "Los primeros ajustes ya están guardados. Cámbielos en Ajustes.",
     unlock_method_exists: "Esta llave de acceso o frase de contraseña ya desbloquea sus claves.",
     unlock_method_missing: "Este método para desbloquear sus claves no existe.",
     key_changed:
@@ -1800,6 +1886,9 @@ export const es: Messages = {
       "No se encuentra esta base de datos: ya no existe, se reemplazó, o la clave de la plataforma ya no la ve.",
     database_not_on_platform:
       "La plataforma ya no muestra esta base de datos: se eliminó, o la clave de la plataforma ya no la ve.",
+    name_reserved: "Los nombres que empiezan por «pitrus-» son los que Pitrus da a lo que crea: elija otro.",
+    restored_not_renamed: "Pitrus creó esta base de datos y la encuentra por su nombre: no se puede renombrar.",
+    rename_not_taken: "La plataforma no aceptó este nombre: la base de datos conserva el anterior.",
     original_not_on_platform:
       "La plataforma ya no le muestra esta base de datos a Pitrus: se eliminó, o la cuenta de Pitrus en la plataforma perdió sus permisos sobre ella. Pitrus restaura junto a ella, con su imagen y sus ajustes, así que no puede restaurarla por ahora; sus copias se conservan.",
     original_changed:
@@ -1885,9 +1974,9 @@ export const es: Messages = {
   },
   firstVisit: {
     label: "Primera visita",
-    account: "Cuenta",
+    account: "Su cuenta",
     recoveryCodes: "Códigos de recuperación",
-    keys: "Sus claves",
-    masterKey: "Clave maestra",
+    rescueFile: "Archivo de rescate",
+    settings: "Sus ajustes",
   },
 } as const;

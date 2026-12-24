@@ -30,7 +30,7 @@ describe("the database", () => {
     const database = openDatabase(":memory:");
     expect(() => {
       database.$client.exec(
-        "INSERT INTO sessions VALUES ('hash', 'no-such-account', 'passkey', 'now', 'now', 'later')",
+        "INSERT INTO sessions (token_hash, account_id, method, created_at, last_seen_at, expires_at) VALUES ('hash', 'no-such-account', 'passkey', 'now', 'now', 'later')",
       );
     }).toThrow(/FOREIGN KEY/u);
     database.$client.close();
@@ -52,7 +52,7 @@ describe("the database", () => {
 
     const protection = (id: string, state: string) => {
       database.$client.exec(
-        `INSERT INTO protected_databases VALUES ('${id}', 'agent-2', 'database-ref', 'orders', 'postgresql', '17', 'orders', 5432, 'pitrus', 1, '${state}', 'now', 'now')`,
+        `INSERT INTO protected_databases (id, agent_id, platform_ref, name, engine, version, host, port, replication_user, password_generation, state, created_at, updated_at) VALUES ('${id}', 'agent-2', 'database-ref', 'orders', 'postgresql', '17', 'orders', 5432, 'pitrus', 1, '${state}', 'now', 'now')`,
       );
     };
     protection("orders-1", "protected");

@@ -47,6 +47,15 @@ describe("the audit log's entries of the procedures", () => {
     });
   });
 
+  it("tell the keys a browser remembered from the keys a passkey opened, and the level chosen", () => {
+    expect(describe_("keys_unlocked").key).toBe("audit.actions.keysUnlocked");
+    expect(describe_("keys_unlocked", { remembered: true }).key).toBe("audit.actions.keysReopened");
+    expect(describe_("key_opening_changed", { level: "simple", duration: "one_day" }).key).toBe(
+      "audit.actions.keyOpeningSimple",
+    );
+    expect(describe_("key_opening_changed", { level: "strict" }).key).toBe("audit.actions.keyOpeningStrict");
+  });
+
   it("say who matched an agent with its server: its name, or the person", () => {
     expect(describe_("agent_server_matched", { agentId: "agent-a", automatic: true }).key).toBe(
       "audit.actions.agentServerMatchedAutomatic",
@@ -67,6 +76,7 @@ describe("the audit log's entries of the procedures", () => {
       "main_password_handed_over",
       "agent_server_matched",
       "agent_server_renamed",
+      "database_renamed",
       "agent_server_names_unread",
       "chain_keys_handed_over",
       "restored_database_kept",

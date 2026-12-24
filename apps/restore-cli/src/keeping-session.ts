@@ -6,12 +6,14 @@ import {
   type Applicable,
   type DatabaseDetails,
   type DatabaseHandle,
+  type DatabaseRef,
   type DatabaseSummary,
   type JobDefinition,
   type JobReport,
   type Observation,
   type PlatformSession,
   type PlatformStep,
+  type RenameOutcome,
   type ResourceName,
   type PlatformRelease,
   type ServerSummary,
@@ -77,6 +79,10 @@ export class KeepingSession implements PlatformSession {
 
   readDatabase(database: DatabaseHandle): Promise<DatabaseDetails | undefined> {
     return this.session.readDatabase(database);
+  }
+
+  renameDatabase(database: DatabaseRef, name: string): Promise<RenameOutcome> {
+    return this.session.renameDatabase(database, name);
   }
 
   readDatabaseLogs(database: DatabaseHandle, lines: number): Promise<readonly string[]> {
