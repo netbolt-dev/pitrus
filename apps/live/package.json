@@ -9,6 +9,7 @@
     "typecheck": "tsc --project tsconfig.json",
     "lint": "eslint --max-warnings=0 .",
     "test": "vitest run",
+    "trial-needed": "node src/trial-needed.ts",
     "build:packages": "pnpm -w turbo run build --filter=@pitrus/live... --output-logs=errors-only",
     "image:agent": "pnpm build:packages && vitest run --config vitest.live.config.ts live/image",
     "bench:agent": "pnpm build:packages && vitest run --config vitest.live.config.ts live/bench",

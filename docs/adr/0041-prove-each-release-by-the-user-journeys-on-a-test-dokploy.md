@@ -3,7 +3,8 @@
 - Status: accepted
 - Date: 2026-12-21
 - Amended: 2026-12-24, the restores alone gate a release (see "Amendment of 2026-12-24: a short trial gates a release"
-  below)
+  below); 2026-12-24, and only a release that changes what a restore goes through (see "Second amendment of 2026-12-24:
+  no trial for what a restore does not go through" below)
 
 ## Context
 
@@ -105,3 +106,31 @@ The rest is no longer a gate. The switchovers, the alert, the deactivation, the 
 is said here rather than supposed: a defect that only shows in a switchover, at a real size or on a long chain is met
 later, by the integration tests of the CI or by a person. A restore goes next to the original, which such a defect in
 a restore leaves untouched; a copy back and a repoint act on the original, and keep their checks before they start.
+
+## Second amendment of 2026-12-24: no trial for what a restore does not go through
+
+Version 1.0.1 only brings a dialog in front of another, and the first amendment asked it for the same half hour of the
+test server as a change of the agent. The maintainer keeps the trial for the versions it can say something about:
+
+| What changed since the last version                                                                 | What the release asks for                                     |
+| --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| Screens, website, documentation, translations, tests, development tools                             | The CI alone                                                  |
+| Packages (core, PostgreSQL engine, Dokploy adapter, storage), agent, server, keys, catalog template | The CI, and `PITRUS_LIVE_ONLY=restore` once                   |
+| Among them, the copy back or the repoint                                                            | The CI, and `PITRUS_LIVE_ONLY=restore,copy-back,repoint` once |
+
+"Once" is for a version, on its last commit, never for each change. The large database and the long chain stay on
+demand.
+
+Nobody sorts the files: `pnpm --filter @pitrus/live trial-needed` reads what changed since the last tag and answers, and
+`release.yml` writes its answer on the release pull request at each push to `main`. It informs, and blocks nothing: the
+maintainer merges.
+
+What it leaves out on purpose:
+
+- The version and the digest a release writes in the catalog template once it is published: they would ask the next
+  version for a trial every time.
+- The lock file alone: Renovate renews it every week. A dependency an installation runs counts by its `package.json`;
+  what changes below it is met by the integration tests of the CI, on real PostgreSQL servers and a real bucket.
+- A screen that would break on a real Dokploy only: the end-to-end tests play the journeys of the interface on a fake
+  one. The code of the keys, which the browser runs, does count.
+- A change of the switchovers in a file whose name does not say so: whoever makes it plays their phases.
