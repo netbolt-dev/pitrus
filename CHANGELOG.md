@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.1](https://github.com/netbolt-dev/pitrus/compare/v1.0.0...v1.0.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **web:** show the passphrase in front of the window that asks for it ([#2](https://github.com/netbolt-dev/pitrus/issues/2)) ([ddff897](https://github.com/netbolt-dev/pitrus/commit/ddff897317d7a42655a0895c363f079e1e54427f))
+
 ## 1.0.0 (2026-12-24)
 
 
