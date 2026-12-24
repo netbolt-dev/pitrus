@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.1.0](https://github.com/netbolt-dev/pitrus/compare/v1.0.1...v1.1.0) (2026-12-24)
+
+
+### Features
+
+* open the keys at the sign-in, or at each gesture ([#6](https://github.com/netbolt-dev/pitrus/issues/6)) ([ef4b6bd](https://github.com/netbolt-dev/pitrus/commit/ef4b6bd9eef07f74cd79f40ffe0aa593afdd1433))
+* **web:** rename a protected database on the platform ([ef4b6bd](https://github.com/netbolt-dev/pitrus/commit/ef4b6bd9eef07f74cd79f40ffe0aa593afdd1433))
+* **web:** tell databases of the same name apart by their place ([ef4b6bd](https://github.com/netbolt-dev/pitrus/commit/ef4b6bd9eef07f74cd79f40ffe0aa593afdd1433))
+
 ## [1.0.1](https://github.com/netbolt-dev/pitrus/compare/v1.0.0...v1.0.1) (2026-12-24)
 
 
