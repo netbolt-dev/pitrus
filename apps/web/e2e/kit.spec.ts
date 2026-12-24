@@ -550,6 +550,9 @@ test("a wheel stops its first and its last values in the frame", async () => {
     const box = await wheel.boundingBox();
     await page.mouse.move((box?.x ?? 0) + (box?.width ?? 0) / 2, (box?.y ?? 0) + (box?.height ?? 0) / 2);
     await page.mouse.wheel(0, distance);
+    // Chromium scrolls on a frame once it knows what is under the mouse. When the page answers late, that frame is
+    // already spent, Chromium asks for no other, and a page at rest draws none: the swipe would wait for ever.
+    await page.evaluate("new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
     await expect(value).toHaveText(chosen);
     await expect.poll(() => offCentre(wheel)).toBeLessThanOrEqual(1);
   }
