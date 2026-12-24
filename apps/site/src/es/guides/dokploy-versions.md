@@ -1,5 +1,5 @@
 ---
-sourceHash: d051e57187e4a514
+sourceHash: b6a546545e663c8c
 ---
 
 # Versiones de Dokploy compatibles {#supported-dokploy-versions}
@@ -10,6 +10,8 @@ de Dokploy con las que se comprobó, y solo esas.
 
 | Pitrus | Dokploy  |
 | ------ | -------- |
+| 1.1.0  | v0.31.13 |
+| 1.0.1  | v0.31.13 |
 | 1.0.0  | v0.31.13 |
 
 La lista está en el código: `SUPPORTED_DOKPLOY_RELEASES` en

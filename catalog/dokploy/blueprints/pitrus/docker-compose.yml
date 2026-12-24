@@ -1,7 +1,7 @@
 # Pitrus, the interface alone: it installs the agent of each server itself, from the first database protected there.
 services:
   pitrus:
-    image: ghcr.io/netbolt-dev/pitrus-server:1.0.0@sha256:da5fa10612317ebf7888e8a3ae953c5bbbef3793d5753a4d8332414b1bf8f453
+    image: ghcr.io/netbolt-dev/pitrus-server:1.1.0@sha256:5407d87fc25a4c036842c17a3218a9e129026724aac1a84f44554ea1dea9534b
     restart: unless-stopped
     expose:
       - "3000"
