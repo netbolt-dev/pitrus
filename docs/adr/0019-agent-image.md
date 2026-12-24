@@ -286,3 +286,23 @@ the tag of "Its construction in development":
   other commits built over two hours ago that no run going on uses (each run writes down the commit of its image),
   and prints Docker's use of the disk before and after, which says whether their images go with them. The tools never
   prune Docker's images: `settings.cleanUnusedImages` acts on the whole server.
+
+## Amendment of 2026-12-24: the JavaScript is built once, for every platform
+
+A release builds each image for amd64 and arm64 on an amd64 runner, where arm64 is emulated (QEMU). The build of the
+interface's image of 1.1.0 crashed twice there, on an illegal instruction in the middle of `pnpm install`, and passed
+the third time without a change. The agent's image has the same step, and did not crash so far.
+
+- **The stage that builds and gathers the program runs on the platform of the machine that builds**
+  (`FROM --platform=$BUILDPLATFORM`), in both Dockerfiles, once for all the platforms of the image. The final image, its
+  Node.js, the libraries of Debian and the client tools of PostgreSQL stay each platform's own.
+- **What that stage gathers has to be the same everywhere.** It is: in the images of 1.0.1 and 1.1.0, whose two
+  platforms were built apart, `/app` differs only by the file where pnpm notes its installation. A test of each program
+  (`src/image.test.ts`) runs the Dockerfile's own `pnpm deploy` and fails on a compiled file, or on a package made for
+  some platforms only. The day one is needed, this stage goes back to each platform, or gathers that package for each.
+- **BuildKit is needed to build them**, which Docker uses by default since its version 23: the older builder does not
+  know `BUILDPLATFORM`.
+
+What is still emulated in a release is short, and hardly runs Node.js: the packages of Debian, the users and folders,
+and the checks of the tools. Not chosen: a runner of each platform, whose two images are then joined in one index, which
+emulates nothing but makes the signed release longer to follow; and trying again after a crash, which hides it.

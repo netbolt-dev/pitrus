@@ -135,3 +135,9 @@ can be imported as it is. The digest exists only once the release workflow has p
 writes it into the template comes after the release, on `main`, and the template at the tag of a version still names
 the image of the version before (none, for 1.0.0). `catalog.test.ts` checks that the image is a release's, by its
 version and a digest, never the zeros.
+
+## Amendment of 2026-12-24: the interface built once for every platform
+
+The server and the interface are built once, on the platform of the machine that builds, and copied into the image of
+each platform: see the amendment of the same day of [ADR 0019](0019-agent-image.md), which gives the reason and the test
+that keeps it sound.
