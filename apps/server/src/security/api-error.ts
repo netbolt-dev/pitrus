@@ -30,6 +30,9 @@ export type ErrorCode =
   | "unknown_recipient"
   | "possession_refused"
   | "confirmation_required"
+  | "browser_proof_required"
+  | "browser_not_remembered"
+  | "settings_done"
   | "unlock_method_exists"
   | "unlock_method_missing"
   | "key_changed"
@@ -72,6 +75,9 @@ export type ErrorCode =
   | "manual_mode_not_supported"
   | "database_not_found"
   | "database_not_on_platform"
+  | "name_reserved"
+  | "restored_not_renamed"
+  | "rename_not_taken"
   | "original_not_on_platform"
   | "original_changed"
   | "database_protected"
@@ -138,6 +144,9 @@ const STATUS: Record<ErrorCode, HttpStatus> = {
   unknown_recipient: HttpStatus.BAD_REQUEST,
   possession_refused: HttpStatus.FORBIDDEN,
   confirmation_required: HttpStatus.FORBIDDEN,
+  browser_proof_required: HttpStatus.FORBIDDEN,
+  browser_not_remembered: HttpStatus.CONFLICT,
+  settings_done: HttpStatus.CONFLICT,
   unlock_method_exists: HttpStatus.CONFLICT,
   unlock_method_missing: HttpStatus.NOT_FOUND,
   key_changed: HttpStatus.CONFLICT,
@@ -180,6 +189,9 @@ const STATUS: Record<ErrorCode, HttpStatus> = {
   manual_mode_not_supported: HttpStatus.CONFLICT,
   database_not_found: HttpStatus.NOT_FOUND,
   database_not_on_platform: HttpStatus.CONFLICT,
+  name_reserved: HttpStatus.BAD_REQUEST,
+  restored_not_renamed: HttpStatus.CONFLICT,
+  rename_not_taken: HttpStatus.CONFLICT,
   original_not_on_platform: HttpStatus.CONFLICT,
   original_changed: HttpStatus.CONFLICT,
   database_protected: HttpStatus.CONFLICT,

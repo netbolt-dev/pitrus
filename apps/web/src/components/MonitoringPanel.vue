@@ -29,7 +29,7 @@ import {
 } from "../kit/index.js";
 import { DAY_TONES, type Day, databaseDays, dayToShow } from "./days.js";
 import ErrorMessage from "./ErrorMessage.vue";
-import { type Failure, figuresOf, serverOf, stateOf, type Watched } from "./overview.js";
+import { type Failure, figuresOf, restorableMinutes, serverOf, stateOf, type Watched } from "./overview.js";
 
 const props = defineProps<{
   monitoring: Monitoring;
@@ -239,7 +239,7 @@ function dayState(entry: Watched): string {
 }
 
 function toggleLabel(entry: Watched): string {
-  return t(opened.value === key(entry) ? "monitoring.closeDetail" : "monitoring.openDetail", { name: entry.name });
+  return t(opened.value === key(entry) ? "monitoring.closeDetail" : "monitoring.openDetail", { name: entry.label });
 }
 
 function silentSince(agent: string): string {
@@ -387,6 +387,7 @@ function silentSince(agent: string): string {
             <strong>{{ row.name }}</strong>
             <span v-if="engineOf(row)" class="muted small">{{ engineOf(row) }}</span>
           </span>
+          <span v-if="row.place" class="place subtle small" data-testid="place">{{ row.place }}</span>
         </template>
         <template #cell-state="{ row }">
           <UiStatus :tone="stateOf(row).tone">{{ t(stateOf(row).key) }}</UiStatus>
@@ -395,7 +396,7 @@ function silentSince(agent: string): string {
           <span class="bar">
             <UiDayBar
               :model-value="opened === key(row) ? String(dayIndex(row)) : undefined"
-              :label="t('monitoring.daysOf', { name: row.name })"
+              :label="t('monitoring.daysOf', { name: row.label })"
               :days="barDays(row)"
               @update:model-value="(day) => pick(row, day)"
             />
@@ -439,12 +440,22 @@ function silentSince(agent: string): string {
           <span v-else class="mono small muted">{{ size(row.database.retainedLogBytes) }}</span>
         </template>
         <template #cell-open="{ row }">
-          <UiIconButton
-            :icon="opened === key(row) ? 'chevronUp' : 'chevronDown'"
-            :label="toggleLabel(row)"
-            :aria-expanded="opened === key(row)"
-            @click="toggle(row)"
-          />
+          <span class="row-actions">
+            <UiButton
+              v-if="restorableMinutes(row)"
+              size="sm"
+              icon="restore"
+              :aria-label="t('monitoring.restoreName', { name: row.label })"
+              :to="{ name: 'restore-database', params: { id: row.database.database } }"
+              >{{ t("monitoring.restoreAction") }}</UiButton
+            >
+            <UiIconButton
+              :icon="opened === key(row) ? 'chevronUp' : 'chevronDown'"
+              :label="toggleLabel(row)"
+              :aria-expanded="opened === key(row)"
+              @click="toggle(row)"
+            />
+          </span>
         </template>
         <template #detail="{ row }">
           <div v-if="shown(row)" class="detail">
@@ -500,6 +511,12 @@ function silentSince(agent: string): string {
 </template>
 
 <style scoped>
+.row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .monitoring {
   display: flex;
   flex-direction: column;
@@ -603,6 +620,11 @@ function silentSince(agent: string): string {
   display: inline-flex;
   align-items: baseline;
   gap: 8px;
+}
+
+.place {
+  display: block;
+  overflow-wrap: anywhere;
 }
 
 .name strong {

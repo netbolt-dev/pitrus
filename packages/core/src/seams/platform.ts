@@ -393,6 +393,12 @@ export interface PlatformRelease {
   readonly supported: boolean;
 }
 
+/**
+ * What came of a rename: done, or why nothing changed. The key does not see the database; Pitrus created it, and finds
+ * it by its name; or the platform kept the former name without an error.
+ */
+export type RenameOutcome = "renamed" | "unseen" | "created-by-pitrus" | "not-taken";
+
 /** What a session with the platform can do, with a platform API key. */
 export interface PlatformSession {
   /** The release of the platform, and whether the adapter supports it. */
@@ -412,6 +418,13 @@ export interface PlatformSession {
 
   /** The last lines of a database's own logs. */
   readDatabaseLogs(database: DatabaseHandle, lines: number): Promise<readonly string[]>;
+
+  /**
+   * Changes the name the platform shows a database by, and nothing else: its host name, its settings and its data stay,
+   * and nothing restarts (docs/adr/0056). Not a step of a procedure: a single write, which a second call repeats without
+   * effect, read back before it answers.
+   */
+  renameDatabase(database: DatabaseRef, name: string): Promise<RenameOutcome>;
 
   /** A job's tasks and their states, or `undefined` if there is no job of that name. */
   readJob(name: ResourceName): Promise<JobReport | undefined>;

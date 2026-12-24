@@ -23,6 +23,7 @@ import {
   type PlatformSession,
   type PlatformStep,
   type RenderedSettings,
+  type RenameOutcome,
   type ResourceName,
   reportedExitCode,
   Secret,
@@ -334,6 +335,17 @@ export class DokploySession implements PlatformSession {
     await this.version();
     const database = await this.#find(handle);
     return database === undefined ? undefined : this.#details(database);
+  }
+
+  async renameDatabase(ref: DatabaseRef, name: string): Promise<RenameOutcome> {
+    await this.version();
+    const database = await this.#find({ ref });
+    if (database === undefined) return "unseen";
+    if (createdByPitrus(database.description)) return "created-by-pitrus";
+    // Its host name, `appName`, is another field, which Dokploy never changes here: no container is touched.
+    await this.#client.post("postgres.update", { postgresId: database.postgresId, name });
+    // Dokploy drops a field it does not take without an error: only the name read back tells.
+    return (await this.#reread(database)).name === name ? "renamed" : "not-taken";
   }
 
   async readDatabaseLogs(handle: DatabaseHandle, lines: number): Promise<readonly string[]> {

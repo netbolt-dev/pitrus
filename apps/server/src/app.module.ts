@@ -21,6 +21,7 @@ import type { Config } from "./config.js";
 import { DatabaseModule } from "./database/database.module.js";
 import { InstallationController, KeysController, PlatformKeyController } from "./keys/keys.controller.js";
 import { Confirmations } from "./keys/confirmations.js";
+import { KeyOpeningPolicy } from "./keys/key-opening-policy.js";
 import { KeysService } from "./keys/keys.service.js";
 import { MonitoringController } from "./monitoring/monitoring.controller.js";
 import { defaultMonitoringPorts, MONITORING_PORTS, type MonitoringPorts } from "./monitoring/monitoring.ports.js";
@@ -35,6 +36,7 @@ import { ProceduresService } from "./procedures/procedures.service.js";
 import { SessionSecrets } from "./procedures/session-secrets.js";
 import { RegistryController } from "./registry/registry.controller.js";
 import { RegistryService } from "./registry/registry.service.js";
+import { BrowserProofs } from "./security/browser-proof.js";
 import { SessionsService } from "./security/sessions.service.js";
 import { SignedInGuard } from "./security/signed-in.guard.js";
 import { SettingsController } from "./settings/settings.controller.js";
@@ -85,6 +87,8 @@ export class AppModule {
         CeremoniesService,
         WebAuthnService,
         SessionsService,
+        KeyOpeningPolicy,
+        BrowserProofs,
         SignedInGuard,
         AuditLogService,
         Confirmations,

@@ -1,11 +1,11 @@
 import { Inject, Injectable } from "@nestjs/common";
-import { and, asc, count, eq, inArray, notInArray } from "drizzle-orm";
+import { and, asc, count, eq, inArray, ne, notInArray } from "drizzle-orm";
 
 import { AuditLogService } from "../audit/audit-log.service.js";
 import { CLOCK, type Clock } from "../clock.js";
 import type { Database } from "../database/database.js";
 import { DATABASE } from "../database/database.module.js";
-import { agents, procedures, protectedDatabases } from "../database/schema.js";
+import { agents, procedures, protectedDatabases, restoredDatabases } from "../database/schema.js";
 import type { Actor } from "../keys/keys.service.js";
 import { OutboundAddresses } from "../outbound/outbound-addresses.js";
 import { ApiError } from "../security/api-error.js";
@@ -30,6 +30,10 @@ export interface AgentSummary {
 export interface DatabaseSummary {
   readonly id: string;
   readonly name: string;
+  /** Where the platform shows it, from the widest group to the narrowest; empty until Pitrus read it. */
+  readonly place: readonly string[];
+  /** Its host name in the platform's network, which no other database has. */
+  readonly host: string;
   readonly engine: string;
   /** The name the screens show the engine by, before the version: "PostgreSQL". */
   readonly engineName: string;
@@ -37,6 +41,8 @@ export interface DatabaseSummary {
   readonly agentId: string;
   readonly serverName: string;
   readonly state: (typeof protectedDatabases.$inferSelect)["state"];
+  /** Whether Pitrus can rename it: not a database Pitrus restored, which it finds by its name (docs/adr/0056). */
+  readonly renamable: boolean;
   readonly createdAt: string;
   /** The activation or deactivation under way, which the screens link to while the database cannot be restored. */
   readonly procedureId: string | null;
@@ -99,10 +105,21 @@ export class RegistryService {
         .all()
         .map((row) => [row.databaseId, row.id]),
     );
+    const restored = new Set(
+      this.database
+        .select({ ref: restoredDatabases.platformRef })
+        .from(restoredDatabases)
+        .where(ne(restoredDatabases.state, "discarded"))
+        .all()
+        .map((row) => row.ref),
+    );
     return this.database
       .select({
         id: protectedDatabases.id,
+        platformRef: protectedDatabases.platformRef,
         name: protectedDatabases.name,
+        place: protectedDatabases.place,
+        host: protectedDatabases.host,
         engine: protectedDatabases.engine,
         version: protectedDatabases.version,
         agentId: protectedDatabases.agentId,
@@ -114,8 +131,10 @@ export class RegistryService {
       .innerJoin(agents, eq(agents.id, protectedDatabases.agentId))
       .orderBy(asc(protectedDatabases.name), asc(protectedDatabases.createdAt))
       .all()
-      .map((database) => ({
+      .map(({ platformRef, ...database }) => ({
         ...database,
+        place: database.place ?? [],
+        renamable: !restored.has(platformRef),
         engineName: engineDisplayName(database.engine),
         procedureId: underWay.get(database.id) ?? null,
       }));

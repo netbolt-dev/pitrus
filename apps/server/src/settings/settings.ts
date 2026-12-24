@@ -3,6 +3,10 @@
 // whether one is set, never what it is, and the audit log records only closed values.
 import { z } from "zod";
 
+import { keyOpening } from "../keys/key-opening.js";
+import { sealedSecretsByAccount } from "../keys/sealed-forms.js";
+import { browserKey } from "../security/browser-proof.js";
+
 /** The platform Pitrus drives, named on the screens of the platform access only. Dokploy in v1. */
 export const PLATFORM_NAME = "Dokploy";
 
@@ -53,6 +57,12 @@ export const platformAccess = z.strictObject({
   panelUrl: serviceAddress.nullable(),
 });
 export type PlatformAccess = z.infer<typeof platformAccess>;
+
+/**
+ * The platform access as the API takes it. `copies`: the platform key sealed again by the browser, which keeps the same
+ * key for a new address of the panel; without them, a new address forgets the key (docs/adr/0054).
+ */
+export const platformAccessChange = platformAccess.extend({ copies: sealedSecretsByAccount.optional() });
 
 /**
  * A platform API key handed over for a procedure. Never an age private key: if a sealed copy were swapped for the
@@ -139,6 +149,18 @@ export const alertChannelInput = z.strictObject({
 
 export const alertChannel = alertChannelInput.required({ url: true });
 export type AlertChannel = z.infer<typeof alertChannel>;
+
+/** How often Pitrus asks for the keys, with the public key of the browser that then remembers them (docs/adr/0054). */
+export const keyOpeningChange = z.strictObject({ keyOpening, browserKey: browserKey.optional() });
+
+/** The settings of the first visit, saved at once: the alert channel may wait (docs/adr/0054). */
+export const firstSettings = z.strictObject({
+  platformAccess: platformAccessChange,
+  storage: storageChange,
+  alertChannel: alertChannelInput.required({ url: true }).nullable(),
+  ...keyOpeningChange.shape,
+});
+export type FirstSettings = z.infer<typeof firstSettings>;
 
 /** The place of a storage: where its objects are, whoever reads them. */
 type Place = Pick<Storage, "endpoint" | "region" | "pathStyle" | "bucket" | "prefix">;

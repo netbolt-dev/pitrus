@@ -395,16 +395,14 @@ describe("the backup restored", HEAVY, () => {
   });
 
   it("of an older version of Pitrus is brought to this version's schema", async () => {
-    // A backup made before the latest migration, which gave the tool backups their journal and the audit log the
-    // indexes of its filters: without them, and without its record. The next migration changes what is undone here.
+    // A backup made before the latest migration, which keeps the place of a database: without its column, and without
+    // its record. The next migration changes what is undone here.
     const latest = latestMigrationName();
-    expect(latest).toMatch(/_s31_journals$/u);
+    expect(latest).toMatch(/_database_place$/u);
     await firstInstallation(undefined, () =>
       storeAltered((copy) => {
         // The latest migration undone.
-        copy.exec("DROP TABLE tool_backup_journal");
-        copy.exec("DROP INDEX audit_log_account_id");
-        copy.exec("DROP INDEX audit_log_action");
+        copy.exec("ALTER TABLE protected_databases DROP COLUMN place");
         copy.prepare("DELETE FROM __drizzle_migrations WHERE name = ?").run(latest);
       }),
     );

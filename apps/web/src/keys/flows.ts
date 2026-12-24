@@ -17,31 +17,121 @@ import {
   unsealChainKey,
 } from "@pitrus/core";
 
-import { api, ApiFailure, type KeysOverview, type PasskeyInfo } from "../api.js";
+import type { PublicKeyCredentialCreationOptionsJSON, RegistrationResponseJSON } from "@simplewebauthn/browser";
+
+import {
+  api,
+  ApiFailure,
+  type CreatedAccount,
+  type FirstSettings,
+  type KeyOpening,
+  type KeysOverview,
+  type NewCopy,
+  type PasskeyInfo,
+  type PlatformAccessMode,
+} from "../api.js";
+import { createPasskeyWithPrf } from "../passkeys.js";
 import { newAgentId } from "./agent-id.js";
+import { forgetVault, prepareBrowser, type VaultContext } from "./browser-vault.js";
 import { utf8 } from "./encoding.js";
 import { readMasterKey } from "./master-key-file.js";
 import { type PossessionAction, proveHolding } from "./possession.js";
+import { takePrfOutput } from "./prf.js";
 import { type Opener, seal } from "./sealing.js";
 import {
   confirmation,
   confirmWithPasskey,
-  copyContext,
   evaluatePrf,
   keyContext,
   openSigningKey,
+  rememberAccountKey,
   secretLabel,
   signingKeyLabel,
   type UnlockedKeys,
   unlockKeys,
 } from "./unlock.js";
 
-async function sealedAccountKey(pair: KeyPair, opener: Opener, protectorId: string) {
+async function sealedAccountKey(pair: KeyPair, opener: Opener, protectorId: string, account?: VaultContext) {
   const text = utf8(pair.privateKey.reveal());
   try {
-    return await seal(text, opener, copyContext(protectorId));
+    const { installationId, accountId } = account ?? keyContext();
+    return await seal(text, opener, { installationId, accountId, protectorId });
   } finally {
     text.fill(0);
+  }
+}
+
+/** An account just created with a passkey: its recovery codes, shown once, and its account key. */
+export interface NewAccount {
+  readonly recoveryCodes: readonly string[];
+  /** The account key; undefined when the passkey opens no key: a passphrase must protect it instead. */
+  readonly accountKey: PrivateKey | undefined;
+  /** Creates the account key under a passphrase, when the passkey opens no key. */
+  protectWithPassphrase(passphrase: string): Promise<PrivateKey>;
+}
+
+/**
+ * Creates an account with a passkey, whose one gesture also seals its account key when the passkey opens keys
+ * (docs/adr/0054): its registration confirms the account key made next. At the simple level, an invited administrator's
+ * browser remembers it from then on.
+ */
+export async function createAccount(
+  options: () => Promise<PublicKeyCredentialCreationOptionsJSON>,
+  verify: (credential: RegistrationResponseJSON, browserKey: string | undefined) => Promise<CreatedAccount>,
+): Promise<NewAccount> {
+  const browser = await prepareBrowser();
+  const { answer: raw, hasPrf } = await createPasskeyWithPrf(options);
+  const { answer, prfOutput: given } = takePrfOutput(raw);
+  let prfOutput = given;
+  try {
+    const { recoveryCodes, confirmation: token, vaultHalf } = await verify(answer, browser?.publicKey);
+    if (vaultHalf !== null) {
+      await browser?.adopt();
+    }
+    const installation = await api.installation();
+    const create = async (opener: Opener, copy: (sealed: NewCopy["sealed"]) => NewCopy, protectorId: string) => {
+      const pair = await ageStreamEncryption.generateKeyPair();
+      const sealed = await sealedAccountKey(pair, opener, protectorId, installation);
+      return { pair, copy: copy(sealed) };
+    };
+    const record = async (made: Awaited<ReturnType<typeof create>>, confirmed: string): Promise<PrivateKey> => {
+      await api.createAccountKey(made.pair.publicKey, made.copy, confirmed);
+      await rememberAccountKey(made.pair.privateKey, vaultHalf, installation);
+      return made.pair.privateKey;
+    };
+    if (prfOutput === undefined && hasPrf) {
+      // The passkey has a PRF and gave no output when it was made: asked again. Refused, the passphrase does.
+      const asked = await evaluatePrf(installation.rpId, [{ id: answer.id, transports: [] }]).catch(() => undefined);
+      prfOutput = asked?.prfOutput;
+    }
+    let unused: string | undefined = token;
+    let accountKey: PrivateKey | undefined;
+    if (prfOutput !== undefined) {
+      const credentialId = answer.id;
+      const made = await create({ prfOutput }, (sealed) => ({ method: "passkey", credentialId, sealed }), credentialId);
+      unused = undefined;
+      accountKey = await record(made, token);
+    }
+    return {
+      recoveryCodes,
+      accountKey,
+      protectWithPassphrase: async (passphrase) => {
+        const made = await create({ passphrase }, (sealed) => ({ method: "passphrase", sealed }), "passphrase");
+        const first = unused;
+        unused = undefined;
+        if (first !== undefined) {
+          try {
+            return await record(made, first);
+          } catch (failure) {
+            // The registration confirms for a few minutes: whoever took longer to choose confirms again.
+            if (!(failure instanceof ApiFailure && failure.code === "confirmation_required")) throw failure;
+          }
+        }
+        return record(made, await confirmation());
+      },
+    };
+  } finally {
+    prfOutput?.fill(0);
   }
 }
 
@@ -140,9 +230,31 @@ export async function sealPlatformKey(key: string): Promise<void> {
   await api.sealPlatformKey(copies, await confirmation());
 }
 
-/** Unlocks the sealed platform API key and hands it to the server for the time of a procedure. */
-export async function handOverSealedPlatformKey(): Promise<{ expiresAt: string }> {
+/**
+ * Changes how Pitrus reaches the platform. A change of mode or address erases the sealed key, which was sealed for the
+ * former panel; with `keepKey`, the person said the new address is the same platform's: the key is unlocked here and
+ * sealed again, and follows the address (docs/adr/0054).
+ */
+export async function changePlatformAccess(
+  access: { readonly mode: PlatformAccessMode; readonly panelUrl: string | null },
+  keepKey: boolean,
+): Promise<void> {
+  if (!keepKey) {
+    await api.setPlatformAccess(access, await confirmation());
+    return;
+  }
   const keys = await unlockKeys();
+  const key = await keys.platformKey();
+  if (key === undefined) {
+    throw new ApiFailure("platform_key_missing");
+  }
+  const copies = await sealForEveryone(key, "platform-key");
+  await api.setPlatformAccess({ ...access, copies }, await keys.confirmed());
+}
+
+/** Unlocks the sealed platform API key and hands it to the server for the time of a procedure. */
+export async function handOverSealedPlatformKey(opened?: UnlockedKeys): Promise<{ expiresAt: string }> {
+  const keys = opened ?? (await unlockKeys());
   const key = await keys.platformKey();
   if (key === undefined) {
     throw new ApiFailure("platform_key_missing");
@@ -190,20 +302,21 @@ export async function shareWith(
         : { platformKey: await sealSecret(platformKey, recipient, secretLabel("platform-key")) }),
       ...(Object.keys(signingKeys).length === 0 ? {} : { signingKeys }),
     },
-    keys.confirmation,
+    await keys.confirmed(),
   );
 }
 
 /** Lets one more passkey of the account unlock its account key: unlocks it, then seals it with that passkey's PRF. */
 export async function letPasskeyUnlock(rpId: string, passkey: PasskeyInfo): Promise<void> {
   const keys = await unlockKeys();
+  const token = await keys.confirmed();
   const { credentialId, prfOutput } = await evaluatePrf(rpId, [passkey]);
   if (prfOutput === undefined) {
     throw new ApiFailure("prf_unavailable");
   }
   try {
     const sealed = await keys.sealAccountKey({ prfOutput }, credentialId);
-    await api.addUnlockMethod({ method: "passkey", credentialId, sealed }, keys.confirmation);
+    await api.addUnlockMethod({ method: "passkey", credentialId, sealed }, token);
   } finally {
     prfOutput.fill(0);
   }
@@ -213,9 +326,73 @@ export async function letPasskeyUnlock(rpId: string, passkey: PasskeyInfo): Prom
 export async function setPassphrase(passphrase: string, existing: boolean): Promise<void> {
   const keys = await unlockKeys();
   const sealed = await keys.sealAccountKey({ passphrase }, "passphrase");
-  await (existing
-    ? api.changePassphrase(sealed, keys.confirmation)
-    : api.addUnlockMethod({ method: "passphrase", sealed }, keys.confirmation));
+  const token = await keys.confirmed();
+  if (existing) {
+    await api.changePassphrase(sealed, token);
+    // The session goes on, bound to no browser: the next unlock has this one remember the key, with the new passphrase.
+    await forgetVault();
+  } else {
+    await api.addUnlockMethod({ method: "passphrase", sealed }, token);
+  }
+}
+
+/**
+ * Changes how often Pitrus asks for the keys (docs/adr/0054), always with a passkey. At the simple level, this browser
+ * remembers them from then on; at the strict one, no browser does any more.
+ */
+export async function changeKeyOpening(keyOpening: KeyOpening): Promise<void> {
+  if (keyOpening.level === "strict") {
+    await api.setKeyOpening({ keyOpening }, await confirmation());
+    await forgetVault();
+    return;
+  }
+  const keys = await unlockKeys();
+  const token = await keys.confirmed();
+  const browser = await prepareBrowser();
+  const { vaultHalf } = await api.setKeyOpening({ keyOpening, browserKey: browser?.publicKey }, token);
+  if (browser !== undefined && vaultHalf !== null) {
+    await browser.adopt();
+    await keys.remember(vaultHalf);
+  } else {
+    await forgetVault();
+  }
+}
+
+/** The platform access as the settings receive it, with its key sealed for every administrator when there is one. */
+export type PlatformAccessInput = Omit<FirstSettings["platformAccess"], "copies"> & { readonly key?: string };
+
+/**
+ * Saves the settings of the first visit all at once, with one passkey: the platform's key is sealed here first. At the
+ * simple level, this browser remembers the account key from then on: `accountKey` when the visit still holds it, else
+ * the one the same passkey unlocks.
+ */
+export async function saveFirstSettings(
+  {
+    platformAccess,
+    ...settings
+  }: Omit<FirstSettings, "platformAccess" | "browserKey"> & {
+    readonly platformAccess: PlatformAccessInput;
+  },
+  accountKey: PrivateKey | undefined,
+): Promise<void> {
+  const { key, ...access } = platformAccess;
+  const copies = key === undefined ? undefined : await sealForEveryone(checkPlatformKey(key), "platform-key");
+  const browser = settings.keyOpening.level === "simple" ? await prepareBrowser() : undefined;
+  const keys = browser !== undefined && accountKey === undefined ? await unlockKeys() : undefined;
+  const token = keys === undefined ? await confirmation() : await keys.confirmed();
+  const { vaultHalf } = await api.saveFirstSettings(
+    {
+      ...settings,
+      platformAccess: { ...access, ...(copies === undefined ? {} : { copies }) },
+      browserKey: browser?.publicKey,
+    },
+    token,
+  );
+  if (browser !== undefined && vaultHalf !== null) {
+    await browser.adopt();
+    if (accountKey !== undefined) await rememberAccountKey(accountKey, vaultHalf);
+    else await keys?.remember(vaultHalf);
+  }
 }
 
 /** Where an agent goes: the server of a database, next to it when the platform has places. */
@@ -290,8 +467,8 @@ export async function installAgent(target: AgentTarget, masterKeyText?: string):
 }
 
 /** Unlocks the signing key of an agent this administrator holds and hands it to the server for a while. */
-export async function handOverSigningKey(agent: string, verifyingKey: string): Promise<void> {
-  const keys = await unlockKeys();
+export async function handOverSigningKey(agent: string, verifyingKey: string, opened?: UnlockedKeys): Promise<void> {
+  const keys = opened ?? (await unlockKeys());
   const key = await openSigningKey(keys, agent, verifyingKey);
   await api.handOverSigningKey(agent, key.toText().reveal());
 }
@@ -375,7 +552,12 @@ export async function restoreDatabase(request: RestoreRequest): Promise<string> 
  * Hands the keys of a restore's backups over again, once the server no longer holds them: with the master key the
  * person provides, or the one Pitrus keeps, unlocked.
  */
-export async function handOverChainKeys(procedureId: string, masterKeyText?: string): Promise<void> {
-  const masterKey = await masterKeyOf(masterKeyText === undefined ? await unlockKeys() : undefined, masterKeyText);
+export async function handOverChainKeys(
+  procedureId: string,
+  masterKeyText?: string,
+  opened?: UnlockedKeys,
+): Promise<void> {
+  const keys = masterKeyText === undefined ? (opened ?? (await unlockKeys())) : undefined;
+  const masterKey = await masterKeyOf(keys, masterKeyText);
   await openChainKeys(procedureId, masterKey);
 }

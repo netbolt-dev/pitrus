@@ -39,6 +39,19 @@ describe("the platform key holder", () => {
     expect(holder.use("other")).toBeUndefined();
   });
 
+  it("gives the key to the session that replaces another, for the time it had left", () => {
+    vi.useFakeTimers();
+    const holder = new PlatformKeyHolder({ now: () => new Date() });
+    holder.hold("before", "ada", Secret.of(KEY), "disposable");
+    vi.advanceTimersByTime(PLATFORM_KEY_LIFETIME / 3);
+    holder.move("before", "after");
+    expect(holder.use("before")).toBeUndefined();
+    vi.advanceTimersByTime((PLATFORM_KEY_LIFETIME * 2) / 3 - 1);
+    expect(holder.use("after")?.reveal()).toBe(KEY);
+    vi.advanceTimersByTime(1);
+    expect(holder.use("after")).toBeUndefined();
+  });
+
   it("never shows the key it holds", () => {
     const holder = new PlatformKeyHolder({ now: () => new Date() });
     holder.hold("laptop", "ada", Secret.of(KEY), "sealed");

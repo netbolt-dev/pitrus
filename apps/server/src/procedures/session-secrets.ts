@@ -80,17 +80,31 @@ export class SessionSecrets implements OnModuleDestroy {
     name: SessionSecretName | RequestName,
     value: Secret | PendingRequest,
   ): Date {
-    const sessionHash = hashToken(sessionToken);
-    this.forget(sessionHash, name);
     const expiresAt = this.clock.now().getTime() + PLATFORM_KEY_LIFETIME;
+    this.put(hashToken(sessionToken), name, { accountId, expiresAt, value });
+    return new Date(expiresAt);
+  }
+
+  private put(sessionHash: string, name: SessionSecretName | RequestName, held: Omit<Held, "timer">): void {
+    this.forget(sessionHash, name);
     const timer = setTimeout(() => {
       this.forget(sessionHash, name);
-    }, PLATFORM_KEY_LIFETIME);
+    }, held.expiresAt - this.clock.now().getTime());
     timer.unref();
     const secrets = this.held.get(sessionHash) ?? new Map<SessionSecretName | RequestName, Held>();
-    secrets.set(name, { accountId, expiresAt, value, timer });
+    secrets.set(name, { ...held, timer });
     this.held.set(sessionHash, secrets);
-    return new Date(expiresAt);
+  }
+
+  /** Gives what a session holds to the one that replaces it, each for the time it had left. */
+  move(fromToken: string, toToken: string): void {
+    const from = hashToken(fromToken);
+    for (const [name, held] of [...(this.held.get(from) ?? [])]) {
+      const { accountId, expiresAt } = held;
+      const value = this.current(from, name);
+      this.forget(from, name);
+      if (value !== undefined) this.put(hashToken(toToken), name, { accountId, expiresAt, value });
+    }
   }
 
   /** The secret of that name, while the session holds it. */

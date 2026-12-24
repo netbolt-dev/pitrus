@@ -60,6 +60,12 @@ export const sessions = sqliteTable(
     lastSeenAt: text("last_seen_at").notNull(),
     /** Absolute end of the session, whatever its activity. */
     expiresAt: text("expires_at").notNull(),
+    /**
+     * For a session whose browser remembers the keys (docs/adr/0054): the public key that signs its requests, and the
+     * server's half of the browser's vault, which opens nothing without the half that never leaves the browser.
+     */
+    browserKey: text("browser_key"),
+    vaultHalf: text("vault_half"),
   },
   (table) => [index("sessions_account_id").on(table.accountId)],
 );
@@ -174,7 +180,7 @@ export const sealedSecrets = sqliteTable(
  * the address of the alert channel are secrets: the API never sends them back, and nothing logs them.
  */
 export const settings = sqliteTable("settings", {
-  name: text("name", { enum: ["platform_access", "storage", "alert_channel"] }).primaryKey(),
+  name: text("name", { enum: ["platform_access", "storage", "alert_channel", "key_opening"] }).primaryKey(),
   value: text("value", { mode: "json" }).$type<unknown>().notNull(),
   updatedAt: text("updated_at").notNull(),
 });
@@ -261,6 +267,11 @@ export const protectedDatabases = sqliteTable(
     /** The platform's reference to the database, and its name as the person knows it. */
     platformRef: text("platform_ref").notNull(),
     name: text("name").notNull(),
+    /**
+     * Where the platform shows it, from the widest group to the narrowest, as last read (docs/adr/0055): what tells
+     * databases of the same name apart. `null` until a session reads it, and in manual mode.
+     */
+    place: text("place", { mode: "json" }).$type<string[]>(),
     /** The neutral name of its engine, and the version the person confirmed, which the first job checks. */
     engine: text("engine").notNull(),
     version: text("version").notNull(),

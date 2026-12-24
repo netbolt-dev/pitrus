@@ -9,7 +9,8 @@ import { useRouter } from "vue-router";
 import { api, type ProcedureView } from "../../api.js";
 import { useTexts } from "../../i18n/index.js";
 import { type BulletItem, UiBanner, UiBulletList, UiButton, UiCard, UiCheckbox } from "../../kit/index.js";
-import { confirmation } from "../../keys/unlock.js";
+import { withKeys } from "../../keys/handover.js";
+import { lightConfirmation } from "../../keys/unlock.js";
 import { errorCode } from "../../passkeys.js";
 import { copyBackRefusals, shownSession, size } from "../../switchover.js";
 import { useProcedurePage } from "./context.js";
@@ -95,7 +96,10 @@ async function copyBack(): Promise<void> {
   busy.value = true;
   error.value = undefined;
   try {
-    const { procedureId } = await api.copyBack(id.value, copyAgain.value, await confirmation());
+    const { procedureId } = await withKeys((token) => api.copyBack(id.value, copyAgain.value, token), {
+      procedure: props.procedure,
+      confirmation: await lightConfirmation(),
+    });
     await router.push({ name: "procedure", params: { id: procedureId } });
   } catch (failure) {
     error.value = errorCode(failure);
@@ -113,7 +117,7 @@ async function checkAgain(): Promise<void> {
   busy.value = true;
   error.value = undefined;
   try {
-    const { procedureId } = await api.checkCopyBack(restored.id);
+    const { procedureId } = await withKeys(() => api.checkCopyBack(restored.id));
     await router.push({ name: "procedure", params: { id: procedureId } });
   } catch (failure) {
     error.value = errorCode(failure);

@@ -5,11 +5,11 @@ import { ageStreamEncryption } from "@pitrus/core";
 import { en } from "../src/i18n/en.ts";
 import { fr } from "../src/i18n/fr.ts";
 import type { Messages } from "../src/i18n/messages.ts";
-import { masterKeyFile } from "../src/keys/master-key-file.ts";
+import { rescueFile } from "../src/keys/master-key-file.ts";
 import { expectAccessible } from "./accessibility.ts";
 import { addAuthenticator } from "./authenticator.ts";
 import { languageOf, portOf, SETUP_TOKEN } from "./settings.ts";
-import { finishKeySetup } from "./steps.ts";
+import { downloadRescueFile, leaveFirstSettings } from "./steps.ts";
 
 // The tool backups (docs/adr/0032), on a server with no bucket: the restore offered before the first account, which
 // says why it cannot go on and never sends the master key; then the interface key certified by the master key at the
@@ -76,7 +76,9 @@ test("offers the restore before the first account, and says why it cannot go on"
   await find.click();
   await expect(page.getByRole("alert")).toHaveText(m.errors.not_a_key);
 
-  await page.getByLabel(m.masterKeyInput.pasteLabel).fill(masterKeyFile(pair, new Date()));
+  await page
+    .getByLabel(m.masterKeyInput.pasteLabel)
+    .fill(rescueFile(pair, [], new Date(), { intro: "", codes: "", masterKey: "" }));
   await find.click();
   await expect(page.getByRole("alert")).toHaveText(m.errors.invalid_setup_token);
   await page.getByLabel(m.setup.tokenLabel).fill(SETUP_TOKEN);
@@ -152,9 +154,7 @@ test("says when the first visit could not certify the interface key, and certifi
   await page.getByLabel(m.setup.tokenLabel).fill(SETUP_TOKEN);
   await page.getByLabel(m.setup.nameLabel).fill("Ada Lovelace");
   await page.getByRole("button", { name: m.setup.submit }).click();
-  await page.getByLabel(m.recoveryCodes.confirm).check();
-  await page.getByRole("button", { name: m.recoveryCodes.continue }).click();
-  await finishKeySetup(page, m);
+  await expect(page.getByRole("heading", { name: m.rescueFile.title })).toBeVisible();
 
   // The certification fails once, as a server that cannot be reached would: the screen says so, and stays.
   await page.route("**/api/tool-backup/certificate", (route) =>
@@ -164,14 +164,14 @@ test("says when the first visit could not certify the interface key, and certifi
       body: JSON.stringify({ code: "storage_unreachable" }),
     }),
   );
-  await expect(page.getByTestId("master-public-key")).toHaveText(/^age1pq1/u);
-  await page.getByRole("button", { name: m.masterKey.download }).click();
-  await page.getByLabel(m.masterKey.confirm).check();
-  await page.getByRole("button", { name: m.masterKey.finish }).click();
+  await downloadRescueFile(page, m);
+  await page.getByLabel(m.rescueFile.confirm).check();
+  await page.getByRole("button", { name: m.rescueFile.continue }).click();
   await expect(page.getByTestId("master-key-uncertified")).toHaveText(m.masterKey.uncertified);
   await expect(page.getByRole("alert")).toHaveText(m.errors.storage_unreachable);
   await page.unroute("**/api/tool-backup/certificate");
-  await page.getByRole("button", { name: m.masterKey.toOverview }).click();
+  await page.getByRole("button", { name: m.rescueFile.continue }).click();
+  await leaveFirstSettings(page, m);
 
   // The overview offers it again, without a storage, and the passkey opens the master key kept.
   const panel = page.getByTestId("tool-backup");

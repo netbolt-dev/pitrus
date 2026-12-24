@@ -21,9 +21,17 @@ archive and starts no job of its own. Its subscriptions are disabled. Pitrus nev
 
 ## 1. Choose the database
 
-In Pitrus, open **Databases** and click **Restore** on the protected database's row. The page **Restore** opens.
+In Pitrus, click **Restore** on the database's row, on the **Overview** or in **Databases**. The page **Restore** opens.
+Under its title, it gives the database's place, its project and its environment in Dokploy: check it when two databases
+have the same name.
 
-With a key, Pitrus needs the Dokploy key to restore: if it is not held, the page says so, and the procedure asks for it.
+A database protected by Pitrus 1.0.1 or earlier shows its internal name in Dokploy instead, until Pitrus reads its
+place: open **Databases**, and open the Dokploy key there if the page asks for it.
+
+Until the first full backup has ended, the page says that the first copy is in progress, or that the first minute will be
+ready a few minutes later. It updates by itself: leave it open, or come back.
+
+With a disposable key, first paste one in **Settings**, **Access to Dokploy**: the page says so if it is missing.
 
 ## 2. Choose the minute
 
@@ -33,14 +41,15 @@ and ends at the last change the uploaded log proves: on a busy database, within 
 minute something was written. Each range starts at the minute after its
 backup ended. The window is read when the page opens: reload the page to see the latest minutes.
 
-1. **Minute to restore to**: choose the **Day** and the **Time**, in the time of your device. The page proposes the
-   last minute of the window: change it to the minute you want, by typing it, in the calendar and the columns of hours
-   and minutes, or with a shortcut (**yesterday, same time** among them). The calendar greys the days no backup covers,
+1. **Minute to restore to**: choose a minute before the problem, in the time of your device. The page proposes none,
+   since the latest one is often after the mistake: take a shortcut (a few minutes ago, an hour ago, **yesterday, same
+   time**), type the **Day** and the **Time**, or pick them in the calendar and the columns of hours and minutes. The
+   calendar greys the days no backup covers,
    and marks with a dot a day with a gap. A minute in a gap is refused: the page offers the minute before it and the
    minute after it. On the day the clock goes back, a time that comes twice asks which one; a time the clock skips does
    not exist.
-2. If Pitrus does not keep the master key, provide the master key file: it opens the chain keys, and stays in your
-   browser.
+2. If Pitrus does not keep the master key, provide the rescue file: its master key opens the chain keys, and stays in
+   your browser.
 3. In manual mode, type the **Main password** of the original: the restored database gets it, and Pitrus holds it for
    this session only.
 4. **Advanced options**, **Image of the restored database**: optional. The original's by default; enter another image
@@ -49,21 +58,24 @@ backup ended. The window is read when the page opens: reload the page to see the
    Pitrus restores, listed in [Protect a database](protect.md).
 5. Click **Restore to this minute**.
 
-The confirmation shows the minute in the time of your device and the same minute in UTC. Check both, then click
-**Restore**.
+The confirmation shows the database's place, the minute in the time of your device and the same minute in UTC. Check
+them, then click **Restore**. The restore starts at once.
 
 ## 3. Follow the restore
 
-When you click **Restore**, your browser opens the chain keys the restore needs with the master key (unlocked by your
-passkey, or from the file you provided), and hands them to the server, which holds them in memory for 15 minutes at
-most and forgets them, in every session, as soon as the backups are read or the restore is cleaned up.
+When you click **Restore**, your browser opens the chain keys the restore needs with the master key, and hands them to
+the server, which holds them in memory for 15 minutes at most and forgets them, in every session, as soon as the backups
+are read or the restore is cleaned up. At the simple level, nothing more is asked: you opened your keys by signing in.
+At the strict level, your passkey opens them (see
+[how often Pitrus asks for your keys](install.md#7-choose-how-often-pitrus-asks-for-your-keys)). If Pitrus does not keep
+the master key, it comes from the file you provided.
 
-The page of the procedure, **Restoring a database**, opens **Ready**, with the steps above: click **Start**, and the
-page follows the progress by itself. Once it is **Finished**, it also shows the restored database, the original and
-the minute in UTC.
+The page of the procedure, **Restoring a database**, follows the progress of the steps above by itself. Once it is
+**Finished**, it also shows the restored database, the original and the minute in UTC.
 
-If the server no longer holds the chain keys when the backups are to be read (the 15 minutes passed, or the server
-restarted), the page shows **Open the chain keys**: click it, then **Resume**.
+If the server no longer holds a key when a step needs it (the 15 minutes passed, or the server restarted), the browser
+gives it again by itself at the simple level, as long as the page is open. At the strict level, the page asks for it:
+**Open the chain keys**, then **Resume**.
 
 If a job fails, the page says so, and its logs in Dokploy say why. **Clean up** removes what the restore created, then
 you can start a new one (with another image in the advanced options, if the image was refused). If the main password
@@ -90,8 +102,8 @@ part of it could not be read, the page says the summary is incomplete: look at t
 
 ## 5. Keep or discard it
 
-**Databases** lists each restored database under **Restored**, with the database and the minute it was restored
-from (**Restored from … · to …**), and the date Pitrus proposes to keep it until (**Kept until …**, a week after the
+**Databases** lists each restored database under **Restored**, with the database it was restored from, its place, and the
+minute (**Restored from … · to …**), and the date Pitrus proposes to keep it until (**Kept until …**, a week after the
 restore). Nothing is deleted at that date: a date past is only flagged. Its menu **More actions** (the three dots)
 offers **See the restore**, which opens the page of its restore and its summary again, and **Keep 7 more days**,
 which moves the date. A restored database is a database of the platform like another: it also appears under **To
@@ -105,8 +117,8 @@ confirm, click **Discard the restored database**, and confirm with your passkey.
 > A discard cannot be undone. After a [repoint](switch-over.md#repoint), the restored database is the **Working
 > database** of your applications: discarding it deletes their data. Its confirmation says so.
 
-The page of the procedure, **Discarding a restored database**, opens **Ready**: click **Start**. Its single step,
-**Restored database deleted with its data**, covers what follows.
+The page of the procedure, **Discarding a restored database**, follows its single step, **Restored database deleted with
+its data**, which covers what follows.
 
 On Dokploy, a discard stops the restored database, empties its volume with a job, deletes the job, then deletes the
 database. A discard that started cannot be cleaned up: it is resumed until it ends.
@@ -114,16 +126,15 @@ database. A discard that started cannot be cleaned up: it is resumed until it en
 ## Practise a restore
 
 A restore you have practised is one you can count on. A practice proves the whole path: the backups in the bucket,
-the master key (unlocked by your passkey, or the file you keep), the access to Dokploy, and the release of Dokploy
+the master key (that Pitrus keeps sealed, or in the file you keep), the access to Dokploy, and the release of Dokploy
 you run. A failure then shows on a quiet day, not in an emergency.
 
 Practise regularly, for example each month, and after each upgrade of Pitrus or of Dokploy: a release of Dokploy can
 change what the procedures rely on (see [supported Dokploy versions](dokploy-versions.md)).
 
-1. In **Databases**, click **Restore** on a protected database. Keep the minute the page proposes, the last one of
-   the window, or choose another recent minute.
-2. Click **Restore to this minute**, check the minute, click **Restore**, then **Start**. Follow the restore until it
-   is **Finished**, as in [step 3](#3-follow-the-restore).
+1. In **Databases**, click **Restore** on a protected database, and choose a recent minute with a shortcut.
+2. Click **Restore to this minute**, check the minute, then click **Restore**. Follow the restore until it is
+   **Finished**, as in [step 3](#3-follow-the-restore).
 3. Check the restored database, as in [step 4](#4-check-the-restored-database): the tables and their rows under
    **What the restored database holds**, then a query of your own in its terminal. The newest rows should stop at the
    minute you chose.

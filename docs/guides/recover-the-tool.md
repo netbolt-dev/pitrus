@@ -3,7 +3,7 @@
 When the server of the interface is lost, the backups of the databases stay in the bucket, and so do the tool backups:
 copies of the interface's own data, made every day, after each change and before each upgrade
 ([ADR 0032](../adr/0032-back-up-the-tool-data-signed-by-a-certified-interface-key.md)). A new installation gets all of
-it back with two things only: the master key file and the bucket.
+it back with two things only: the rescue file and the bucket.
 
 What a tool backup holds: the accounts, their passkeys and recovery codes, the account keys and their sealed copies,
 the master key, the platform key and the agents' signing keys sealed to the administrators, the settings (storage,
@@ -46,9 +46,10 @@ minutes. Its overview then offers to certify the new key with the master key, wh
 
 ## What you need
 
-- **The master key file**, `pitrus-master-key-<address>-<fingerprint>.txt`, downloaded at the first visit. A master key
-  that Pitrus kept sealed is in the tool data that was lost: its copies come back only once the restore is done, so the
-  file itself is needed to start.
+- **The rescue file**, `pitrus-rescue-<address>-<fingerprint>.txt`, downloaded at the first visit: it holds the master
+  key. An installation made by an earlier version gave a master key file, `pitrus-master-key-<address>-<fingerprint>.txt`,
+  which serves the same way. A master key that Pitrus kept sealed is in the tool data that was lost: its copies come
+  back only once the restore is done, so the file itself is needed to start.
 - **The storage of the backups**: the endpoint, region, bucket and installation prefix, and an access key that can
   read and list that prefix, and write in it. After a compromise, the new key; otherwise the key of the lost
   installation, if it is still valid.
@@ -137,10 +138,10 @@ What was done between the upgrade and the rollback is not in that backup, as aft
 - **Sessions**: all closed. Everyone signs in again.
 - **Passkeys, on another address.** A passkey answers only on the domain it was registered for (`PITRUS_RP_ID`). If
   the interface now answers at another one, each administrator:
-  1. signs in with one of their recovery codes;
+  1. signs in with one of their recovery codes, which the rescue file of the first administrator holds;
   2. registers a new passkey in the 15 minutes that follow;
   3. unlocks their keys with their passphrase. An administrator without a passphrase replaces their account key, then
-     another administrator shares the keys with them again, or they provide the master key file again.
+     another administrator shares the keys with them again, or they provide the rescue file again.
 - **What changed after the backup.** A backup follows each change by about a minute, so little is lost, but whatever
   was done after the backup chosen is not there: a passphrase changed since opens nothing (the one before does), an
   administrator invited since has to be invited again, and a recovery code used since works once more.
@@ -156,11 +157,11 @@ What was done between the upgrade and the rollback is not in that backup, as aft
 
 ## Reading a tool backup by hand
 
-Every tool backup can be opened without Pitrus, with [age](https://age-encryption.org) 1.3 or later and the master
-key file, for inspection:
+Every tool backup can be opened without Pitrus, with [age](https://age-encryption.org) 1.3 or later and the rescue
+file, which age reads as it is, for inspection:
 
 ```sh
-age --decrypt -i pitrus-master-key-<address>-<fingerprint>.txt -o backup-key.txt interface/<interface>/<backup>/key
+age --decrypt -i pitrus-rescue-<address>-<fingerprint>.txt -o backup-key.txt interface/<interface>/<backup>/key
 age --decrypt -i backup-key.txt -o pitrus.sqlite interface/<interface>/<backup>/data
 ```
 

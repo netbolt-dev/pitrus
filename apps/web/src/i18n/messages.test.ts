@@ -32,6 +32,8 @@ const SAME_EVERYWHERE = [
   "settings.formatDiscord",
   "settings.formatSlack",
   "settings.formatJson",
+  // The name of the simple level, the same word in the three languages (docs/glossary.md, key opening).
+  "keyOpening.simple",
   // Only a format: two minutes and the arrow between them, as the boards write a range.
   "settings.retentionConfirmRange",
 ];
@@ -118,6 +120,8 @@ const TRANSLATIONS: readonly Translation[] = [
       "retention.versioning",
       "retention.placeBasis",
       "retention.placeSegment",
+      // The name of the strict level, the same word in French (docs/glossary.md, key opening).
+      "keyOpening.strict",
     ],
     chainKey: /clés? de chaîne/iu,
   },

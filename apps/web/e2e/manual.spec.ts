@@ -5,8 +5,8 @@ import { fr } from "../src/i18n/fr.ts";
 import type { Messages } from "../src/i18n/messages.ts";
 import { expectAccessible } from "./accessibility.ts";
 import { addAuthenticator } from "./authenticator.ts";
-import { languageOf, portOf, SETUP_TOKEN } from "./settings.ts";
-import { chooseInRowMenu, finishKeySetup, finishMasterKey } from "./steps.ts";
+import { languageOf, portOf } from "./settings.ts";
+import { chooseFiveMinutesAgo, chooseInRowMenu, confirmProtection, firstVisit } from "./steps.ts";
 
 // The procedures of S16 in manual mode (docs/adr/0027), against the development entry of the server: Pitrus does not
 // read the platform, the person enters what it shows of a database, then applies each step shown and reports it. The
@@ -111,15 +111,7 @@ async function applyEveryStep(checks: boolean[], raise?: string): Promise<void> 
 }
 
 test("sets up the installation in manual mode", async () => {
-  await page.goto("/setup");
-  await page.getByLabel(m.setup.tokenLabel).fill(SETUP_TOKEN);
-  await page.getByLabel(m.setup.nameLabel).fill("Ada Lovelace");
-  await page.getByRole("button", { name: m.setup.submit }).click();
-  await expect(page.getByTestId("recovery-codes").locator("code")).toHaveCount(10);
-  await page.getByLabel(m.recoveryCodes.confirm).check();
-  await page.getByRole("button", { name: m.recoveryCodes.continue }).click();
-  await finishKeySetup(page, m);
-  await finishMasterKey(page, m);
+  await firstVisit(page, m);
 
   await page.goto("/settings");
   await page.getByLabel(m.settings.endpoint, { exact: true }).fill("https://storage.example.invalid");
@@ -165,8 +157,8 @@ test("enters a database by hand, then installs its server's agent step by step",
 
   await expect(page.getByRole("heading", { name: format(m.protect.title, { name: "orders" }) })).toBeVisible();
   await page.getByRole("button", { name: m.protect.install }).click();
+  // Confirmed on the page of the database, the installation starts as its own page opens.
   await expect(page.getByText(m.procedure.kindInstall, { exact: true })).toBeVisible();
-  await page.getByTestId("procedure-run").click();
 
   // The agent's service is shown to be created by hand; its environment holds secrets, shown on request only.
   const instruction = page.getByTestId("instruction");
@@ -198,9 +190,8 @@ test("protects the database by hand, its main password typed once", async () => 
   await page.getByRole("link", { name: m.procedure.next }).click();
   await expect(page.getByText(m.protect.agentReady)).toBeVisible();
   await page.getByLabel(m.manual.mainPassword).fill(MAIN_PASSWORD);
-  await page.getByRole("button", { name: m.protect.submit }).click();
+  await confirmProtection(page, m);
   await expect(page.getByText(m.procedure.kindActivate, { exact: true })).toBeVisible();
-  await page.getByTestId("procedure-run").click();
   // The first check finds the settings not in effect, the second after the restart finds them.
   await applyEveryStep([false, true], "note-command-2");
   await expect(page.getByTestId("procedure-note")).toHaveText(
@@ -261,7 +252,7 @@ async function applyRestoreSteps(): Promise<void> {
   }).toPass({ timeout: 60_000 });
 }
 
-test("restores the database by hand to the latest minute, then discards the restored database", async () => {
+test("restores the database by hand to a minute, then discards the restored database", async () => {
   test.setTimeout(120_000);
   await page.getByTestId("databases").getByRole("link", { name: m.databases.restore }).click();
   await expect(page.getByRole("heading", { name: format(m.restoreDatabase.title, { name: "orders" }) })).toBeVisible();
@@ -269,11 +260,10 @@ test("restores the database by hand to the latest minute, then discards the rest
   // The restored database gets the original's main password, which Pitrus does not keep in manual mode.
   await page.getByLabel(m.manual.mainPassword).fill(MAIN_PASSWORD);
   await expectAccessible(page);
-  await page.getByTestId("restore-submit").click();
+  await chooseFiveMinutesAgo(page, m);
   await page.getByRole("dialog").getByTestId("restore-confirm").click();
 
   await expect(page.getByText(m.procedure.kindRestore, { exact: true })).toBeVisible();
-  await page.getByTestId("procedure-run").click();
   await applyRestoreSteps();
   // The start of the summary is missing: the summary is said to be incomplete, the tables never said to be none.
   await expect(page.getByTestId("summary-partial")).toHaveText(
@@ -296,7 +286,6 @@ test("restores the database by hand to the latest minute, then discards the rest
   await dialog.getByRole("textbox").fill(name);
   await dialog.getByRole("button", { name: m.databases.discardConfirm }).click();
   await expect(page.getByText(m.procedure.kindDiscard, { exact: true })).toBeVisible();
-  await page.getByTestId("procedure-run").click();
   await applyRestoreSteps();
   await expect(page.getByText(m.procedure.discardDone)).toBeVisible();
 

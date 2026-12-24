@@ -3,7 +3,7 @@ import { inspect } from "node:util";
 import { describe, expect, it } from "vitest";
 
 import { reportedExitCode } from "./jobs.js";
-import { resourceName, Secret, timeRange } from "./values.js";
+import { reservedName, resourceName, Secret, timeRange } from "./values.js";
 
 describe("Secret", () => {
   const secret = Secret.of("hunter2");
@@ -64,5 +64,12 @@ describe("reportedExitCode", () => {
     for (const code of ["x", "1.5", "-1", "0x1", "1e2", "256", ""]) {
       expect(reportedExitCode("load", [`pitrus-job-result load ${code}`])).toBeUndefined();
     }
+  });
+});
+
+describe("reservedName", () => {
+  it("is every name Pitrus gives, and no other", () => {
+    expect(reservedName(resourceName({ purpose: "restore", owner: "abc" }))).toBe(true);
+    for (const name of ["database", "pitrus", "my-pitrus-database"]) expect(reservedName(name)).toBe(false);
   });
 });

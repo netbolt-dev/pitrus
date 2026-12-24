@@ -33,6 +33,7 @@ import { DATABASE } from "../database/database.module.js";
 import { agents, masterKey, monitoring, protectedDatabases } from "../database/schema.js";
 import { OutboundAddresses } from "../outbound/outbound-addresses.js";
 import { AGENT_SCHEDULE } from "../registry/agent-schedule.js";
+import { followLabels, labelOf } from "../registry/labels.js";
 import { RetentionService } from "../retention/retention.service.js";
 import { SettingsService } from "../settings/settings.service.js";
 import { MONITORING_PORTS, type MonitoringPorts } from "./monitoring.ports.js";
@@ -205,6 +206,7 @@ export class MonitoringService implements OnApplicationBootstrap, OnApplicationS
           results.push({ agent, database, status: "gone" });
           continue;
         }
+        followLabels(this.database, [details]);
         const engine = this.ports.engine(details.engine);
         if (engine === undefined) throw new Error(`No engine named ${details.engine}.`);
         const checked = checkReadiness(engine, protectedDatabase, details, this.clock.now());
@@ -385,7 +387,17 @@ export class MonitoringService implements OnApplicationBootstrap, OnApplicationS
     const channel = this.settings.alertAddress();
     if (channel === undefined) return;
     const kept = new Map(Object.entries(sent));
-    for (const alert of due) {
+    for (const failure of due) {
+      // The database as the screens show it: its name of now, and where it is, which tells it from another of that name.
+      const label = failure.database === undefined ? undefined : labelOf(this.database, failure.database);
+      const alert: Alert =
+        label === undefined
+          ? failure
+          : {
+              ...failure,
+              databaseName: label.name,
+              ...(label.place.length === 0 ? {} : { databasePlace: label.place }),
+            };
       try {
         await this.ports.send(channel.url, alertRequest(alert, channel.format), this.outbound.rule);
         this.#log.log(`Alert sent: ${alert.kind}`);

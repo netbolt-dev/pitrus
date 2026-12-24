@@ -8,7 +8,8 @@ import { api, type ErrorCode } from "../api.js";
 import ErrorMessage from "../components/ErrorMessage.vue";
 import { useTexts } from "../i18n/index.js";
 import { UiBanner, UiButton, UiDisclosure, UiTextField, useNarrow } from "../kit/index.js";
-import { errorCode, requestPasskey } from "../passkeys.js";
+import { signInWithPasskey as signIn } from "../keys/unlock.js";
+import { errorCode } from "../passkeys.js";
 import { refresh, state } from "../session.js";
 
 const { t } = useTexts();
@@ -35,7 +36,8 @@ async function signInWithPasskey(): Promise<void> {
   busy.value = true;
   passkeyError.value = undefined;
   try {
-    await api.signInVerify(await requestPasskey(api.signInOptions));
+    // At the simple level, the same gesture opens the keys, which this browser then remembers (docs/adr/0054).
+    await signIn();
     await signedIn();
   } catch (failure) {
     passkeyError.value = errorCode(failure);

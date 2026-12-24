@@ -1,0 +1,1 @@
+ALTER TABLE `protected_databases` ADD `place` text;

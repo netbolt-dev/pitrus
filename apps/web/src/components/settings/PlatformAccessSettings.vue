@@ -5,21 +5,16 @@ import { computed, onMounted, ref, useTemplateRef } from "vue";
 
 import { api, type ErrorCode, type PlatformAccessMode, type Settings } from "../../api.js";
 import { useTexts } from "../../i18n/index.js";
-import type { MessageKey } from "../../i18n/messages.js";
+import { type FieldApi, UiBanner, UiButton, UiCheckbox, UiSecretField, UiSection, UiStatus } from "../../kit/index.js";
 import {
-  type FieldApi,
-  type RadioOption,
-  UiButton,
-  UiRadioGroup,
-  UiSecretField,
-  UiSection,
-  UiStatus,
-  UiTextField,
-} from "../../kit/index.js";
-import { checkPlatformKey, handOverSealedPlatformKey, sealPlatformKey } from "../../keys/flows.js";
-import { confirmation } from "../../keys/unlock.js";
+  changePlatformAccess,
+  checkPlatformKey,
+  handOverSealedPlatformKey,
+  sealPlatformKey,
+} from "../../keys/flows.js";
 import { errorCode } from "../../passkeys.js";
 import ErrorMessage from "../ErrorMessage.vue";
+import PlatformAccessFields from "./PlatformAccessFields.vue";
 
 const props = defineProps<{ settings: Settings; keySealed: boolean }>();
 const emit = defineEmits<{ changed: [] }>();
@@ -32,37 +27,28 @@ const done = ref<"saved" | "sealed">();
 const held = ref<string | null>(null);
 const keyInput = useTemplateRef<FieldApi>("key");
 const disposableInput = useTemplateRef<FieldApi>("disposable");
-const MODES = ["sealed", "disposable", "manual"] as const;
 const sealedMode = computed(() => props.settings.platformAccess?.mode === "sealed");
 /** The saved mode takes a key: its section follows the access. */
 const keyed = computed(() => props.settings.platformAccess !== null && props.settings.platformAccess.mode !== "manual");
 const handOverLabel = computed(() =>
   props.settings.platformAccess?.mode === "sealed" ? "settings.unlockAndHandOver" : "settings.handOver",
 );
-const LABELS = {
-  sealed: ["settings.modeSealed", "settings.modeSealedHint"],
-  disposable: ["settings.modeDisposable", "settings.modeDisposableHint"],
-  manual: ["settings.modeManual", "settings.modeManualHint"],
-} as const;
-/**
- * Whose key it is and what it must be, on each platform, in its own words (docs/adr/0027): added to the hint of the
- * modes that take a key. On Dokploy, the key of a member created for Pitrus with limited rights, and a key limited in
- * requests stops a procedure midway.
- */
-const KEY_ON_PLATFORM: Record<string, readonly MessageKey[]> = {
-  dokploy: ["platform.dokploy.dedicatedMember", "platform.dokploy.keyWithoutLimit"],
-};
-const modes = computed<RadioOption<PlatformAccessMode>[]>(() =>
-  MODES.map((choice) => {
-    const hint = t(LABELS[choice][1], { platform: props.settings.platform });
-    const onPlatform = choice === "manual" ? [] : (KEY_ON_PLATFORM[props.settings.platform.toLowerCase()] ?? []);
-    return {
-      value: choice,
-      label: t(LABELS[choice][0]),
-      hint: [hint, ...onPlatform.map((key) => t(key))].join(" "),
-    };
-  }),
+/** The address the access goes to, once saved. */
+const address = computed(() =>
+  mode.value === "manual" || panelUrl.value.trim() === "" ? null : panelUrl.value.trim(),
 );
+/** Whether saving erases the sealed key: it was sealed for the panel saved, and never goes to another on its own. */
+const erasesKey = computed(
+  () =>
+    props.keySealed &&
+    sealedMode.value &&
+    (mode.value !== "sealed" || address.value !== props.settings.platformAccess?.panelUrl),
+);
+const erasure = computed(() =>
+  mode.value === "sealed" ? t("settings.erasesKeyAddress") : t("settings.erasesKeyMode"),
+);
+/** The person says the new address is the same platform's: the key is sealed again for it. */
+const keepKey = ref(false);
 
 async function loadHeld(): Promise<void> {
   held.value = (await api.platformKeyStatus()).expiresAt;
@@ -92,13 +78,9 @@ function take(input: FieldApi | null): string {
 
 function save(): Promise<void> {
   return run(async () => {
-    await api.setPlatformAccess(
-      {
-        mode: mode.value,
-        panelUrl: mode.value === "manual" || panelUrl.value.trim() === "" ? null : panelUrl.value.trim(),
-      },
-      await confirmation(),
-    );
+    const kept = erasesKey.value && mode.value === "sealed" && keepKey.value;
+    await changePlatformAccess({ mode: mode.value, panelUrl: address.value }, kept);
+    keepKey.value = false;
     done.value = "saved";
     await loadHeld();
     emit("changed");
@@ -142,25 +124,16 @@ function release(): Promise<void> {
       :description="t('settings.accessIntro', { platform: props.settings.platform })"
     >
       <form class="form" @submit.prevent="save">
-        <UiRadioGroup
-          v-model="mode"
-          :label="t('settings.accessTitle', { platform: props.settings.platform })"
-          :options="modes"
-          variant="cards"
-          hide-label
-        />
-        <UiTextField
-          v-if="mode !== 'manual'"
-          v-model="panelUrl"
-          :label="t('settings.panelLabel', { platform: props.settings.platform })"
-          :hint="
-            t('settings.panelHint', { platform: props.settings.platform, address: props.settings.internalPanelAddress })
-          "
-          type="url"
-          inputmode="url"
-          autocomplete="url"
-          mono
-        />
+        <PlatformAccessFields v-model:mode="mode" v-model:panel-url="panelUrl" :settings="props.settings" />
+        <template v-if="erasesKey">
+          <UiBanner tone="warn" announce data-testid="erases-key">{{ erasure }}</UiBanner>
+          <UiCheckbox
+            v-if="mode === 'sealed'"
+            v-model="keepKey"
+            :label="t('settings.keepSameKey')"
+            :hint="t('settings.keepSameKeyHint', { platform: props.settings.platform })"
+          />
+        </template>
         <div class="actions">
           <UiButton type="submit" :loading="busy && !done">{{ t("settings.saveAccess") }}</UiButton>
           <span v-if="done === 'saved'" class="subtle small" role="status">{{ t("settings.saved") }}</span>
@@ -199,7 +172,7 @@ function release(): Promise<void> {
         />
         <div class="stack-sm">
           <h3 class="part__title">{{ t("settings.handOverTitle") }}</h3>
-          <p class="small muted">{{ t("settings.handOverHint") }}</p>
+          <p class="small muted">{{ t("settings.handOverHint", { platform: props.settings.platform }) }}</p>
         </div>
         <div class="held">
           <UiStatus :tone="held ? 'ok' : 'none'" data-testid="platform-key-held" role="status">

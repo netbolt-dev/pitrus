@@ -97,7 +97,7 @@ export class Confirmations {
 
 /** What a route that writes says of confirmations: it needs one, or it does without, for a reason. */
 export type ConfirmationRule =
-  | { readonly kind: "confirmed"; readonly unlessRecovering: boolean }
+  | { readonly kind: "confirmed"; readonly unlessRecovering: boolean; readonly byBrowser: boolean }
   | { readonly kind: "exempt"; readonly reason: string };
 
 export const CONFIRMATION_RULE = "pitrus:confirmation-rule";
@@ -119,6 +119,10 @@ export class ConfirmationGuard implements CanActivate {
     if (request.account === undefined || request.sessionToken === undefined) {
       throw new ApiError("not_signed_in");
     }
+    const carried = request.headers?.[CONFIRMATION_HEADER] !== undefined;
+    if (rule?.kind === "confirmed" && rule.byBrowser && request.provenByBrowser === true && !carried) {
+      return true;
+    }
     if (rule?.kind === "confirmed" && rule.unlessRecovering) {
       this.confirmations.takeUnlessRecovering(request as SignedInRequest);
     } else {
@@ -131,11 +135,13 @@ export class ConfirmationGuard implements CanActivate {
 /**
  * The route changes a key, a sealed copy, a setting with a secret, or who may do so: it needs a fresh confirmation
  * (docs/adr/0011), taken before anything else. With `unlessRecovering`, a session opened by a recovery code a short
- * while ago passes without one.
+ * while ago passes without one. With `byBrowser`, the signature of a browser that remembers the keys confirms in place
+ * of the passkey, at the simple level only (docs/adr/0054): for a gesture that deletes nothing and changes neither a key
+ * nor who administers.
  */
-export function Confirmed({ unlessRecovering = false } = {}) {
+export function Confirmed({ unlessRecovering = false, byBrowser = false } = {}) {
   return applyDecorators(
-    SetMetadata(CONFIRMATION_RULE, { kind: "confirmed", unlessRecovering } satisfies ConfirmationRule),
+    SetMetadata(CONFIRMATION_RULE, { kind: "confirmed", unlessRecovering, byBrowser } satisfies ConfirmationRule),
     UseGuards(ConfirmationGuard),
   );
 }

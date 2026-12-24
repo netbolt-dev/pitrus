@@ -9,7 +9,8 @@ import { useTemplateRef } from "vue";
 import { api, type ProcedureView } from "../../api.js";
 import { useTexts } from "../../i18n/index.js";
 import { type FieldApi, UiButton, UiCard, UiSecretField } from "../../kit/index.js";
-import { handOverChainKeys, handOverSigningKey } from "../../keys/flows.js";
+import { handOverChainKeys, handOverSealedPlatformKey } from "../../keys/flows.js";
+import { handOverSigningKeyOf } from "../../keys/handover.js";
 import { errorCode } from "../../passkeys.js";
 import ErrorMessage from "../ErrorMessage.vue";
 import type { MasterKeyInputApi } from "../exposed.js";
@@ -18,19 +19,15 @@ import { useProcedurePage } from "./context.js";
 
 const props = defineProps<{ procedure: ProcedureView }>();
 const { t } = useTexts();
-const { id, error, busy, masterKept, chainKeysAsked, cleanable, cleaning, run } = useProcedurePage();
+const { id, error, busy, masterKept, keySealed, chainKeysAsked, cleanable, cleaning, run } = useProcedurePage();
 const mainPassword = useTemplateRef<FieldApi>("mainPassword");
 const masterKey = useTemplateRef<MasterKeyInputApi>("masterKey");
 
-async function handOver(): Promise<void> {
-  const shown = props.procedure;
+/** Hands over the key the run lacks, opened with the passkey, then runs on. */
+async function handOver(give: () => Promise<unknown>): Promise<void> {
   busy.value = true;
   try {
-    const agent = (await api.agents()).agents.find((candidate) => candidate.id === shown.agentId);
-    if (agent === undefined) {
-      throw new Error("The agent is not listed.");
-    }
-    await handOverSigningKey(agent.id, agent.verifyingKey);
+    await give();
   } catch (failure) {
     error.value = errorCode(failure);
     busy.value = false;
@@ -85,7 +82,9 @@ async function openChainKeys(): Promise<void> {
     :description="t('procedure.signingKeyHint')"
   >
     <template #actions>
-      <UiButton variant="primary" :loading="busy" @click="handOver">{{ t("procedure.signingKey") }}</UiButton>
+      <UiButton variant="primary" :loading="busy" @click="handOver(() => handOverSigningKeyOf(procedure))">{{
+        t("procedure.signingKey")
+      }}</UiButton>
     </template>
   </UiCard>
   <form v-else-if="error === 'main_password_needed'" @submit.prevent="handOverMainPassword">
@@ -118,6 +117,15 @@ async function openChainKeys(): Promise<void> {
     </UiCard>
   </form>
   <div v-else-if="error === 'platform_key_needed'" class="actions">
-    <UiButton :to="{ name: 'settings' }">{{ t("databases.toSettings") }}</UiButton>
+    <UiButton
+      v-if="keySealed"
+      variant="primary"
+      icon="key"
+      :loading="busy"
+      @click="handOver(() => handOverSealedPlatformKey())"
+    >
+      {{ t("settings.unlockAndHandOver") }}
+    </UiButton>
+    <UiButton v-else :to="{ name: 'settings' }">{{ t("databases.toSettings") }}</UiButton>
   </div>
 </template>

@@ -1,12 +1,12 @@
 ---
-sourceHash: 6c786eab43b098b8
+sourceHash: 0640d6159e184807
 ---
 
 # Instalar Pitrus {#install-pitrus}
 
-Esta guía instala Pitrus en Dokploy y lo prepara para proteger bases de datos: la interfaz, su primera cuenta, la
-clave maestra, el acceso a Dokploy, el almacenamiento de las copias y el canal de alertas. Después,
-[proteja una base de datos](protect.md).
+Esta guía instala Pitrus en Dokploy y lo prepara para proteger bases de datos: la interfaz, su primera cuenta, el
+archivo de rescate, y luego una sola página de ajustes: el acceso a Dokploy, el almacenamiento de las copias, el canal
+de alertas y la frecuencia con la que Pitrus pide sus claves. Después, [proteja una base de datos](protect.md).
 
 Pitrus instala solo la interfaz. El agente de cada servidor se instala más adelante, desde la interfaz, cuando usted
 protege la primera base de datos de ese servidor. Pitrus nunca toca sus aplicaciones y no instala nada a mano en un
@@ -15,19 +15,18 @@ servidor: todo lo que crea es un servicio de Dokploy, con un nombre `pitrus-…`
 ## De un vistazo {#at-a-glance}
 
 Necesita Dokploy en una versión compatible, un nombre de dominio servido por HTTPS, un bucket compatible con S3 con el
-versionado activado, un dispositivo con una llave de acceso y un lugar seguro para el archivo de la clave maestra:
-consulte [lo que necesita](#what-you-need). Después:
+versionado activado, un dispositivo con una llave de acceso y un lugar seguro para el archivo de rescate: consulte [lo
+que necesita](#what-you-need). Después:
 
 1. [Cree el servicio](#1-create-the-service-from-the-template) a partir de la plantilla **Pitrus**, y despliéguelo.
 2. [Sírvalo por HTTPS](#2-serve-it-over-https) en su dominio, y defina `PITRUS_ORIGIN` con esa dirección.
-3. [Cree la primera cuenta](#3-create-the-first-account) con una llave de acceso. Guarde los códigos de recuperación
-   y el archivo de la clave maestra.
-4. [Elija cómo accede Pitrus a Dokploy](#4-choose-how-pitrus-reaches-dokploy): una clave sellada, una clave
-   desechable, o a mano.
-5. [Configure el almacenamiento de las copias](#5-enter-the-storage-of-the-backups), y elija quién elimina las copias
-   antiguas.
-6. [Configure un canal de alertas](#6-enter-an-alert-channel). Después,
-   [proteja una base de datos](protect.md).
+3. [Cree la primera cuenta](#3-create-the-first-account) con una llave de acceso, y conserve el archivo de rescate.
+4. En la página **Sus ajustes**, indique [la clave de Dokploy](#4-choose-how-pitrus-reaches-dokploy),
+   [el almacenamiento de las copias](#5-enter-the-storage-of-the-backups) y
+   [un canal de alertas](#6-enter-an-alert-channel) si tiene uno, y elija
+   [con qué frecuencia pide Pitrus sus claves](#7-choose-how-often-pitrus-asks-for-your-keys). Una sola llave de acceso
+   lo guarda todo.
+5. [Proteja una base de datos](protect.md).
 
 Las [variables de entorno](#environment-variables-of-the-service) del servicio se enumeran al final.
 
@@ -42,9 +41,9 @@ Las [variables de entorno](#environment-variables-of-the-service) del servicio s
   datos protege Pitrus.
 - **Un dispositivo con una llave de acceso**: un teléfono, una llave de seguridad o un gestor de contraseñas que
   guarde llaves de acceso.
-- **Un lugar seguro para el archivo de la clave maestra**, lejos del servidor de Dokploy: un gestor de contraseñas, un
-  disco sin conexión o una copia impresa en una caja fuerte. Sin ese archivo, nadie puede leer ninguna copia, ni
-  siquiera usted.
+- **Un lugar seguro para el archivo de rescate**, lejos del servidor de Dokploy: un gestor de contraseñas, un disco sin
+  conexión o una copia impresa en una caja fuerte. Contiene la clave maestra, sin la cual nadie puede leer ninguna copia
+  una vez perdido el servidor, ni siquiera usted.
 
 ## 1. Crear el servicio desde la plantilla {#1-create-the-service-from-the-template}
 
@@ -133,44 +132,50 @@ Abra la dirección HTTPS. Pitrus muestra **Crear la primera cuenta**:
 2. **Su nombre**: se muestra en el registro de auditoría y en su llave de acceso.
 3. Haga clic en **Crear la cuenta con una llave de acceso** y deje que su dispositivo cree la llave de acceso.
 
-Después:
+Si su llave de acceso no puede abrir claves en este dispositivo (le falta la extensión PRF), la propia página pide una
+frase de contraseña: escriba dos veces una de al menos 12 caracteres y haga clic en **Proteger mis claves con esta frase
+de contraseña**. Abre sus claves donde la llave de acceso no puede. Pitrus no puede recuperar una frase de contraseña
+perdida.
 
-1. **Guarde sus códigos de recuperación.** Cada código permite iniciar sesión una vez sin su llave de acceso, si la
-   pierde o si cambia la dirección de Pitrus. Solo se muestran ahora: **Copiar**, guárdelos lejos del servidor, marque
-   **He guardado estos códigos** y luego **Continuar**.
-2. **Proteger sus claves.** Pitrus guarda selladas las claves de la instalación, y su llave de acceso las desbloquea en
-   su navegador: haga clic en **Usar mi llave de acceso** y confirme con la llave de acceso. Si su llave de acceso no
-   puede desbloquear claves en este dispositivo (le falta la extensión PRF), Pitrus lo indica: elija **Usar una frase de
-   contraseña**, escriba dos veces una frase de contraseña de al menos 12 caracteres y haga clic en **Proteger mis
-   claves con esta frase de contraseña**. Pitrus no puede recuperar una frase de contraseña perdida.
-3. **Guardar la clave maestra.** Cada copia se cifra para la clave maestra. La página muestra su **Clave pública**, que
-   no es secreta y no hace falta guardar. Haga clic en **Descargar la clave maestra**: el archivo es
-   `pitrus-master-key-<address>-<fingerprint>.txt`. Póngalo en su lugar seguro, lejos del servidor, y luego marque **He
-   guardado la clave maestra fuera de este servidor**.
-4. **Para restaurar**, elija cómo se proporcionará la clave maestra más adelante:
-   - **Pitrus la guarda sellada** (recomendado): una restauración solo pide su llave de acceso. El servidor guarda la
-     clave sellada para cada administrador y no puede abrirla.
-   - **Aporto el archivo en cada restauración**: nada en el servidor puede abrir las copias, pero cada restauración y
-     cada nuevo agente piden el archivo. Pitrus le pide que proporcione el archivo una vez ahora, para demostrar que
-     lo ha guardado.
-5. Haga clic en **Terminar**. Pitrus certifica esta instalación con la clave maestra para sus copias de seguridad de la
-   herramienta y abre la **Vista general**.
+Después, **Conserve su archivo de rescate**: un solo archivo, para el día en que se pierda algo. Contiene:
+
+- sus **códigos de recuperación**: cada uno inicia su sesión una vez, si pierde su llave de acceso o si cambia la
+  dirección de Pitrus;
+- la **clave maestra**: cada copia se cifra para ella, y con ella se leen si se pierde el servidor.
+
+1. Haga clic en **Descargar el archivo de rescate**. El archivo es `pitrus-rescue-<address>-<fingerprint>.txt`. Póngalo
+   en su lugar seguro, lejos del servidor.
+2. Marque **He guardado este archivo fuera de este servidor** y luego haga clic en **Continuar**. Pitrus certifica esta
+   instalación con la clave maestra para sus copias de seguridad de la herramienta.
 
 > [!CAUTION]
-> La clave maestra solo existe en esta página hasta que usted hace clic en **Terminar**. Si sale de la página antes,
-> Pitrus crea una nueva clave, y el archivo que guardó ya no abre nada. Sin el archivo de la clave en uso, nadie puede
-> leer ninguna copia, ni siquiera usted.
+> Quien encuentre el archivo de rescate puede iniciar sesión y leer sus copias. No lo guarde en el servidor, ni en un
+> lugar que otras personas puedan leer. Si sale de la página antes de hacer clic en **Continuar**, el archivo no abre
+> nada: Pitrus crea una nueva clave maestra, y la página da un nuevo archivo, con nuevos códigos de recuperación.
+> Deseche el primero.
 
-La **Vista general** enumera lo que queda pendiente, bajo **Para terminar la instalación**: el acceso a Dokploy, el
-almacenamiento y un canal de alertas. Cada uno es una sección de **Ajustes**.
+**Opciones avanzadas**, en esa página, muestra la clave pública de la clave maestra, que no es secreta, y le permite
+elegir quién guarda la clave maestra:
+
+- **Pitrus la guarda sellada** (recomendado): una restauración no pide ningún archivo. El servidor guarda la clave
+  sellada para cada administrador y no puede abrirla.
+- **Aporto el archivo en cada restauración**: nada en el servidor puede abrir las copias, pero cada restauración y cada
+  nuevo agente piden el archivo de rescate. Pitrus le pide que proporcione el archivo una vez ahora, para demostrar que
+  lo ha guardado.
+
+La última página, **Sus ajustes**, pide todo lo que describen las cuatro secciones siguientes, y lo guarda todo a la vez
+con **Terminar la instalación** y una sola llave de acceso. **Más tarde** la omite: la **Vista general** enumera
+entonces lo que queda pendiente, bajo **Para terminar la instalación**. Cada parte es también una sección de
+**Ajustes**, donde puede cambiarla.
 
 ## 4. Elegir cómo accede Pitrus a Dokploy {#4-choose-how-pitrus-reaches-dokploy}
 
 Proteger una base de datos, restaurarla e instalar un agente son operaciones en Dokploy. Las copias y la supervisión no
-necesitan ninguna clave. En **Ajustes**, **Acceso a Dokploy**, elija un modo:
+necesitan ninguna clave. **Sus ajustes** propone la clave sellada; los demás modos están en **Otras formas de dar
+acceso**, y en **Ajustes**, **Acceso a Dokploy**:
 
 - **Clave sellada**: la clave de API de la cuenta de Pitrus en Dokploy, sellada en su navegador para cada
-  administrador y desbloqueada por una llave de acceso durante una operación. El modo más sencillo.
+  administrador y abierta con sus claves durante una operación. El modo más sencillo.
 - **Clave desechable**: una clave que usted crea en esa cuenta, con una caducidad, para una sola operación, y que pega
   en ese momento. Pitrus nunca la guarda.
 - **A mano**: ninguna clave. Pitrus muestra cada paso de una operación, usted lo aplica en Dokploy y Pitrus sigue el
@@ -190,10 +195,9 @@ indicación del modo en **Acceso a Dokploy** dice lo mismo):
    Request Limit** vacío: una clave limitada en número de solicitudes detiene una operación a medio camino. Para el
    modo desechable, dé en cambio una caducidad a cada clave, y créela cuando una operación la pida.
 
-Después, en **Acceso a Dokploy**:
+Después, en **Sus ajustes**:
 
-1. Elija el modo.
-2. **Dirección del panel de Dokploy**: si Pitrus se ejecuta en el propio servidor de Dokploy (es el caso si se instaló
+1. **Dirección del panel de Dokploy**: si Pitrus se ejecuta en el propio servidor de Dokploy (es el caso si se instaló
    desde la plantilla sin elegir otro servidor), use la dirección del panel dentro de la red de Dokploy, que muestra la
    indicación del campo:
 
@@ -203,24 +207,31 @@ Después, en **Acceso a Dokploy**:
 
    Si no, la dirección https del panel.
 
-3. Haga clic en **Guardar el acceso**.
-4. Para una clave sellada: pegue la clave del miembro en **Clave de API** y haga clic en **Sellar esta clave**. Su
-   llave de acceso lo confirma. Pitrus no llama a Dokploy en ese momento: una clave incorrecta se detecta en la primera
-   operación que la usa.
+2. **Clave de API**: pegue la clave del miembro. Se sella en su navegador: el servidor la guarda sin poder leerla.
+   Pitrus no llama a Dokploy en ese momento: una clave incorrecta se detecta en la primera operación que la usa.
 
-Una operación pide la clave cuando la necesita: Pitrus desbloquea la clave sellada en su navegador y la entrega al
-servidor (**Desbloquear y entregar**), o toma la clave desechable que usted pega (**Entregar esta clave**). El servidor
-la guarda en memoria durante 15 minutos como máximo, solo para su sesión, y **Olvidarla ahora** la descarta antes.
+En **Ajustes**, **Acceso a Dokploy**, la dirección y la clave se guardan por separado: **Guardar el acceso**, y luego
+**Sellar esta clave**. Cambiar la dirección o el modo borra la clave sellada, y la página lo indica antes de guardar:
+una clave nunca se envía a una dirección que nadie ha confirmado. Si es el mismo Dokploy en otra dirección, marque
+**Conservar la misma clave para esta dirección**, y su llave de acceso vuelve a sellarla para la nueva.
+
+Una operación necesita la clave mientras se ejecuta: su navegador abre la clave sellada y la entrega al servidor (por sí
+solo en el nivel simple, o una vez que su llave de acceso lo ha confirmado: consulte
+[con qué frecuencia pide Pitrus sus claves](#7-choose-how-often-pitrus-asks-for-your-keys)), o usted pega una clave
+desechable y hace clic en **Entregar esta clave**. El servidor la guarda en memoria durante 15 minutos como máximo, solo
+para su sesión, y **Olvidarla ahora** la descarta antes.
 
 ## 5. Configurar el almacenamiento de las copias {#5-enter-the-storage-of-the-backups}
 
-En **Ajustes**, **Almacenamiento** (cada cambio en **Ajustes** pide su llave de acceso):
+En **Sus ajustes**, o más adelante en **Ajustes**, **Almacenamiento** (cada cambio en **Ajustes** pide su llave de
+acceso):
 
 - **Dirección del servicio** (con su esquema, por ejemplo `https://s3.example.com`), **Región**, **Nombre del
   bucket**: los de su bucket compatible con S3.
 - **Prefijo de esta instalación**: la carpeta del bucket en la que escribe Pitrus, para que un mismo bucket pueda
   alojar varias instalaciones, por ejemplo `pitrus` o `pitrus/production`: letras minúsculas, cifras y guiones, en
-  partes separadas por barras, sin barra al principio ni al final.
+  partes separadas por barras, sin barra al principio ni al final. En la página **Sus ajustes**, es `pitrus` salvo que
+  usted lo cambie, en **Opciones del almacenamiento**, donde también está el ajuste siguiente.
 - **Nombrar el bucket en la ruta** (marcado por defecto): déjelo marcado para la mayoría de los almacenamientos
   autoalojados (Garage, SeaweedFS, MinIO); desmárquelo para un proveedor en la nube que pone el nombre del bucket en
   el host (`<bucket>.<endpoint>`), como hacen AWS S3 y la mayoría de los proveedores. En caso de duda, la
@@ -229,12 +240,13 @@ En **Ajustes**, **Almacenamiento** (cada cambio en **Ajustes** pide su llave de 
 - **ID de la clave de acceso** y **Clave de acceso secreta**: la clave de la interfaz. El secreto no se vuelve a
   mostrar nunca.
 
-Haga clic en **Guardar el almacenamiento**. Pitrus comprueba la clave y el bucket. Si rechaza lo que usted escribió, su
-mensaje indica el campo: revíselo; suele ser el prefijo (sin barra al principio ni al final) o el nombre del bucket.
+Cuando usted guarda, Pitrus comprueba la clave y el bucket. Si rechaza lo que usted escribió, su mensaje indica el
+campo: revíselo; suele ser el prefijo (sin barra al principio ni al final) o el nombre del bucket.
 
-Después, en **Eliminación de las copias antiguas**, elija quién elimina las copias que superan la
-**Duración conservada** (en días, el periodo durante el cual sigue siendo posible restaurar a cualquier minuto; el
-campo desaparece con **No se elimina nada**):
+Las reglas de ciclo de vida del bucket eliminan las copias antiguas, pasados 30 días, mientras usted no elija otra cosa.
+En **Ajustes**, **Eliminación de las copias antiguas**, elija quién elimina las copias que superan la **Duración
+conservada** (en días, el periodo durante el cual sigue siendo posible restaurar a cualquier minuto; el campo desaparece
+con **No se elimina nada**):
 
 - **Reglas de ciclo de vida del bucket** (recomendado): dé a Pitrus claves que solo puedan escribir. Una clave robada
   no puede entonces eliminar una copia, pero sí sobrescribirla: el bucket conserva la versión anterior siete días con
@@ -272,8 +284,8 @@ cambio y antes de cada actualización. Son lo que necesita [la recuperación de 
 Este paso es opcional: Pitrus funciona sin él, y **Para terminar la instalación** lo incluye hasta que esté hecho. Sin
 él, los fallos solo se muestran en la **Vista general**.
 
-En **Ajustes**, **Canal de alertas**, elija el **Formato** (Discord, Slack o JSON), pegue la **Dirección del webhook**
-y haga clic en **Guardar el canal de alertas**. La dirección es un secreto: Pitrus nunca la vuelve a mostrar.
+En **Sus ajustes**, o más adelante en **Ajustes**, **Canal de alertas**, elija el **Formato** (Discord, Slack o JSON) y
+pegue la **Dirección del webhook**. La dirección es un secreto: Pitrus nunca la vuelve a mostrar.
 
 Pitrus solo alerta de los fallos, nunca envía un mensaje cuando todo va bien: una copia completa que falla o se
 atrasa, registro que espera a enviarse, una base de datos inaccesible, un agente silencioso, objetos del bucket
@@ -288,10 +300,36 @@ servidor. Un agente instalado antes de que se guardara el canal no envía sus al
 Los agentes también pueden llamar a una dirección de señal de vida, que le avisa cuando todo el servidor está caído, y
 Pitrus con él: consulte [la señal de vida](alerts.md#the-heartbeat).
 
+## 7. Elegir con qué frecuencia pide Pitrus sus claves {#7-choose-how-often-pitrus-asks-for-your-keys}
+
+Sus claves abren las copias y el acceso a Dokploy. **Apertura de las claves**, en **Sus ajustes** y en **Ajustes**,
+indica con qué frecuencia las pide Pitrus. La elección vale para todos los administradores, y cambiarla siempre pide una
+llave de acceso.
+
+- **Simple** (recomendado): iniciar sesión abre sus claves, y este navegador las recuerda. Proteger y restaurar ya no
+  piden nada.
+- **Estricto**: sus claves se cierran después de cada operación, y su llave de acceso se pide cada vez, con su frase de
+  contraseña si su llave de acceso no puede abrir claves.
+
+En el nivel simple, elija cuánto tiempo recuerda el navegador sus claves: 1 hora, 8 horas, 24 horas, o hasta que cierre
+la sesión, 30 días como máximo. Una duración más corta se aplica de inmediato en todas partes; una más larga, a partir del
+siguiente inicio de sesión. **Bloquear y cerrar sesión** las olvida de inmediato.
+
+> [!WARNING]
+> En el nivel simple, quien use su ordenador abierto mientras usted tiene la sesión iniciada puede restaurar sus bases
+> de datos, y copiar sus claves si sabe cómo. Bloquee su pantalla cuando se vaya, o elija una duración corta.
+
+En ambos niveles, su llave de acceso se sigue pidiendo para descartar una base de datos restaurada, conmutar, desactivar
+una base de datos, cambiar una clave, un ajuste o sus códigos de recuperación, e invitar o eliminar a un administrador.
+El [modelo de seguridad](security-model.md#simple-or-strict) indica lo que podría hacer un ladrón en cada uno.
+
+Una instalación hecha antes de que Pitrus ofreciera esta elección está en el nivel estricto, y sigue así hasta que
+alguien lo cambie en **Ajustes**.
+
 ## A continuación {#next}
 
 - **Ajustes**, **Clave maestra**: cambie más adelante si Pitrus guarda sellada la clave maestra (**Dejar de
-  guardarla**, **Guardarla sellada**); cada opción pide el archivo de la clave maestra.
+  guardarla**, **Guardarla sellada**); cada opción pide el archivo de rescate.
 - [Proteger una base de datos](protect.md).
 - Invite a otros administradores desde **Administradores**, **Crear un enlace de invitación**, y luego comparta sus
   claves con cada uno una vez que hayan comprobado juntos la huella de su clave de cuenta, de viva voz o en persona.

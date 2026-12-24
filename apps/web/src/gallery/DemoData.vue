@@ -244,6 +244,7 @@ const tapItems = computed<TapItem[]>(() => [
 <template>
   <div class="demo">
     <UiPageHeader v-if="page === 'pageHeader'" :title="t('demo.pageTitle')" :subtitle="t('demo.pageSubtitle')">
+      <template #meta>{{ t("demo.pageMeta") }}</template>
       <template #actions>
         <UiButton variant="primary" icon="restore">{{ t("demo.restore") }}</UiButton>
       </template>

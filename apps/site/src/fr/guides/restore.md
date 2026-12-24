@@ -1,5 +1,5 @@
 ---
-sourceHash: 5a5682ab1e7d1a0b
+sourceHash: 12ee3f0473559476
 ---
 
 # Restaurer une base à une minute {#restore-a-database-to-a-minute}
@@ -26,11 +26,17 @@ jamais à vos applications.
 
 ## 1. Choisir la base {#1-choose-the-database}
 
-Dans Pitrus, ouvrez **Bases** et cliquez sur **Restaurer** sur la ligne de la base protégée. La page **Restaurer**
-s'ouvre.
+Dans Pitrus, cliquez sur **Restaurer** sur la ligne de la base, dans la **Vue d'ensemble** ou dans **Bases**. La page
+**Restaurer** s'ouvre. Sous son titre, elle donne l'emplacement de la base, son projet et son environnement dans
+Dokploy : vérifiez-le quand deux bases portent le même nom.
 
-Avec une clé, Pitrus a besoin de la clé Dokploy pour restaurer : si le serveur ne la détient pas, la page le dit, et
-le geste la demande.
+Une base protégée par Pitrus 1.0.1 ou une version antérieure montre à la place son nom interne dans Dokploy, jusqu'à ce
+que Pitrus lise son emplacement : ouvrez **Bases**, et ouvrez-y la clé Dokploy si la page la demande.
+
+Tant que la première copie complète n'est pas finie, la page dit que la première copie est en cours, ou que la première
+minute sera prête quelques minutes plus tard. Elle se met à jour d'elle-même : laissez-la ouverte, ou revenez.
+
+Avec une clé jetable, collez-en d'abord une dans **Réglages**, **Accès à Dokploy** : la page le dit si elle manque.
 
 ## 2. Choisir la minute {#2-choose-the-minute}
 
@@ -41,14 +47,14 @@ envoyé : sur une base active, à la minute près ; sur une base calme, la der
 Chaque plage commence à la minute qui suit la fin de sa copie. La fenêtre est lue à l'ouverture de la page : rechargez
 la page pour voir les dernières minutes.
 
-1. **Minute à laquelle restaurer** : choisissez le **Jour** et l'**Heure**, à l'heure de votre appareil. La page
-   propose la dernière minute de la fenêtre : remplacez-la par la minute voulue, en la tapant, dans le calendrier et
-   les colonnes des heures et des minutes, ou par un raccourci (**hier, même heure** parmi eux). Le calendrier grise
-   les jours qu'aucune copie ne couvre, et marque d'un point un jour qui a un trou. Une minute dans un trou est
+1. **Minute à laquelle restaurer** : choisissez une minute d'avant le problème, à l'heure de votre appareil. La page n'en
+   propose aucune, car la dernière est souvent après l'erreur : prenez un raccourci (il y a quelques minutes, il y a une
+   heure, **hier, même heure**), tapez le **Jour** et l'**Heure**, ou choisissez-les dans le calendrier et les colonnes
+   des heures et des minutes. Le calendrier grise les jours qu'aucune copie ne couvre, et marque d'un point un jour qui a un trou. Une minute dans un trou est
    refusée : la page propose la minute d'avant et la minute d'après. Le jour où l'on recule l'horloge d'une heure,
    une heure qui existe deux fois vous demande laquelle choisir ; une heure que l'horloge saute n'existe pas.
-2. Si Pitrus ne garde pas la clé maîtresse, fournissez le fichier de la clé maîtresse : il ouvre les clés de chaîne,
-   et reste dans votre navigateur.
+2. Si Pitrus ne garde pas la clé maîtresse, fournissez le fichier de secours : sa clé maîtresse ouvre les clés de
+   chaîne, et reste dans votre navigateur.
 3. En mode à la main, tapez le **Mot de passe principal** de l'originale : la base restaurée le reçoit, et Pitrus le
    garde pour cette session seulement.
 4. **Options avancées**, **Image de la base restaurée** : facultatif. Celle de l'originale par défaut ; saisissez une
@@ -58,22 +64,24 @@ la page pour voir les dernières minutes.
    [Protéger une base](protect.md).
 5. Cliquez sur **Restaurer à cette minute**.
 
-La confirmation montre la minute à l'heure de votre appareil et la même minute en UTC. Vérifiez les deux, puis cliquez
-sur **Restaurer**.
+La confirmation montre l'emplacement de la base, la minute à l'heure de votre appareil et la même minute en UTC.
+Vérifiez-les, puis cliquez sur **Restaurer**. La restauration commence aussitôt.
 
 ## 3. Suivre la restauration {#3-follow-the-restore}
 
 Quand vous cliquez sur **Restaurer**, votre navigateur ouvre les clés de chaîne dont la restauration a besoin avec la
-clé maîtresse (déverrouillée par votre passkey, ou tirée du fichier que vous avez fourni), et les remet au serveur, qui
-les garde en mémoire 15 minutes au plus et les oublie, dans toutes les sessions, dès que les copies sont lues ou que la
-restauration est nettoyée.
+clé maîtresse, et les remet au serveur, qui les garde en mémoire 15 minutes au plus et les oublie, dans toutes les
+sessions, dès que les copies sont lues ou que la restauration est nettoyée. Au niveau simple, rien de plus n'est demandé :
+vous avez ouvert vos clés en vous connectant. Au niveau strict, votre passkey les ouvre (voir
+[à quelle fréquence Pitrus demande vos clés](install.md#7-choose-how-often-pitrus-asks-for-your-keys)). Si Pitrus ne garde
+pas la clé maîtresse, celle-ci vient du fichier que vous avez fourni.
 
-La page du geste, **Restauration d'une base**, s'ouvre sur **Prêt**, avec les étapes ci-dessus : cliquez sur
-**Commencer**, et la page suit l'avancement d'elle-même. Une fois le geste **Terminé**, elle montre aussi la base
-restaurée, l'originale et la minute en UTC.
+La page du geste, **Restauration d'une base**, suit d'elle-même l'avancement des étapes ci-dessus. Une fois le geste
+**Terminé**, elle montre aussi la base restaurée, l'originale et la minute en UTC.
 
-Si le serveur ne détient plus les clés de chaîne au moment de lire les copies (les 15 minutes sont passées, ou le
-serveur a redémarré), la page affiche **Ouvrir les clés de chaîne** : cliquez dessus, puis sur **Reprendre**.
+Si le serveur ne détient plus une clé quand une étape en a besoin (les 15 minutes sont passées, ou le serveur a
+redémarré), le navigateur la redonne de lui-même au niveau simple, tant que la page est ouverte. Au niveau strict, la page
+la demande : **Ouvrir les clés de chaîne**, puis **Reprendre**.
 
 Si un travail échoue, la page le dit, et ses journaux dans Dokploy disent pourquoi. **Nettoyer** retire ce que la
 restauration a créé, puis vous pouvez en lancer une nouvelle (avec une autre image dans les options avancées, si
@@ -102,8 +110,8 @@ partie n'a pas pu être lue, la page dit que le résumé est incomplet : regard
 
 ## 5. La garder ou la ranger {#5-keep-or-discard-it}
 
-**Bases** liste chaque base restaurée sous **Restaurées**, avec la base dont elle vient et la minute à laquelle
-elle a été restaurée (**Restaurée depuis … · à …**), et la date jusqu'à laquelle Pitrus propose de la garder
+**Bases** liste chaque base restaurée sous **Restaurées**, avec la base dont elle vient, son emplacement, et la
+minute à laquelle elle a été restaurée (**Restaurée depuis … · à …**), et la date jusqu'à laquelle Pitrus propose de la garder
 (**Gardée jusqu'au …**, une semaine après la restauration). Rien n'est supprimé à cette date : une date dépassée est
 seulement signalée. Son menu **Autres actions** (les trois points) propose **Voir la restauration**, qui rouvre la page
 de sa restauration et son résumé, et **Garder 7 jours de plus**, qui repousse la date. Une base restaurée est une base
@@ -118,8 +126,8 @@ pour confirmer, cliquez sur **Ranger la base restaurée**, et confirmez avec vot
 > Un rangement est irréversible. Après un [pointage](switch-over.md#repoint), la base restaurée est la **Base de
 > travail** de vos applications : la ranger supprime leurs données. Sa confirmation le dit.
 
-La page du geste, **Rangement d'une base restaurée**, s'ouvre sur **Prêt** : cliquez sur **Commencer**. Son unique
-étape, **Base restaurée supprimée avec ses données**, couvre ce qui suit.
+La page du geste, **Rangement d'une base restaurée**, suit son unique étape, **Base restaurée supprimée avec ses
+données**, qui couvre ce qui suit.
 
 Sur Dokploy, un rangement arrête la base restaurée, vide son volume avec un travail, supprime le travail, puis supprime
 la base. Un rangement commencé ne peut pas être nettoyé : il est repris jusqu'à son terme.
@@ -127,7 +135,7 @@ la base. Un rangement commencé ne peut pas être nettoyé : il est repris jusq
 ## S'exercer à restaurer {#practise-a-restore}
 
 Une restauration déjà répétée est une restauration sur laquelle vous pouvez compter. Un exercice met tout le
-parcours à l'épreuve : les copies dans le bucket, la clé maîtresse (déverrouillée par votre passkey, ou le fichier
+parcours à l'épreuve : les copies dans le bucket, la clé maîtresse (que Pitrus garde scellée, ou dans le fichier
 que vous gardez), l'accès à Dokploy, et la version de Dokploy que vous faites tourner. Un échec se révèle alors un jour
 calme, pas en pleine urgence.
 
@@ -135,10 +143,8 @@ Exercez-vous régulièrement, par exemple chaque mois, et après chaque mise à 
 de Dokploy peut changer ce sur quoi reposent les gestes (voir les
 [versions de Dokploy prises en charge](dokploy-versions.md)).
 
-1. Dans **Bases**, cliquez sur **Restaurer** sur une base protégée. Gardez la minute que propose la page, la dernière
-   de la fenêtre, ou choisissez une autre minute récente.
-2. Cliquez sur **Restaurer à cette minute**, vérifiez la minute, cliquez sur **Restaurer**, puis sur **Commencer**.
-   Suivez la restauration jusqu'à l'état **Terminé**, comme à l'[étape 3](#3-follow-the-restore).
+1. Dans **Bases**, cliquez sur **Restaurer** sur une base protégée, et choisissez une minute récente avec un raccourci.
+2. Cliquez sur **Restaurer à cette minute**, vérifiez la minute, puis cliquez sur **Restaurer**. Suivez la restauration jusqu'à l'état **Terminé**, comme à l'[étape 3](#3-follow-the-restore).
 3. Vérifiez la base restaurée, comme à l'[étape 4](#4-check-the-restored-database) : les tables et leurs lignes sous
    **Ce que contient la base restaurée**, puis une requête de votre choix dans son terminal. Les lignes les plus
    récentes devraient s'arrêter à la minute choisie.

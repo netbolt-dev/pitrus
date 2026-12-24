@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api, type ManualDetails, type Session } from "./api.js";
+import { prepareBrowser, useVaultStore, vaultState } from "./keys/browser-vault.js";
+import { MemoryStore } from "./keys/browser-vault.test-support.js";
 import { manualDraft } from "./procedures/manual-draft.js";
 import { refresh, state } from "./session.js";
 
@@ -8,7 +10,7 @@ vi.mock("./api.js", async (load) => {
   const actual = await load<typeof import("./api.js")>();
   return {
     ...actual,
-    api: { status: vi.fn(), session: vi.fn(), installation: vi.fn() },
+    api: { status: vi.fn(), session: vi.fn(), installation: vi.fn(), signOut: vi.fn() },
   };
 });
 
@@ -71,5 +73,45 @@ describe("a session that ended", () => {
     signedIn(ada);
     await refresh();
     expect(state.sessionEnded).toBe(false);
+  });
+});
+
+describe("a browser that remembers the keys", () => {
+  beforeEach(async () => {
+    useVaultStore(new MemoryStore());
+    await (await prepareBrowser())?.adopt();
+    vi.mocked(api.signOut).mockReset();
+  });
+
+  function remembered(value: boolean): void {
+    signedIn(ada);
+    const installation = { remembered: value } as Awaited<ReturnType<typeof api.installation>>;
+    vi.mocked(api.installation).mockResolvedValue(installation);
+  }
+
+  it("keeps them while its session lives", async () => {
+    remembered(true);
+    await refresh();
+    expect(await vaultState()).toBeDefined();
+    expect(api.signOut).not.toHaveBeenCalled();
+  });
+
+  it("forgets them once the session ended, or is bound to it no more", async () => {
+    remembered(false);
+    await refresh();
+    expect(await vaultState()).toBeUndefined();
+    await (await prepareBrowser())?.adopt();
+    signedIn(undefined);
+    await refresh();
+    expect(await vaultState()).toBeUndefined();
+  });
+
+  it("signs out when it lost them, since nothing it sends would pass", async () => {
+    useVaultStore(new MemoryStore());
+    remembered(true);
+    await refresh();
+    expect(api.signOut).toHaveBeenCalledOnce();
+    expect(state.session).toBeUndefined();
+    expect(state.sessionEnded).toBe(true);
   });
 });

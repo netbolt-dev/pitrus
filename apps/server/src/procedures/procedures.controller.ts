@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Inject, Param, Post, Req, UseGuards } from "@nestjs/common";
+import { Body, Controller, Get, HttpCode, Inject, Param, Post, Put, Req, UseGuards } from "@nestjs/common";
 import { z } from "zod";
 
 import type { Actor } from "../keys/keys.service.js";
@@ -52,6 +52,13 @@ const manualDetails = z.strictObject({
   onPlatformNetwork: z.boolean(),
 });
 const mainPassword = z.string().min(1).max(1024);
+/** A name for a database, on one line and without a character no screen shows, which could pass for another name. */
+const shownName = z
+  .string()
+  .trim()
+  .min(1)
+  .max(100)
+  .regex(/^[^\p{C}\p{Zl}\p{Zp}]+$/u);
 /** A minute in UTC, as ISO 8601: seconds and milliseconds at zero. */
 /** A minute to restore to, whole, in UTC: the service checks it again. */
 export const minute = z.iso.datetime().refine((text) => new Date(text).getTime() % 60_000 === 0);
@@ -84,9 +91,18 @@ export class ProceduresController {
     return this.procedures.checkDatabase(request.sessionToken, parse(platformRef, ref));
   }
 
+  /** Renames a protected database on the platform, and in Pitrus with it (docs/adr/0056). */
+  @Put("databases/:id/name")
+  @Confirmed({ byBrowser: true })
+  @HttpCode(204)
+  async renameDatabase(@Param("id") id: string, @Body() body: unknown, @Req() request: SignedInRequest): Promise<void> {
+    const { name } = parse(z.strictObject({ name: shownName }), body);
+    await this.procedures.renameDatabase(actor(request), request.sessionToken, parse(databaseIdParameter, id), name);
+  }
+
   /** Plans an agent's installation: its signing key is sealed for administrators, a secret kept from now on. */
   @Post("agents")
-  @Confirmed()
+  @Confirmed({ byBrowser: true })
   @HttpCode(201)
   async install(@Body() body: unknown, @Req() request: SignedInRequest): Promise<{ procedureId: string }> {
     const input = parse(
@@ -113,7 +129,7 @@ export class ProceduresController {
 
   /** Answers the question of a server without an agent: it is the server of this agent, under another name. */
   @Post("agents/:id/server")
-  @Confirmed()
+  @Confirmed({ byBrowser: true })
   @HttpCode(204)
   async matchServer(@Param("id") id: string, @Body() body: unknown, @Req() request: SignedInRequest): Promise<void> {
     const input = parse(
@@ -143,7 +159,7 @@ export class ProceduresController {
 
   /** Plans a database's protection: it gives the agent rights in the database. */
   @Post("protections")
-  @Confirmed()
+  @Confirmed({ byBrowser: true })
   @HttpCode(201)
   async protect(
     @Body() body: unknown,
@@ -217,7 +233,7 @@ export class ProceduresController {
    * as sensitive as a protection. Gives the chains whose keys the browser opens next.
    */
   @Post("restores")
-  @Confirmed()
+  @Confirmed({ byBrowser: true })
   @HttpCode(201)
   async restore(
     @Body() body: unknown,
@@ -284,7 +300,7 @@ export class ProceduresController {
 
   /** Plans the copy back a finished check found possible: destructive, its name typed once its warnings are read. */
   @Post("procedures/:id/copy-back")
-  @Confirmed()
+  @Confirmed({ byBrowser: true })
   @HttpCode(201)
   async copyBack(
     @Param("id") id: string,
@@ -301,7 +317,7 @@ export class ProceduresController {
    * original abandoned. Destructive, its name typed once its warnings are read.
    */
   @Post("restored/:id/repoint")
-  @Confirmed()
+  @Confirmed({ byBrowser: true })
   @HttpCode(201)
   async repoint(
     @Param("id") id: string,

@@ -1,21 +1,24 @@
 <script setup lang="ts">
-// Date and time within a window of ranges. Rule: the day typed or picked in the month, always shown, the minute typed
-// or picked in the columns of hours and minutes, always shown, then the result read back in full words, with UTC: the
-// one place where UTC shows without hovering. A line under the columns says which minutes of the day can be chosen.
-// The ranges are instants (ISO 8601, UTC), whole minutes, both ends included, which may move while the screen is open
-// (new log arrives, retention advances); the minutes between two ranges are a gap, whose two bounds can be chosen
-// and whose inside cannot. A day or an hour without a minute to choose is greyed and cannot be picked; one a gap takes
-// minutes from carries a dot, which a legend names. A minute typed inside a gap is shown, in red, with the minute
-// before the gap and the one after it to take instead. `missing` says why nothing came in since the end of the last
-// range, up to now: a gap too, open, whose only bound is that end. The value is the instant chosen, in UTC, while it
-// can be chosen, and undefined otherwise, or while a part is empty. An instant the screen sets (the latest point, say)
-// is shown, to the minute; an empty one empties the fields. A time that a change of clock repeats (the hour the clock
-// goes back) shows twice in the column of hours, and asks which of its two passes when typed, each with its offset and
-// its UTC; a time it skips (the hour the clock goes forward) is missing from the column, and refused when typed with a
-// line that says so, rather than read as another minute (architecture, section 7). `shortcuts` choose a minute some
-// time before now, the nearest one that can be chosen. On a phone, a strip of days and two wheels take the place of
-// the month and the columns, and the "bar" slot (the gesture's button) goes at the bottom of the screen with the
-// minute read back. `zone` shows another time zone than the browser's, for the gallery and the tests only.
+// Date and time within a window of ranges. Rule: the day typed or picked in the month, always shown, the minute
+// typed or picked in the columns of hours and minutes, always shown, then the result read back in full words, with
+// UTC: the one place where UTC shows without hovering. A line under the columns says which minutes of the day can be
+// chosen. The ranges are instants (ISO 8601, UTC), whole minutes, both ends included, which may move while the
+// screen is open (new log arrives, retention advances); the minutes between two ranges are a gap, whose two bounds
+// can be chosen and whose inside cannot. A day or an hour without a minute to choose is greyed and cannot be picked;
+// one a gap takes minutes from carries a dot, which a legend names. A minute typed inside a gap is shown, in red,
+// with the minute before the gap and the one after it to take instead. `missing` says why nothing came in since the
+// end of the last range, up to now: a gap too, open, whose only bound is that end. The value is the instant chosen,
+// in UTC, while it can be chosen, and undefined otherwise, or while a part is empty. Nothing is chosen until the
+// person or the screen does it: the picker never proposes a minute of its own, which could be the one after a
+// mistake; `prompt` says which one to look for. An instant the screen sets is shown, to the minute; an empty one
+// empties the fields. A time that a change of clock repeats (the hour the clock goes back) shows twice in the column
+// of hours, and asks which of its two passes when typed, each with its offset and its UTC; a time it skips (the hour
+// the clock goes forward) is missing from the column, and refused when typed with a line that says so, rather than
+// read as another minute (architecture, section 7). `shortcuts`, first of all, choose a minute some time before now,
+// the nearest one that can be chosen; one that falls before the window is left out. On a phone, a strip of days and
+// two wheels take the place of the month and the columns, and the "bar" slot (the gesture's button) goes at the
+// bottom of the screen with the minute read back. `zone` shows another time zone than the browser's, for the gallery
+// and the tests only.
 // Patterns: Supabase PITR, Neon Restore, GOV.UK Dates.
 import {
   type DateValue,
@@ -62,9 +65,10 @@ const props = withDefaults(
     ranges: readonly { readonly start: string; readonly end: string }[];
     missing?: string | undefined;
     shortcuts?: TimeShortcut[];
+    prompt?: string | undefined;
     zone?: string | undefined;
   }>(),
-  { missing: undefined, shortcuts: () => [], zone: undefined },
+  { missing: undefined, shortcuts: () => [], prompt: undefined, zone: undefined },
 );
 const model = defineModel<string | undefined>();
 const { t, locale } = useTexts();
@@ -144,7 +148,7 @@ function show(instant: string | number | undefined): void {
   pass.value = repeated.value && later.getTime() === shown.toDate().setSeconds(0, 0) ? "later" : "earlier";
 }
 
-show(model.value ?? max.value);
+show(model.value);
 
 const chosen = computed(() =>
   passes.value === undefined || skipped.value ? undefined : passes.value[repeated.value ? pass.value : "earlier"],
@@ -190,6 +194,10 @@ const stateOf = (candidate: DateValue) => dayState(ranges.value, holes.value, ca
 const dayReachable = computed(() => day.value !== undefined && stateOf(day.value).reachable);
 const isUnavailable = (candidate: DateValue) => !stateOf(candidate).reachable;
 const isMarked = (candidate: DateValue) => stateOf(candidate).marked;
+
+const reachableShortcuts = computed(() =>
+  props.shortcuts.filter((shortcut) => min.value !== undefined && now.value - shortcut.ago >= min.value),
+);
 
 /** Picks a day from the month or the strip: the same time on it, or the nearest minute that can be chosen. */
 function pickDay(picked: DateValue | undefined): void {
@@ -461,6 +469,17 @@ const ago = computed(() =>
         <span :id="`${id}-title`" class="ui-datetime__title">{{ label }}</span>
         <span class="ui-datetime__zone">{{ t("kit.deviceTime", { offset }) }}</span>
       </div>
+      <div v-if="reachableShortcuts.length > 0" class="ui-datetime__shortcuts ui-datetime__shortcuts--first">
+        <button
+          v-for="shortcut in reachableShortcuts"
+          :key="shortcut.label"
+          type="button"
+          class="ui-chip ui-chip--large"
+          @click="take(now - shortcut.ago)"
+        >
+          {{ shortcut.label }}
+        </button>
+      </div>
       <div class="ui-datetime__body">
         <div class="ui-datetime__day">
           <div class="ui-field">
@@ -490,6 +509,7 @@ const ago = computed(() =>
             :model-value="day"
             :min-value="firstDay"
             :max-value="lastDay"
+            :start-at="lastDay"
             :is-unavailable="isUnavailable"
             :is-marked="isMarked"
             :mark-label="t('kit.withGap')"
@@ -499,17 +519,6 @@ const ago = computed(() =>
           <p v-if="legend" class="ui-datetime__legend">
             <span class="ui-datetime__dot" aria-hidden="true" />{{ t("kit.markedDays") }}
           </p>
-          <div v-if="shortcuts.length > 0" class="ui-datetime__shortcuts">
-            <button
-              v-for="shortcut in shortcuts"
-              :key="shortcut.label"
-              type="button"
-              class="ui-chip"
-              @click="take(now - shortcut.ago)"
-            >
-              {{ shortcut.label }}
-            </button>
-          </div>
         </div>
         <div class="ui-datetime__time">
           <UiTimeField
@@ -549,12 +558,23 @@ const ago = computed(() =>
             }}
           </span>
         </template>
-        <span v-else class="ui-datetime__none">{{ t("kit.chooseDay") }}</span>
+        <span v-else class="ui-datetime__none">{{ prompt ?? t("kit.chooseDay") }}</span>
       </p>
     </template>
 
     <template v-else>
       <span :id="`${id}-title`" class="visually-hidden">{{ label }}</span>
+      <div v-if="reachableShortcuts.length > 0" class="ui-datetime__shortcuts">
+        <button
+          v-for="shortcut in reachableShortcuts"
+          :key="shortcut.label"
+          type="button"
+          class="ui-chip ui-chip--large"
+          @click="take(now - shortcut.ago)"
+        >
+          {{ shortcut.label }}
+        </button>
+      </div>
       <div class="ui-datetime__phone-head">
         <span :id="`${id}-day`" class="ui-datetime__phone-label">{{ dayLabel }}</span>
         <span class="muted small">{{ windowDays }}</span>
@@ -603,17 +623,6 @@ const ago = computed(() =>
           @update:model-value="pickMinuteKey"
         />
       </div>
-      <div v-if="shortcuts.length > 0" class="ui-datetime__shortcuts">
-        <button
-          v-for="shortcut in shortcuts"
-          :key="shortcut.label"
-          type="button"
-          class="ui-chip ui-chip--large"
-          @click="take(now - shortcut.ago)"
-        >
-          {{ shortcut.label }}
-        </button>
-      </div>
       <div v-if="hole" class="ui-datetime__gap" role="alert">
         <p class="ui-datetime__gap-title">
           <UiIcon name="alert" :size="14" />{{ t("kit.gapAt", { time: clock(chosenAt ?? 0) }) }}
@@ -636,7 +645,7 @@ const ago = computed(() =>
               <strong>{{ short(chosen) }}</strong>
               <span class="mono muted">{{ t("kit.utc", { time: utcClock(chosen) }) }}</span>
             </template>
-            <span v-else class="ui-datetime__none">{{ t("kit.chooseDay") }}</span>
+            <span v-else class="ui-datetime__none">{{ prompt ?? t("kit.chooseDay") }}</span>
           </p>
           <p v-if="hole" class="ui-datetime__wrong">{{ t("kit.minuteNotCovered") }}</p>
         </template>
@@ -733,6 +742,10 @@ const ago = computed(() =>
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+}
+
+.ui-datetime__shortcuts--first {
+  padding: 16px 20px 0;
 }
 
 .ui-chip {

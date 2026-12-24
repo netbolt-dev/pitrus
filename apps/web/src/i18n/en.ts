@@ -146,6 +146,7 @@ export const en = {
     account: "My account",
     settings: "Settings",
     signOut: "Sign out",
+    lockAndSignOut: "Lock and sign out",
     signedInAs: "Signed in as {name}",
     goTo: "Go to",
     menu: "Menu",
@@ -251,6 +252,8 @@ export const en = {
     },
     unknown: "Not reported",
     restore: "Restore",
+    restoreAction: "Restore",
+    restoreName: "Restore {name}",
     windowNone: "None yet: it opens at the end of the first full backup.",
     never: "Never",
     restoreUnchecked: "Not checked: Pitrus checks it when it holds a platform key.",
@@ -384,7 +387,7 @@ export const en = {
     passphraseRemoved: "The passphrase is removed.",
     resetTitle: "Cannot unlock your keys?",
     resetHint:
-      "The keys sealed for you are lost: an administrator shares them with you again, or you provide the file of the master key.",
+      "The keys sealed for you are lost: an administrator shares them with you again, or you provide the master key.",
     resetWord: "replace",
     reset: "Replace my account key",
     resetDone: "Your account key is replaced.",
@@ -404,7 +407,7 @@ export const en = {
     resetOpen: "Replace my account key…",
     resetDialogTitle: "Replace your account key",
     resetDialogIntro:
-      "The keys sealed for you are lost, and it cannot be undone. An administrator shares them with you again, or you provide the file of the master key.",
+      "The keys sealed for you are lost, and it cannot be undone. An administrator shares them with you again, or you provide the master key.",
   },
   keySetup: {
     title: "Protect your keys",
@@ -428,28 +431,72 @@ export const en = {
     usePasskey: "Use my passkey instead",
   },
   masterKey: {
-    title: "Save the master key",
-    intro: "Each backup is encrypted for it. Without its private key, no backup can be read, by you or by anyone.",
     publicKey: "Public key",
-    download: "Download the master key",
-    downloaded: "Downloaded",
-    confirm: "I have saved the master key away from this server",
     keepTitle: "To restore",
     keepSealed: "Pitrus keeps it sealed",
     keepSealedHint:
-      "A restore asks for your passkey only. The server keeps the key sealed for each administrator, without being able to open it.",
+      "A restore does not ask for this file. The server keeps the key sealed for each administrator, without being able to open it.",
     provide: "I provide the file at each restore",
     provideHint: "Nothing on the server opens the backups, but each restore and each new agent ask for the file.",
-    finish: "Finish",
     uncertified: "Without a certificate, no tool backup is made. The overview offers to certify it.",
-    toOverview: "Go to the overview",
     provideAgain: "Show that you kept it: provide the file you downloaded.",
-    leaveWarning: "This key exists in this page only. Leaving it makes a new one, and this file would open nothing.",
-    storeTitle: "Keep the key off this server",
     storeHint: "In a password manager, on an offline disk, or printed in a safe.",
     recommended: "Recommended",
     keptTitle: "Master key kept",
     uncertifiedIntro: "But this installation could not be certified for its backups.",
+  },
+  rescueFile: {
+    title: "Keep your rescue file",
+    intro: "One file, to use the day something is lost.",
+    useCodes: "Your passkey is lost: its recovery codes sign you in.",
+    useMasterKey: "The server is lost: its master key reads your backups.",
+    warning: "Whoever finds this file can sign in and read your backups. Keep it off this server.",
+    newCodes:
+      "The recovery codes made with your account are lost. This file takes new ones, which replace them: your passkey is asked first.",
+    download: "Download the rescue file",
+    downloadAgain: "Download again",
+    stay: "Finish this step before leaving the page: this file opens nothing until then.",
+    confirm: "I have kept this file off this server",
+    options: "Advanced options",
+    continue: "Continue",
+    passkeyHint: "Your passkey confirms it.",
+    fileIntro:
+      "Rescue file of Pitrus ({address}). Whoever holds it can sign in and read the backups: keep it off the server.",
+    fileCodes: "Recovery codes: each one signs you in once, if your passkey is lost.",
+    fileMasterKey: "Master key: it reads the backups, if the server is lost. Pitrus asks for this whole file.",
+  },
+  firstSettings: {
+    title: "Your settings",
+    intro: "Where your databases are, and where to copy them. After this page, you can protect your first database.",
+    keyHint: "Sealed in this browser: the server keeps it without being able to read it.",
+    otherAccess: "Other ways to give access",
+    storageOptions: "Storage options",
+    alertTitle: "Alert channel (optional)",
+    changeLater: "You can change your mind in the settings.",
+    submit: "Finish the installation",
+    passkeyHint: "Your passkey confirms everything at once.",
+    later: "Later",
+  },
+  keyOpening: {
+    title: "Opening of the keys",
+    intro: "How often Pitrus asks for your keys, for every administrator.",
+    question: "How often should Pitrus ask for your keys?",
+    simple: "Simple",
+    advised: "Recommended",
+    simpleHint: "Signing in opens your keys. Restoring and protecting ask for nothing more.",
+    simpleRisk:
+      "Whoever uses this open computer can restore your databases, and copy your keys if they know how. Lock your screen when you leave. Deleting a database or changing the keys always asks for your passkey.",
+    strict: "Strict",
+    strictHint: "Your keys close after each gesture. Your passkey is asked every time.",
+    strictPrice:
+      "A passkey for each gesture, and your passphrase if your passkey cannot open keys. A gesture interrupted for more than 15 minutes asks for them again.",
+    remembers: "This browser remembers them for",
+    oneHour: "1 hour",
+    eightHours: "8 hours",
+    oneDay: "24 hours",
+    untilSignOut: "Until I sign out (30 days at most)",
+    save: "Save the opening of the keys",
+    lockNow: "Lock now",
   },
   toolBackup: {
     title: "Tool backups",
@@ -460,7 +507,7 @@ export const en = {
     waitsForCertificate:
       "They start once the master key certifies this installation, which it does once, here or at the first visit.",
     certify: "Certify with the master key",
-    certifyWithFile: "Provide the master key file",
+    certifyWithFile: "Provide the master key",
     state: "State",
     failing: "Failing since {time}",
     upToDate: "Up to date",
@@ -552,7 +599,7 @@ export const en = {
     otherAddress3: "Unlock your keys with your passphrase, or ask another administrator to share them with you.",
   },
   masterKeyInput: {
-    fileLabel: "Master key file",
+    fileLabel: "Rescue file, or master key file",
     pasteLabel: "Or paste the master key",
   },
   unlock: {
@@ -582,7 +629,7 @@ export const en = {
       "Protecting a database, restoring and installing an agent are procedures on {platform}. Backups and monitoring need no key.",
     modeSealed: "Sealed key",
     modeSealedHint:
-      "The key of the account of Pitrus on the platform, kept sealed and unlocked by a passkey for the time of a procedure.",
+      "The key of the account of Pitrus on the platform, kept sealed and opened by your keys for the time of a procedure.",
     modeDisposable: "Disposable key",
     modeDisposableHint:
       "A key of the account of Pitrus on the platform, which you create on that account with an expiry for one procedure, and paste then. Pitrus never keeps it.",
@@ -592,6 +639,11 @@ export const en = {
     panelHint:
       "If Pitrus runs on the server of the platform, use {address}, its address inside the network of {platform}. Otherwise, its https address.",
     saveAccess: "Save the access",
+    erasesKeyAddress:
+      "The sealed key was made for the address saved. Saving another address erases it: you will have to enter the key again.",
+    erasesKeyMode: "Saving this choice erases the sealed key.",
+    keepSameKey: "Keep the same key for this address",
+    keepSameKeyHint: "Only if it is the same {platform} at another address: the key goes to the address you enter.",
     saved: "Saved.",
     keyTitle: "API key",
     keySealedState: "A key is sealed",
@@ -601,8 +653,9 @@ export const en = {
     sealKey: "Seal this key",
     keySealedDone: "The key is sealed.",
     handOverTitle: "Hand over for a procedure",
-    handOverHint: "The server keeps it in memory 15 minutes at most, for this session only.",
-    unlockAndHandOver: "Unlock and hand over",
+    handOverHint:
+      "Pitrus needs them to act on {platform}. The server keeps the key 15 minutes at most, in memory, for this session only.",
+    unlockAndHandOver: "Open my keys for 15 minutes",
     disposableLabel: "Disposable API key",
     handOver: "Hand over this key",
     held: "Kept by the server until {time}",
@@ -751,10 +804,18 @@ export const en = {
       "The platform runs release {release}, which this version of Pitrus was not verified against: a procedure may fail midway. Nothing is refused, but check the releases Pitrus supports before acting.",
     toSettings: "Platform access settings",
     place: "Place",
+    placeUnknown: "Place unknown: the internal name of the database on {platform} is shown instead.",
+    placeUnknownKey: "Open the key of {platform} below to read it.",
     actions: "Actions",
     protect: "Protect",
     notProtected: "Not protected",
     deactivate: "Deactivate",
+    rename: "Rename",
+    renameTitle: "Rename {name}",
+    renameIntro:
+      "{platform} shows this name too. The database does not restart, and your applications reach it as before.",
+    renameLabel: "New name",
+    renameConfirm: "Rename the database",
     seeProcedure: "See the procedure",
     deactivateTitle: "Deactivate {name}",
     deactivateIntro:
@@ -815,6 +876,8 @@ export const en = {
     noneManual: "Protect a database by hand to start its backups.",
     keyTitle: "{platform} key to hand over",
     keyText: "Pitrus reads the databases of {platform} with its key: hand it over in the access settings.",
+    keySealedText:
+      "Pitrus reads the databases of {platform} with its key, which it keeps sealed: your passkey opens it.",
     accessSettings: "Access settings",
     manualTitle: "Manual mode",
     manualText: "Pitrus does not read {platform}: enter what its screens show of a database to protect it.",
@@ -865,6 +928,8 @@ export const en = {
     agent: "Agent of the server",
     agentNone:
       "No agent runs on this server yet. Install it first: its key is made in this browser and certified with the master key.",
+    agentWithProtection: "No agent runs on this server yet: Pitrus installs it with the protection.",
+    agentOptions: "Agent options",
     agentInstalling: "The agent of this server is being installed.",
     agentReady: "Installed",
     heartbeat: "Heartbeat address",
@@ -874,6 +939,10 @@ export const en = {
     install: "Install the agent",
     seeInstall: "See the installation",
     submit: "Protect the database",
+    confirm: "Protect",
+    confirmIntro: "Pitrus then copies this database continuously, and can restore it to the minute.",
+    confirmAgent: "Pitrus first installs its agent on this server.",
+    confirmRestart: "The database restarts once: its connections drop for a moment.",
     already: "This database is already protected.",
     serverQuestion: "Is this server the server of an agent installed earlier?",
     serverQuestionIntro:
@@ -890,6 +959,8 @@ export const en = {
     agentText: "One per server: it backs up, encrypts and signs its databases.",
     reasonBlocked: "Correct the database in {platform} first.",
     reasonAgent: "Install the agent first.",
+    reasonInstalling: "Wait until the agent is installed.",
+    reasonServer: "First say which server this is.",
     reasonRisk: "Tick the box above first.",
     checkAgain: "Check again",
     optionalHeartbeat: "optional",
@@ -935,7 +1006,8 @@ export const en = {
     stateCleanedUp: "Cleaned up",
     start: "Start",
     resume: "Resume",
-    waitingHint: "Pitrus looks again every 15 seconds while this page is open.",
+    waitingHint:
+      "The agent reports once a minute: allow one to two minutes. This page updates by itself. Past five minutes, read the agent's logs on {platform}.",
     noticeRestart: "The next step restarts the database: its connections drop for a moment.",
     noticeConnectionStrings: "Applications reach the database as before: nothing changes in their connection strings.",
     agree: "I agree",
@@ -1393,6 +1465,7 @@ export const en = {
     masterKeyHint: "Pitrus does not keep the master key: provide it to open the chain keys. It stays in this browser.",
     mainPasswordHint: "The restored database gets the original's main password. Pitrus holds it for this session only.",
     submit: "Restore to this minute",
+    chooseMinute: "Choose a minute before the problem.",
     confirmTitle: "Restore {name}",
     confirmIntro:
       "Pitrus creates a restored database next to the original, on its server, and opens it once the log is replayed. The original is not touched.",
@@ -1418,8 +1491,14 @@ export const en = {
     protectingText: "It can be restored once its protection is over.",
     unknownTitle: "Restore window unknown",
     retry: "Try again",
-    emptyTitle: "No minute to restore yet",
-    emptyText: "The window opens at the end of the first full backup of {name}.",
+    emptyTitle: "First copy in progress",
+    emptyText:
+      "Pitrus is copying {name} for the first time: the bigger the database, the longer it takes. This page updates by itself.",
+    copiedTitle: "First copy done, almost ready",
+    copiedText:
+      "The copy ended at {time}. The first minute to restore will be ready around {ready}. This page updates by itself.",
+    copiedSoon:
+      "The copy ended at {time}. The first minute to restore will be ready any moment. This page updates by itself.",
     back: "Back to the databases",
     computerTitle: "Restore on a computer",
     computerManual: "In manual mode, a restore asks for the main password of the database: it is done on a computer.",
@@ -1512,6 +1591,7 @@ export const en = {
       accountKeyReset: "Account key replaced, and the keys sealed for it lost",
       passphraseChanged: "Passphrase changed",
       keysUnlocked: "Keys unlocked",
+      keysReopened: "Keys opened, remembered by the browser",
       masterKeyCreatedKept: "Master key created, kept sealed",
       masterKeyCreatedNotKept: "Master key created, not kept",
       masterKeyKept: "Master key now kept sealed",
@@ -1528,6 +1608,8 @@ export const en = {
       storageChangedPitrusDeletes: "Storage changed, old backups deleted by Pitrus",
       storageChangedKeepEverything: "Storage changed, nothing deleted",
       alertChannelChanged: "Alert channel changed",
+      keyOpeningSimple: "Opening of the keys set to simple: a sign-in opens them",
+      keyOpeningStrict: "Opening of the keys set to strict: a passkey for each gesture",
       toolBackupCertified: "Tool backups certified with the master key",
       toolBackupRekeyed:
         "A restore elsewhere retired this interface: a new key for the tool backups waits to be certified with the master key",
@@ -1551,6 +1633,7 @@ export const en = {
       agentServerMatched: "Agent matched with its server, by the person",
       agentServerMatchedAutomatic: "Agent matched with its server, by its name",
       agentServerRenamed: "Agent's server shown under a new name",
+      databaseRenamed: "Database {from} renamed to {to}",
       agentServerNamesUnread:
         "Manual mode chosen without the servers' names read again: the platform did not answer, or refused the key",
       mainPasswordHandedOver: "Main password of a database handed over",
@@ -1707,6 +1790,9 @@ export const en = {
     not_a_guarantor:
       "Only an administrator who holds the master key, or else the platform key, can vouch for another's account key.",
     confirmation_required: "This change needs your passkey. Try again, and confirm with it.",
+    browser_proof_required: "Pitrus no longer recognizes this browser. Sign out, then sign in again.",
+    browser_not_remembered: "This browser does not remember your keys any more. Try again: your passkey opens them.",
+    settings_done: "The first settings are saved already. Change them on the Settings page.",
     unlock_method_exists: "This passkey or passphrase unlocks your keys already.",
     unlock_method_missing: "This way to unlock your keys does not exist.",
     key_changed: "Their account key changed meanwhile. Check its new fingerprint with them, then share again.",
@@ -1748,6 +1834,9 @@ export const en = {
       "This database cannot be found: it no longer exists, was replaced, or the platform key no longer sees it.",
     database_not_on_platform:
       "The platform no longer shows this database: it was deleted, or the platform key no longer sees it.",
+    name_reserved: "Names that start with “pitrus-” are those Pitrus gives to what it creates: choose another one.",
+    restored_not_renamed: "Pitrus created this database and finds it by its name: it cannot be renamed.",
+    rename_not_taken: "The platform did not take this name: the database keeps the former one.",
     original_not_on_platform:
       "The platform no longer shows this database to Pitrus: it was deleted, or the account of Pitrus on the platform lost its rights on it. Pitrus restores next to it, with its image and its settings, so it cannot restore it now; its backups are kept.",
     original_changed:
@@ -1824,9 +1913,9 @@ export const en = {
   },
   firstVisit: {
     label: "First visit",
-    account: "Account",
+    account: "Your account",
     recoveryCodes: "Recovery codes",
-    keys: "Your keys",
-    masterKey: "Master key",
+    rescueFile: "Rescue file",
+    settings: "Your settings",
   },
 } as const;

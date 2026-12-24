@@ -14,8 +14,8 @@ summarizes how it protects the backups, and how to report a vulnerability. The
   to keys that only your master key opens.
 - **Signed**: the agent signs the index of each chain. Pitrus refuses an object the index does not list, or whose size
   or digest differs.
-- **The master key stays in your browser.** It never reaches the server, an agent or a job. You keep its file away
-  from the server; Pitrus keeps it sealed for each administrator, or not at all.
+- **The master key stays in your browser.** It never reaches the server, an agent or a job. You keep it in your
+  rescue file, away from the server; Pitrus keeps it sealed for each administrator, or not at all.
 - **The agent holds no Dokploy key and no main password.** It connects with an account limited to replication, which
   still reads every change, and opens no port. Its password is the barrier: the database accepts that account from
   every network its container is on, and from outside when its port is published.
@@ -23,6 +23,9 @@ summarizes how it protects the backups, and how to report a vulnerability. The
   its start-up settings from Dokploy only.
 - **Sign-in by passkey**, over HTTPS, or with one of the recovery codes each administrator gets, each usable once.
   Every change of the keys or of a secret setting asks for your passkey again, even while you are signed in.
+- **Simple or strict, as you choose.** At the simple level, signing in opens your keys, and your browser remembers them
+  for a time. At the strict level, your passkey is asked at each gesture. The
+  [security model](/guides/security-model#simple-or-strict) says what a thief could do at each.
 - **The history in the bucket.** Let lifecycle rules of the bucket delete old backups, and give Pitrus keys that
   cannot delete: Pitrus gives the rules and the keys' policy, checks what the interface's storage key can do, and warns
   on every page while that key can delete or the bucket keeps no versions; an agent's own key is not checked. A stolen

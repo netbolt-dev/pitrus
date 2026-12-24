@@ -1,5 +1,5 @@
 ---
-sourceHash: 7ed137196a776a69
+sourceHash: ebfea3c85f6d5d79
 ---
 
 # Remettre Pitrus en place depuis ses sauvegardes de l'outil {#recover-pitrus-from-its-tool-backups}
@@ -7,7 +7,7 @@ sourceHash: 7ed137196a776a69
 Quand le serveur de l'interface est perdu, les copies des bases restent dans le bucket, et les sauvegardes de l'outil
 aussi : des copies des propres données de l'interface, faites chaque jour, après chaque changement et avant chaque
 mise à jour ([ADR 0032](../adr/0032-back-up-the-tool-data-signed-by-a-certified-interface-key.md)). Une nouvelle
-installation récupère tout cela avec deux choses seulement : le fichier de la clé maîtresse et le bucket.
+installation récupère tout cela avec deux choses seulement : le fichier de secours et le bucket.
 
 Ce que contient une sauvegarde de l'outil : les comptes, leurs passkeys et leurs codes de secours, les clés de compte
 et leurs copies scellées, la clé maîtresse, la clé de la plateforme et les clés de signature des agents scellées pour
@@ -54,8 +54,10 @@ nouvelle clé avec la clé maîtresse, ce qui relance ses sauvegardes.
 
 ## Ce qu'il vous faut {#what-you-need}
 
-- **Le fichier de la clé maîtresse**, `pitrus-master-key-<address>-<fingerprint>.txt`, téléchargé à la première
-  visite. Une clé maîtresse que Pitrus gardait scellée se trouve dans les données de l'outil qui ont été perdues : ses
+- **Le fichier de secours**, `pitrus-rescue-<address>-<fingerprint>.txt`, téléchargé à la première visite : il contient la
+  clé maîtresse. Une installation faite par une version précédente donnait un fichier de la clé maîtresse,
+  `pitrus-master-key-<address>-<fingerprint>.txt`, qui sert de la même façon. Une clé maîtresse que Pitrus gardait
+  scellée se trouve dans les données de l'outil qui ont été perdues : ses
   copies ne reviennent qu'une fois la restauration faite, il faut donc le fichier lui-même pour commencer.
 - **Le stockage des copies** : l'adresse du service, la région, le bucket et le préfixe de l'installation, et une clé
   d'accès qui peut lire et lister ce préfixe, et y écrire. Après une compromission, la nouvelle clé ; sinon la clé de
@@ -155,11 +157,11 @@ toute restauration.
 - **Sessions** : toutes fermées. Chacun se reconnecte.
 - **Passkeys, sur une autre adresse.** Une passkey ne répond que sur le domaine pour lequel elle a été enregistrée
   (`PITRUS_RP_ID`). Si l'interface répond désormais sur un autre domaine, chaque administrateur :
-  1. se connecte avec l'un de ses codes de secours ;
+  1. se connecte avec l'un de ses codes de secours, que contient le fichier de secours du premier administrateur ;
   2. enregistre une nouvelle passkey dans les 15 minutes qui suivent ;
   3. déverrouille ses clés avec sa phrase de passe. Un administrateur sans phrase de passe remplace sa clé de compte,
      puis un autre administrateur lui partage de nouveau les clés, ou cet administrateur fournit de nouveau le fichier
-     de la clé maîtresse.
+     de secours.
 - **Ce qui a changé après la sauvegarde.** Une sauvegarde suit chaque changement d'environ une minute, si bien que peu
   de choses sont perdues, mais tout ce qui a été fait après la sauvegarde choisie n'y est pas : une phrase de passe
   changée depuis n'ouvre rien (la précédente, si), un administrateur invité depuis doit être invité de nouveau, et un
@@ -178,10 +180,10 @@ toute restauration.
 ## Lire une sauvegarde de l'outil à la main {#reading-a-tool-backup-by-hand}
 
 Toute sauvegarde de l'outil peut s'ouvrir sans Pitrus, avec [age](https://age-encryption.org) en version 1.3 ou
-ultérieure et le fichier de la clé maîtresse, pour l'examiner :
+ultérieure et le fichier de secours, qu'age lit tel quel, pour l'examiner :
 
 ```sh
-age --decrypt -i pitrus-master-key-<address>-<fingerprint>.txt -o backup-key.txt interface/<interface>/<backup>/key
+age --decrypt -i pitrus-rescue-<address>-<fingerprint>.txt -o backup-key.txt interface/<interface>/<backup>/key
 age --decrypt -i backup-key.txt -o pitrus.sqlite interface/<interface>/<backup>/data
 ```
 

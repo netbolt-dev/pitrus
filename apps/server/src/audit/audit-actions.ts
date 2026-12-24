@@ -2,6 +2,8 @@
 // a secret (setup token, recovery code, session, invitation token, WebAuthn challenge). The web interface
 // translates each action name; a new action needs its translations there.
 
+import type { KeyOpeningDuration } from "../keys/key-opening.js";
+
 export type SignInMethod = "passkey" | "recovery_code";
 /** What opens an account key: a passkey's PRF output, or a passphrase (docs/adr/0011). */
 export type UnlockMethod = "passkey" | "passphrase";
@@ -28,8 +30,11 @@ export interface AuditDetailsByAction {
   /** An administrator replaced an account key they could no longer open, and lost their copies of the secrets. */
   account_key_reset: Record<string, never>;
   passphrase_changed: Record<string, never>;
-  /** An administrator confirmed with a passkey and received the sealed keys, to open them in the browser. */
-  keys_unlocked: Record<string, never>;
+  /**
+   * An administrator received the sealed keys, to open them in the browser: after a passkey confirmed, or `remembered`,
+   * on the signature of a browser that remembers the account key (docs/adr/0054).
+   */
+  keys_unlocked: { readonly remembered?: true };
   master_key_created: { readonly kept: boolean };
   /** Pitrus now keeps the master key sealed, or no longer does. */
   master_key_kept: { readonly kept: boolean };
@@ -51,6 +56,9 @@ export interface AuditDetailsByAction {
     readonly accessKeyId: string;
   };
   alert_channel_changed: { readonly format: AlertFormat };
+  /** How often Pitrus asks for the keys, and for how long a browser remembers them (docs/adr/0054). */
+  key_opening_changed:
+    { readonly level: "strict" } | { readonly level: "simple"; readonly duration: KeyOpeningDuration };
   /** An administrator certified the key that signs the tool backups, named by its identifier (docs/adr/0032). */
   tool_backup_certified: { readonly interface: string };
   /**
@@ -104,6 +112,8 @@ export interface AuditDetailsByAction {
   agent_server_matched: { readonly agentId: string; readonly automatic?: true };
   /** The platform now shows an agent's server under another name: the agent follows it. */
   agent_server_renamed: { readonly agentId: string };
+  /** An administrator renamed a protected database on the platform, its two names given as at that time (docs/adr/0056). */
+  database_renamed: { readonly databaseId: string; readonly from: string; readonly to: string };
   /**
    * The installation went to manual mode without the names of the servers read again: the platform did not answer, or
    * refused the key. The agents keep the names the last procedure with a key left them.
@@ -151,6 +161,7 @@ export const AUDIT_ACTIONS = [
   "platform_key_released",
   "storage_changed",
   "alert_channel_changed",
+  "key_opening_changed",
   "tool_backup_certified",
   "tool_backup_rekeyed",
   "tool_restored",
@@ -166,6 +177,7 @@ export const AUDIT_ACTIONS = [
   "procedure_step_reported",
   "agent_server_matched",
   "agent_server_renamed",
+  "database_renamed",
   "agent_server_names_unread",
   "signing_key_handed_over",
   "main_password_handed_over",
@@ -217,9 +229,11 @@ export const AUDIT_KIND_OF = {
   restored_database_kept: "procedures",
   agent_server_matched: "procedures",
   agent_server_renamed: "procedures",
+  database_renamed: "procedures",
   platform_access_changed: "settings",
   storage_changed: "settings",
   alert_channel_changed: "settings",
+  key_opening_changed: "settings",
   tool_restored: "settings",
   heartbeat_address_changed: "settings",
   agent_storage_key_changed: "settings",

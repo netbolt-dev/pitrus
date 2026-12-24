@@ -1,5 +1,5 @@
 ---
-sourceHash: 9d0ba870b133e90f
+sourceHash: bb79391fc15a2b35
 layout: home
 title: Restauración a un momento dado de PostgreSQL para Dokploy
 description: Pitrus restaura las bases PostgreSQL de Dokploy al minuto exacto, junto a la original, desde copias cifradas en su bucket. Sin imagen que construir, sin SSH.
@@ -54,8 +54,8 @@ La [comparativa](/comparison) indica cuándo conviene más otra herramienta.
 
 1. Cree el servicio a partir de la plantilla **Pitrus**, desde el catálogo de Dokploy cuando la incluya, o importada a
    mano, y sírvalo por HTTPS: Pitrus rechaza el HTTP sin cifrar.
-2. Cree la primera cuenta con una llave de acceso, y guarde la clave maestra lejos del servidor.
-3. Indique el bucket de las copias y un canal de alertas, y luego proteja una base de datos.
+2. Cree la primera cuenta con una llave de acceso, y guarde el archivo de rescate lejos del servidor.
+3. En una sola página, indique la clave de Dokploy y el bucket de las copias. Luego, proteja una base de datos.
 
 <BeforeRelease />
 

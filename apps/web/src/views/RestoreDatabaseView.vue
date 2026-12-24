@@ -1,15 +1,25 @@
 <script setup lang="ts">
 // Restoring a protected database to a minute (docs/adr/0033, section 3.3 of the architecture): the minute chosen at
 // the left, in local time and stored in UTC, among the ranges of the restore window, which the right column lists with
-// their gaps and what the restore creates; a confirmation that shows the minute both ways. Then one unlock of the keys
-// plans the restore, opens the keys of its backups in this browser with the master key and hands them over, and the
-// procedure's page follows the restore. The restored database goes next to the original, which is not touched. On a
+// their gaps and what the restore creates; a confirmation that shows the minute both ways. No minute is proposed: the
+// latest one is often after the mistake. Then one unlock of the keys, without a passkey when this browser remembers
+// them (docs/adr/0054), plans the restore, opens the keys of its backups in this browser with the master key and hands
+// them over, and the procedure's page starts the restore and follows it. Before the first minute, the page says what
+// it waits for, and reads the state again by itself. The restored database goes next to the original, which is not touched. On a
 // phone, the same choice with a strip of days and wheels, the confirmation in a sheet; a restore that needs the main
 // password (manual mode) or the master key (not kept) is done on a computer (docs/adr/0053).
-import { computed, onMounted, ref, useTemplateRef } from "vue";
+import { computed, onMounted, onUnmounted, ref, useTemplateRef } from "vue";
 import { useRoute, useRouter } from "vue-router";
 
-import { api, type DatabaseSummary, type ErrorCode, type PlatformAccessMode, type WatchedDatabase } from "../api.js";
+import {
+  api,
+  type DatabaseSummary,
+  type ErrorCode,
+  type Monitoring,
+  type PlatformAccessMode,
+  type WatchedDatabase,
+} from "../api.js";
+import DatabasePlace from "../components/DatabasePlace.vue";
 import ErrorMessage from "../components/ErrorMessage.vue";
 import type { MasterKeyInputApi } from "../components/exposed.js";
 import MasterKeyInput from "../components/MasterKeyInput.vue";
@@ -36,8 +46,10 @@ import {
   useNarrow,
 } from "../kit/index.js";
 import { restoreDatabase } from "../keys/flows.js";
+import { remembersKeys } from "../keys/handover.js";
 import { errorCode } from "../passkeys.js";
-import { gapsOf, inWindow, iso, minuteRanges } from "../restore-window.js";
+import { startOnArrival } from "../procedures/planned.js";
+import { firstMinuteAfter, gapsOf, inWindow, iso, minuteRanges } from "../restore-window.js";
 import { useTrail } from "../trail.js";
 
 const { t, locale } = useTexts();
@@ -59,6 +71,8 @@ const silent = ref(false);
 const mode = ref<PlatformAccessMode>();
 const platformKeyHeld = ref(false);
 const masterKept = ref(true);
+/** Whether this browser opens the keys without a passkey: the confirmation then announces none. */
+const remembered = ref(false);
 const loaded = ref(false);
 const error = ref<ErrorCode>();
 const busy = ref(false);
@@ -74,6 +88,8 @@ const masterKey = useTemplateRef<MasterKeyInputApi>("masterKey");
 const mainPassword = useTemplateRef<FieldApi>("mainPassword");
 
 const MINUTE = 60_000;
+/** How often the page looks again while there is nothing to restore yet. */
+const READ_EVERY = 15_000;
 const DAY = 24 * 60 * MINUTE;
 const ranges = computed(() => minuteRanges(watched.value?.window ?? []));
 const gaps = computed(() => gapsOf(ranges.value));
@@ -111,6 +127,7 @@ const toNow = computed(() => {
 const relative = computed(() => new Intl.RelativeTimeFormat(locale.value, { numeric: "always", style: "short" }));
 const shortcuts = computed<TimeShortcut[]>(() => [
   { label: relative.value.format(-5, "minute"), ago: 5 * MINUTE },
+  { label: relative.value.format(-15, "minute"), ago: 15 * MINUTE },
   { label: relative.value.format(-1, "hour"), ago: 60 * MINUTE },
   { label: t("restoreDatabase.yesterday"), ago: DAY },
 ]);
@@ -192,6 +209,41 @@ const rangeItems = computed<RangeItem[]>(() => {
   return items;
 });
 
+/** What the page waits for while no minute can be restored: the first copy, or the log that follows it. */
+const emptyTitle = computed(() =>
+  watched.value?.latestFullBackup == null ? t("restoreDatabase.emptyTitle") : t("restoreDatabase.copiedTitle"),
+);
+const emptyText = computed(() => {
+  const name = database.value?.name ?? "";
+  const copied = watched.value?.latestFullBackup;
+  if (copied == null) return t("restoreDatabase.emptyText", { name });
+  const ready = firstMinuteAfter(copied);
+  const done = clockOf(Date.parse(copied));
+  return ready > Date.now()
+    ? t("restoreDatabase.copiedText", { time: done, ready: clockOf(ready) })
+    : t("restoreDatabase.copiedSoon", { time: done });
+});
+
+/** Reads what the last round of the monitoring says of this database and of its agent. */
+function read(monitoring: Monitoring): void {
+  const agent = monitoring.agents.find((candidate) =>
+    candidate.databases.some((watchedDatabase) => watchedDatabase.database === id.value),
+  );
+  watched.value = agent?.databases.find((candidate) => candidate.database === id.value);
+  silent.value = agent?.silent === true;
+}
+
+/** While there is nothing to restore yet, reads the state again: the server reads the storage every minute. */
+async function readAgain(): Promise<void> {
+  if (!loaded.value || database.value === undefined || (ranges.value.length > 0 && !protecting.value)) return;
+  const [registry, monitoring] = await Promise.all([
+    api.databases().catch(() => undefined),
+    api.monitoring().catch(() => undefined),
+  ]);
+  database.value = registry?.databases.find((candidate) => candidate.id === id.value) ?? database.value;
+  if (monitoring !== undefined) read(monitoring);
+}
+
 async function load(): Promise<void> {
   loaded.value = false;
   error.value = undefined;
@@ -204,11 +256,8 @@ async function load(): Promise<void> {
       api.keys(),
     ]);
     database.value = registry.databases.find((candidate) => candidate.id === id.value);
-    const agent = monitoring.agents.find((candidate) =>
-      candidate.databases.some((watchedDatabase) => watchedDatabase.database === id.value),
-    );
-    watched.value = agent?.databases.find((candidate) => candidate.database === id.value);
-    silent.value = agent?.silent === true;
+    read(monitoring);
+    remembered.value = await remembersKeys();
     mode.value = settings.platformAccess?.mode;
     masterKept.value = keys.masterKey?.kept === true;
     if (mode.value === "disposable") {
@@ -224,7 +273,14 @@ async function load(): Promise<void> {
   }
 }
 
-onMounted(load);
+let timer: ReturnType<typeof setInterval> | undefined;
+onMounted(async () => {
+  timer = setInterval(() => void readAgain(), READ_EVERY);
+  await load();
+});
+onUnmounted(() => {
+  clearInterval(timer);
+});
 
 function askConfirmation(): void {
   if (target.value === undefined || inGap.value) {
@@ -257,6 +313,7 @@ async function restore(): Promise<void> {
       ...(password === undefined ? {} : { mainPassword: password }),
       sealedPlatformKey: mode.value === "sealed",
     });
+    startOnArrival(procedureId);
     masterKey.value?.clear();
     mainPassword.value?.clear();
     confirming.value = false;
@@ -282,7 +339,9 @@ async function restore(): Promise<void> {
       class="page-head"
       :title="t('restoreDatabase.title', { name: database.name })"
       :subtitle="narrow ? undefined : t('restoreDatabase.introNext', { name: database.name })"
-    />
+    >
+      <template #meta><DatabasePlace :place="database.place" :host="database.host" /></template>
+    </UiPageHeader>
 
     <UiEmptyState
       v-if="protecting"
@@ -308,8 +367,9 @@ async function restore(): Promise<void> {
       v-else-if="ranges.length === 0"
       icon="clock"
       framed
-      :title="t('restoreDatabase.emptyTitle')"
-      :text="t('restoreDatabase.emptyText', { name: database.name })"
+      :title="emptyTitle"
+      :text="emptyText"
+      data-testid="restore-waiting"
     >
       <UiButton :to="{ name: 'databases' }">{{ t("restoreDatabase.back") }}</UiButton>
     </UiEmptyState>
@@ -333,6 +393,7 @@ async function restore(): Promise<void> {
           :ranges="pickerRanges"
           :missing="missing"
           :shortcuts="shortcuts"
+          :prompt="t('restoreDatabase.chooseMinute')"
         >
           <template #bar>
             <UiButton
@@ -411,9 +472,12 @@ async function restore(): Promise<void> {
       v-if="inSheet"
       v-model:open="confirming"
       :title="t('restoreDatabase.confirmTitle', { name: database.name })"
-      :description="t('restoreDatabase.confirmPasskey')"
+      :description="remembered ? t('restoreDatabase.confirmIntro') : t('restoreDatabase.confirmPasskey')"
     >
       <UiProperties v-if="target !== undefined">
+        <UiProperty :label="t('databases.place')">
+          <DatabasePlace :place="database.place" :host="database.host" />
+        </UiProperty>
         <UiProperty :label="t('restoreDatabase.confirmLocal')">
           <strong data-testid="restore-confirm-local">{{ long(target) }}</strong>
         </UiProperty>
@@ -436,6 +500,9 @@ async function restore(): Promise<void> {
       :description="t('restoreDatabase.confirmIntro')"
     >
       <UiProperties v-if="target !== undefined">
+        <UiProperty :label="t('databases.place')">
+          <DatabasePlace :place="database.place" :host="database.host" />
+        </UiProperty>
         <UiProperty :label="t('restoreDatabase.confirmLocal')">
           <strong data-testid="restore-confirm-local">{{ long(target) }}</strong>
         </UiProperty>

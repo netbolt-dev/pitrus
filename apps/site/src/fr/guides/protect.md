@@ -1,5 +1,5 @@
 ---
-sourceHash: 08b7c3365cad5b04
+sourceHash: c0e630f51e1e2f1d
 ---
 
 # Protéger une base {#protect-a-database}
@@ -22,7 +22,7 @@ votre propre image construite sur l'image officielle, mais refuse de la restaure
 | ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Installer l'agent (une fois par serveur) | Crée le service compose de l'agent sur le serveur de la base, et le déploie.                                                                                                                                                                                               |
 | Écrire les réglages de démarrage         | Monte un fichier de règles de connexion dans le service de la base, à la place de son propre `pg_hba.conf` : les règles de l'agent, puis celles de l'image officielle de PostgreSQL. Règle ses arguments de démarrage, pour qu'elle puisse être suivie comme une réplique. |
-| Redémarrer la base                       | Déploie de nouveau la base, après votre accord : ses connexions tombent un instant.                                                                                                                                                                                        |
+| Redémarrer la base                       | Déploie de nouveau la base, comme vous l'avez accepté : ses connexions tombent un instant.                                                                                                                                                                                 |
 | Créer le compte de réplication           | Lance un travail, un service compose éphémère à côté de la base, qui crée le compte avec lequel l'agent se connecte ; puis supprime le travail.                                                                                                                            |
 | La faire suivre par l'agent              | Ajoute la base aux variables de l'agent et redéploie l'agent. L'agent reçoit alors en continu le journal de la base, prend la première copie complète, et envoie l'un et l'autre, chiffrés.                                                                                |
 
@@ -39,10 +39,10 @@ ne lit rien dans Dokploy : vous saisissez ce que Dokploy montre de la base (ét
 
 1. Dans Pitrus, ouvrez **Bases**. Sous **À protéger sur Dokploy**, Pitrus liste les bases que voit sa clé, d'un
    moteur qu'il prend en charge, qui ne sont pas encore protégées. Pour les lister, le serveur a besoin de la clé
-   Dokploy pour votre session : si la page indique **Clé de Dokploy à transmettre**, cliquez sur **Réglages de
-   l'accès**, puis sur **Déverrouiller et remettre** (clé scellée), ou collez une clé jetable et cliquez sur
-   **Remettre cette clé**, et revenez à **Bases**.
-2. Cliquez sur **Protéger** sur la ligne de la base.
+   Dokploy pour votre session. Au niveau simple, le navigateur remet la clé scellée de lui-même. Sinon la page la
+   demande : ouvrez vos clés sur place, ou, avec une clé jetable, cliquez sur **Réglages de l'accès** et collez-la.
+2. Cliquez sur **Protéger** sur la ligne de la base. **Emplacement** donne son projet et son environnement dans
+   Dokploy : c'est lui qui distingue deux bases du même nom, ici et sur chaque page qui les nomme.
 
 En mode à la main, cliquez plutôt sur **Protéger une base à la main**, saisissez ce que montrent les écrans de la base
 dans Dokploy, puis cliquez sur **Vérifier la base**. Un champ nécessaire à la vérification et laissé vide est marqué
@@ -65,55 +65,55 @@ signale que les problèmes qu'elle a trouvés :
 - Pour continuer malgré l'un ou l'autre avertissement, cochez **Je comprends qu'une restauration est impossible en
   l'état**.
 
-## 3. Installer l'agent du serveur {#3-install-the-agent-of-the-server}
+## 3. Regarder l'agent du serveur {#3-look-at-the-agent-of-the-server}
 
-Si aucun agent ne tourne encore sur le serveur de la base, la section **Agent du serveur** le dit :
+Un seul agent sert toutes les bases de son serveur. S'il n'y en a pas encore, la section **Agent du serveur** dit que
+Pitrus l'installe avec la protection : il n'y a rien à faire.
 
-1. **Adresse du signe de vie** (facultative) : une adresse https d'un service de surveillance (de type
-   Healthchecks). L'agent l'appelle à intervalles réguliers, et ce service vous prévient quand les appels cessent,
-   même si tout le serveur tombe, Pitrus avec lui. C'est un secret : Pitrus ne l'affiche plus jamais. Vous pouvez la
-   régler plus tard dans **Agents**.
-2. Cliquez sur **Installer l'agent**.
-3. Si Pitrus ne garde pas la clé maîtresse, une fenêtre demande le fichier de la clé maîtresse : il certifie la clé de
-   l'agent. Fournissez-le, et cliquez sur **Installer l'agent** dans la fenêtre.
+**Options de l'agent** contient un réglage facultatif, l'**Adresse du signe de vie** : une adresse https d'un service de
+surveillance (de type Healthchecks). L'agent l'appelle à intervalles réguliers, et ce service vous prévient quand les
+appels cessent, même si tout le serveur tombe, Pitrus avec lui. C'est un secret : Pitrus ne l'affiche plus jamais. Vous
+pouvez la régler plus tard dans **Agents**.
 
-La clé de signature de l'agent est créée dans votre navigateur, certifiée avec la clé maîtresse, et scellée pour
-chaque administrateur : le serveur ne la voit jamais en clair. La page du geste, **Installation d'un agent**, s'ouvre
-sur **Prêt**, avec ses étapes, la première marquée comme la suivante : **Certificat de l'agent écrit**, **Agent
-déployé**, **Premier état de l'agent lu**. Cliquez sur **Commencer** : rien ne se lance avant. La page suit
-l'avancement d'elle-même. Quand le geste est **Terminé**, cliquez sur **Protéger la base** pour revenir.
-
-Un seul agent sert toutes les bases de son serveur ; la base suivante de ce serveur saute cette étape.
+La clé de signature de l'agent est créée dans votre navigateur, certifiée avec la clé maîtresse, et scellée pour chaque
+administrateur : le serveur ne la voit jamais en clair.
 
 ## 4. Protéger la base {#4-protect-the-database}
 
 1. **Version du moteur** : lue dans l'étiquette de l'image quand elle en donne une. Corrigez-la si besoin : le premier
    travail la vérifie.
-2. Cliquez sur **Protéger la base**. Tant que l'agent n'est pas installé, ou que la case ci-dessus n'est pas cochée
-   quand la page le demande, le bouton reste indisponible, avec la raison à côté.
+2. Cliquez sur **Protéger la base**. Tant que la case ci-dessus n'est pas cochée, quand la page le demande, le bouton
+   reste indisponible, avec la raison à côté.
+3. La confirmation dit tout ce qui va se passer : l'agent installé d'abord s'il n'y en a pas, et **la base redémarre une
+   fois** : ses connexions tombent un instant. Choisissez votre moment, puis cliquez sur **Protéger**. Si Pitrus ne garde
+   pas la clé maîtresse, fournissez le fichier de secours à cet endroit : il certifie la clé de l'agent.
 
-La page du geste, **Protection d'une base**, s'ouvre sur **Prêt** : cliquez sur **Commencer**. Elle déroule ses
-étapes : **Base vérifiée**, **Réglages de démarrage posés**, **Base redémarrée**, **Réglages vérifiés après le
-redémarrage**, **Compte de réplication créé**, **Réglages de l'agent mis à jour**, **L'agent suit la base**.
+Ce clic lance tout. La page **Installation d'un agent** suit ses étapes, **Certificat de l'agent écrit**, **Agent
+déployé**, **Premier état de l'agent lu**, puis la page **Protection d'une base** suit les siennes : **Base vérifiée**,
+**Réglages de démarrage posés**, **Base redémarrée**, **Réglages vérifiés après le redémarrage**, **Compte de réplication
+créé**, **Réglages de l'agent mis à jour**, **L'agent suit la base**. Au niveau simple, l'une suit l'autre d'elle-même. Au
+niveau strict (voir
+[à quelle fréquence Pitrus demande vos clés](install.md#7-choose-how-often-pitrus-asks-for-your-keys)), cliquez sur
+**Protéger la base** entre les deux, et votre passkey le confirme. Le redémarrage que vous avez accepté n'est pas demandé
+une seconde fois, sauf si vous avez quitté la page : le geste attend alors, sur **En attente de votre accord**, que vous
+cochiez **J'accepte** et cliquiez sur **Reprendre**.
 
-Avant le redémarrage, le geste s'arrête sur **En attente de votre accord** : l'étape suivante redémarre la base, et
-ses connexions tombent un instant. Choisissez votre moment, cochez **J'accepte**, puis cliquez sur **Reprendre**.
+Pendant que l'agent démarre, ou que la base redémarre, la page indique **En attente de l'agent**. L'agent donne de ses
+nouvelles une fois par minute : comptez une à deux minutes. La page se met à jour toute seule, et il n'y a pas à toucher
+à **Reprendre** ni à **Nettoyer**. Au-delà de cinq minutes, lisez les journaux de l'agent dans Dokploy.
 
-Pendant que l'agent démarre, ou que la base redémarre, la page indique **En attente de l'agent** et vérifie de nouveau
-toutes les 15 secondes : rien d'anormal, et il n'y a pas à toucher à **Reprendre** ni à **Nettoyer**.
-
-Le serveur garde la clé de signature de l'agent, que votre navigateur lui remet à l'installation de l'agent, 15
-minutes au plus. S'il ne la détient plus quand le geste en a besoin, la page indique **La clé de signature de l'agent
-est nécessaire : déverrouillez vos clés pour la transmettre.** : cliquez sur **Transmettre la clé de l'agent** (votre
-passkey la déverrouille), et le geste reprend de lui-même. Il en va de même pour la clé Dokploy : remettez-la de
-nouveau quand la page la demande.
+Le serveur garde la clé de signature de l'agent et la clé Dokploy 15 minutes au plus. S'il n'en détient plus une quand le
+geste en a besoin, le navigateur la redonne de lui-même au niveau simple, tant que la page est ouverte. Au niveau strict,
+la page la demande : cliquez sur **Transmettre la clé de l'agent**, ou remettez de nouveau la clé Dokploy, et le geste
+reprend.
 
 Chaque étape vérifie d'abord ce qui est déjà fait. Si un geste s'arrête (une erreur, un redémarrage de Pitrus, une clé
-expirée après ses 15 minutes), sa page dit pourquoi et propose **Reprendre**, qui continue là où il en était, ou
+expirée après ses 15 minutes), sa page dit pourquoi et propose **Reprendre**, qui continue là où il en était, ou
 **Nettoyer**, qui retire ce que ce geste a créé sur Dokploy, et rien d'autre.
 
-En mode à la main, la page montre chaque étape comme une consigne pour Dokploy (le fichier compose à coller, les
-réglages à reporter), avec **C'est fait** une fois que vous l'avez appliquée. Suivez les consignes que donne la page.
+En mode à la main, l'agent s'installe d'abord, avec **Installer l'agent**, puis la base se protège depuis la même page.
+Chaque étape est une consigne pour Dokploy (le fichier compose à coller, les réglages à reporter), avec **C'est fait** une
+fois que vous l'avez appliquée. Suivez les consignes que donne la page.
 
 ## 5. Suivre la première copie {#5-watch-the-first-backup}
 
@@ -141,6 +141,23 @@ ne bouge pas, tandis que le retard affiché sous **Envois** reste proche de zér
 Quand le geste de protection est **Terminé**, **Retour aux bases** ramène à **Bases** ; la fenêtre se trouve dans la
 **Vue d'ensemble**.
 
+## Renommer une base {#rename-a-database}
+
+Dokploy propose le même nom, `database`, à chaque nouvelle base. Pour en donner un à l'une d'elles, ouvrez le menu
+**Autres actions** (les trois points) sur sa ligne dans **Bases**, choisissez **Renommer**, saisissez le nom, puis
+cliquez sur **Renommer la base**. Dokploy montre aussi le nouveau nom. La base ne redémarre pas, et vos applications la
+joignent comme avant : le nom interne qu'elles utilisent ne change pas.
+
+Vous pouvez aussi la renommer dans Dokploy : Pitrus prend le nouveau nom à sa prochaine lecture de Dokploy, par exemple
+quand vous ouvrez **Bases**. En mode à la main, où Pitrus n'accède pas à Dokploy, une base protégée garde le nom que vous
+avez saisi.
+
+- Un nom ne peut pas commencer par `pitrus-` : c'est par ces noms que Pitrus retrouve ce qu'il crée.
+- Une base que Pitrus a restaurée ne peut pas être renommée, pour la même raison, et ne doit pas l'être non plus dans
+  Dokploy : Pitrus ne la retrouverait plus pour la ranger.
+- Les alertes qu'un agent envoie lui-même gardent l'ancien nom jusqu'à la prochaine écriture de ses réglages, par
+  exemple quand une base de son serveur est protégée ou désactivée.
+
 ## Désactiver une base {#deactivate-a-database}
 
 Dans **Bases**, ouvrez le menu **Autres actions** (les trois points) d'une base protégée et choisissez **Désactiver**.
@@ -152,4 +169,4 @@ de connexion, ce qui redémarre la base ; sinon ils restent, inoffensifs, prêt
 ## Sur un téléphone {#on-a-phone}
 
 Protéger une base installe un agent et demande des clés : sur un téléphone, la page indique que cela se fait sur un
-ordinateur. La liste des bases y reste lisible.
+ordinateur. Renommer une base aussi. La liste des bases y reste lisible.

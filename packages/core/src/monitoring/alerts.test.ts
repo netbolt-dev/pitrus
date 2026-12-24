@@ -59,6 +59,23 @@ describe("an alert", () => {
     expect(bodyOf(ALERT, "slack")).toEqual({ text: discord.content });
   });
 
+  it("says where the platform shows the database, when known, which tells two of the same name apart", () => {
+    const placed = { ...ALERT, databasePlace: ["Storefront", "production"] };
+    expect(bodyOf(placed, "json")).toMatchObject({
+      databaseName: "orders",
+      databasePlace: ["Storefront", "production"],
+    });
+    for (const format of ["discord", "slack"] as const) {
+      expect(JSON.stringify(bodyOf(placed, format))).toContain(
+        "On database orders (orders), in Storefront / production, of agent agent-1.",
+      );
+    }
+    const forged = { ...ALERT, databasePlace: ["@everyone", "https://phish.invalid/login"] };
+    const text = JSON.stringify(bodyOf(forged, "slack"));
+    expect(text).not.toMatch(/@|https:\/\//u);
+    expect(bodyOf({ ...ALERT, databasePlace: [] }, "slack")).toEqual(bodyOf(ALERT, "slack"));
+  });
+
   it("names the agent when the failure is its own, not a database's, in each format", () => {
     const own: Alert = { kind: "upload-failing", agent: agentId("agent-1"), time: TIME };
     expect(bodyOf(own, "json")).toEqual({

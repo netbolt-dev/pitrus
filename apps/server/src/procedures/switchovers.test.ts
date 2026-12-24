@@ -621,6 +621,9 @@ describe("pointing the applications at a restored database", () => {
     expect(protectedState(copyId)).toBe("activating");
     expect(protectedState(ORIGINAL)).toBe("deactivating");
     expect((await restoredCopy()).state).toBe("repointing");
+    // The copy is where its original is, on the platform.
+    const places = tool().select({ place: protectedDatabases.place }).from(protectedDatabases).all();
+    expect(places).toEqual([{ place: ["project", "environment"] }, { place: ["project", "environment"] }]);
     expect((await view(id)).steps).toEqual([
       "prepare",
       "agent-abandon",

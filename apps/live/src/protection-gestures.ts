@@ -8,7 +8,7 @@ import { DokployPlatform } from "@pitrus/platform-dokploy";
 import { expect as expectPage, type Page } from "@playwright/test";
 
 import type { TestAccess } from "./access.js";
-import { finishProcedure, handOverKey, type Mode, openDatabases, T } from "./interface.js";
+import { askAgent, askProtection, finishProcedure, handOverKey, type Mode, openDatabases, T } from "./interface.js";
 import { liveServerName } from "./server.js";
 
 /** Where the procedures of a trial run, as `finishProcedure` takes it. */
@@ -89,7 +89,7 @@ export async function installAgent(
 ): Promise<void> {
   await handOver(page, access);
   await openProtection(page, access, database);
-  await page.getByRole("button", { name: T.install }).click();
+  await askAgent(page, access.mode);
   await finishProcedure(page, access.place, what);
 }
 
@@ -113,7 +113,7 @@ export async function protectDatabase(
   if (await page.getByLabel(T.restoreRisk).isVisible()) {
     throw new Error(`The protection of ${database.name} warns that a restore would not be possible.`);
   }
-  await page.getByRole("button", { name: T.protectSubmit }).click();
+  await askProtection(page);
   await finishProcedure(page, access.place, options.what ?? `${access.mode}: the protection of ${database.name}`);
 }
 

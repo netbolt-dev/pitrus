@@ -1,12 +1,15 @@
 <script setup lang="ts">
 // The settings, one section each, in the order a first installation takes them: the access to the platform and its
-// key, the storage, who deletes old backups, the protection of the history, the alert channel, the master key. The
+// key, the storage, who deletes old backups, the protection of the history, the alert channel, how often Pitrus asks
+// for the keys, the master key. The
 // list beside them says the state of each. Every change asks for the passkey.
 import { computed, onMounted, ref } from "vue";
+import { useRouter } from "vue-router";
 
 import { api, type ErrorCode, type KeysOverview, type RetentionMode, type Settings } from "../api.js";
 import ErrorMessage from "../components/ErrorMessage.vue";
 import AlertSettings from "../components/settings/AlertSettings.vue";
+import KeyOpeningSettings from "../components/settings/KeyOpeningSettings.vue";
 import MasterKeySettings from "../components/settings/MasterKeySettings.vue";
 import OldCopiesSettings from "../components/settings/OldCopiesSettings.vue";
 import PlatformAccessSettings from "../components/settings/PlatformAccessSettings.vue";
@@ -15,9 +18,10 @@ import StorageSettings from "../components/settings/StorageSettings.vue";
 import { useTexts } from "../i18n/index.js";
 import { type Tone, UiPageHeader, UiSectionNav, UiSkeleton } from "../kit/index.js";
 import { errorCode } from "../passkeys.js";
-import { state } from "../session.js";
+import { signOut, state } from "../session.js";
 
 const { t } = useTexts();
+const router = useRouter();
 const settings = ref<Settings>();
 const keys = ref<KeysOverview>();
 const error = ref<ErrorCode>();
@@ -118,6 +122,12 @@ const sections = computed<NavItem[]>(() => {
         : { state: t("settings.stateNone"), tone: "none" }),
     },
   ];
+  items.push({
+    id: "key-opening",
+    label: t("keyOpening.title"),
+    state: saved.keyOpening.level === "simple" ? t("keyOpening.simple") : t("keyOpening.strict"),
+    tone: "ok",
+  });
   const masterKey = keys.value?.masterKey;
   if (masterKey) {
     items.push({
@@ -129,6 +139,11 @@ const sections = computed<NavItem[]>(() => {
   }
   return items;
 });
+
+async function lock(): Promise<void> {
+  await signOut();
+  await router.push({ name: "sign-in" });
+}
 
 onMounted(load);
 </script>
@@ -149,6 +164,7 @@ onMounted(load);
       />
       <RetentionSettings v-if="settings.storage" :key="JSON.stringify(settings.storage)" />
       <AlertSettings :settings="settings" @changed="load" />
+      <KeyOpeningSettings :settings="settings" @changed="load" @lock="lock" />
       <MasterKeySettings v-if="keys.masterKey" :master-key="keys.masterKey" @changed="load" />
     </div>
   </div>

@@ -228,6 +228,7 @@ function widen(): void {
         :ranges="ranges"
         :missing="missing"
         :shortcuts="shortcuts"
+        :prompt="t('demo.choosePoint')"
         :zone="pointZone"
       />
       <p class="mono subtle small" data-testid="point-value">{{ point }}</p>

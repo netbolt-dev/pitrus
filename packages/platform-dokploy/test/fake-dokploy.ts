@@ -52,7 +52,7 @@ export interface FakeMount {
 
 export interface FakePostgres {
   readonly postgresId: string;
-  readonly name: string;
+  name: string;
   readonly appName: string;
   description: string | null;
   readonly dockerImage: string;
@@ -468,6 +468,7 @@ export class FakeDokploy {
         for (const [name, value] of Object.entries(input)) {
           if (name === "postgresId" || this.droppedSettings.has(name)) continue;
           if (name === "description") database.description = value as string | null;
+          else if (name === "name") database.name = value as string;
           else database.settings[name] = value;
         }
         return true;

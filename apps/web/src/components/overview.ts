@@ -3,6 +3,7 @@
 import type { AgentSummary, DatabaseSummary, Monitoring, WatchedAgent, WatchedDatabase } from "../api.js";
 import type { MessageKey } from "../i18n/messages.js";
 import type { Tone } from "../kit/index.js";
+import { tellApart } from "../place.js";
 import type { Said } from "./days.js";
 
 /** A database of the round, with its agent and what the registry knows of it. */
@@ -11,16 +12,29 @@ export interface Watched {
   readonly database: WatchedDatabase;
   readonly summary: DatabaseSummary | undefined;
   readonly name: string;
+  /** Where it is on the platform, once Pitrus read it, or its host name when another has the same name. */
+  readonly place: string | undefined;
+  /** Its name in a sentence: with its place when another database has the same name (docs/adr/0055). */
+  readonly label: string;
 }
 
+/** The databases of the round, in the order of the registry, as in the list of the databases; the others come last. */
 export function watchedDatabases(monitoring: Monitoring, databases: readonly DatabaseSummary[]): Watched[] {
   const byId = new Map(databases.map((database) => [database.id, database]));
-  return monitoring.agents.flatMap((agent) =>
+  const ranks = new Map(databases.map((database, rank) => [database.id, rank]));
+  const rankOf = ({ database }: Watched) => ranks.get(database.database) ?? databases.length;
+  const apart = tellApart(databases);
+  const watched = monitoring.agents.flatMap((agent) =>
     agent.databases.map((database) => {
       const summary = byId.get(database.database);
-      return { agent, database, summary, name: summary?.name ?? database.databaseName ?? database.database };
+      const told = apart.get(database.database);
+      const name = summary?.name ?? database.databaseName ?? database.database;
+      const label = told?.label ?? name;
+      const place = label !== name || (summary?.place.length ?? 0) > 0 ? told?.place : undefined;
+      return { agent, database, summary, name, place, label };
     }),
   );
+  return watched.sort((a, b) => rankOf(a) - rankOf(b));
 }
 
 /** The server of an agent, as the registry names it; undefined for an agent it does not know. */
@@ -38,6 +52,14 @@ export function restorableNow(watched: Watched): boolean {
     !watched.database.released &&
     watched.database.restore?.refusal == null
   );
+}
+
+/**
+ * Whether the restore page has a minute to offer for this database of the registry: its latest ones may be missing, as
+ * on a silent agent, the older ones are still there.
+ */
+export function restorableMinutes({ database, summary }: Watched): boolean {
+  return summary !== undefined && database.window !== null && database.window.length > 0;
 }
 
 /** The state of a database in a word, the most urgent first. */
@@ -84,7 +106,7 @@ export function failuresOf(
   formats: Formats,
 ): Failure[] {
   const nameOf = (agent: string | null, database: string | null) =>
-    watched.find((entry) => entry.agent.agent === agent && entry.database.database === database)?.name ?? database;
+    watched.find((entry) => entry.agent.agent === agent && entry.database.database === database)?.label ?? database;
   const failures: Failure[] = monitoring.alerts.map((alert) => {
     const id = `${alert.kind}/${alert.agent ?? ""}/${alert.database ?? ""}`;
     const since = alert.since ?? null;
@@ -143,7 +165,7 @@ export function failuresOf(
     failures.push({
       id: `backup-overdue/${entry.agent.agent}/${database.database}`,
       tone: "warn",
-      title: { key: "monitoring.failure.overdue", values: { name: entry.name } },
+      title: { key: "monitoring.failure.overdue", values: { name: entry.label } },
       text:
         expected === undefined
           ? { key: "monitoring.failure.overdueText", values: { date: formats.date(latest) } }
@@ -178,7 +200,7 @@ export function figuresOf(watched: readonly Watched[], failures: readonly Failur
   for (const entry of watched) {
     const start = entry.database.window?.[0]?.start;
     if (start !== undefined && (oldest === undefined || Date.parse(start) < Date.parse(oldest.at))) {
-      oldest = { name: entry.name, at: start };
+      oldest = { name: entry.label, at: start };
     }
   }
   const since = failures
@@ -189,7 +211,8 @@ export function figuresOf(watched: readonly Watched[], failures: readonly Failur
     databases: followed.length,
     servers: new Set(followed.map((entry) => entry.agent.agent)).size,
     restorable: followed.filter(restorableNow).length,
-    stops: stopped === undefined ? undefined : { name: stopped.name, at: stopped.database.window?.at(-1)?.end ?? null },
+    stops:
+      stopped === undefined ? undefined : { name: stopped.label, at: stopped.database.window?.at(-1)?.end ?? null },
     failures: failures.length,
     failingSince: since ?? null,
     oldest,

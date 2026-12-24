@@ -1,12 +1,12 @@
 ---
-sourceHash: 6c786eab43b098b8
+sourceHash: 0640d6159e184807
 ---
 
 # Installer Pitrus {#install-pitrus}
 
-Ce guide installe Pitrus sur Dokploy et le prépare à protéger des bases : l'interface, son premier compte, la clé
-maîtresse, l'accès à Dokploy, le stockage des copies et le canal d'alerte. Ensuite,
-[protégez une base](protect.md).
+Ce guide installe Pitrus sur Dokploy et le prépare à protéger des bases : l'interface, son premier compte, le fichier
+de secours, puis une seule page de réglages : l'accès à Dokploy, le stockage des copies, le canal d'alerte, et la
+fréquence à laquelle Pitrus demande vos clés. Ensuite, [protégez une base](protect.md).
 
 Pitrus n'installe que l'interface. L'agent de chaque serveur s'installe plus tard, par l'interface, quand vous
 protégez la première base de ce serveur. Pitrus ne touche jamais à vos applications et ne pose rien à la main sur un
@@ -15,18 +15,17 @@ serveur : tout ce qu'il crée est un service de Dokploy, nommé `pitrus-…`, q
 ## En bref {#at-a-glance}
 
 Il vous faut Dokploy dans une version prise en charge, un nom de domaine servi en HTTPS, un bucket compatible S3 avec
-le versioning activé, un appareil avec une passkey, et un endroit sûr pour le fichier de la clé maîtresse : voir
+le versioning activé, un appareil avec une passkey, et un endroit sûr pour le fichier de secours : voir
 [ce qu'il vous faut](#what-you-need). Ensuite :
 
 1. [Créez le service](#1-create-the-service-from-the-template) à partir du modèle **Pitrus**, et déployez-le.
 2. [Servez-le en HTTPS](#2-serve-it-over-https) sur votre domaine, et réglez `PITRUS_ORIGIN` sur cette adresse.
-3. [Créez le premier compte](#3-create-the-first-account) avec une passkey. Conservez les codes de secours et le
-   fichier de la clé maîtresse.
-4. [Choisissez comment Pitrus joint Dokploy](#4-choose-how-pitrus-reaches-dokploy) : une clé scellée, une clé jetable,
-   ou à la main.
-5. [Saisissez le stockage des copies](#5-enter-the-storage-of-the-backups), et choisissez qui supprime les anciennes
-   copies.
-6. [Saisissez un canal d'alerte](#6-enter-an-alert-channel). Puis [protégez une base](protect.md).
+3. [Créez le premier compte](#3-create-the-first-account) avec une passkey, et conservez le fichier de secours.
+4. Sur la page **Vos réglages**, saisissez [la clé de Dokploy](#4-choose-how-pitrus-reaches-dokploy),
+   [le stockage des copies](#5-enter-the-storage-of-the-backups), [un canal d'alerte](#6-enter-an-alert-channel) si vous
+   en avez un, et choisissez [à quelle fréquence Pitrus demande vos clés](#7-choose-how-often-pitrus-asks-for-your-keys).
+   Une seule passkey enregistre le tout.
+5. [Protégez une base](protect.md).
 
 Les [variables d'environnement](#environment-variables-of-the-service) du service sont listées à la fin.
 
@@ -42,9 +41,9 @@ Les [variables d'environnement](#environment-variables-of-the-service) du servic
   bases.
 - **Un appareil avec une passkey** : un téléphone, une clé de sécurité, ou un gestionnaire de mots de passe qui gère
   des passkeys.
-- **Un endroit sûr pour le fichier de la clé maîtresse**, loin du serveur de Dokploy : un gestionnaire de mots de
-  passe, un disque hors ligne, ou une copie imprimée dans un coffre. Sans ce fichier, aucune copie ne peut être lue, ni
-  par vous ni par personne.
+- **Un endroit sûr pour le fichier de secours**, loin du serveur de Dokploy : un gestionnaire de mots de passe, un
+  disque hors ligne, ou une copie imprimée dans un coffre. Il contient la clé maîtresse, sans laquelle aucune copie ne
+  peut être lue une fois le serveur perdu, ni par vous ni par personne.
 
 ## 1. Créer le service à partir du modèle {#1-create-the-service-from-the-template}
 
@@ -135,44 +134,50 @@ Ouvrez l'adresse en HTTPS. Pitrus affiche **Créer le premier compte** :
 2. **Votre nom** : affiché dans le journal des actions et sur votre passkey.
 3. Cliquez sur **Créer le compte avec une passkey**, et laissez votre appareil créer la passkey.
 
-Ensuite :
+Si votre passkey ne peut pas ouvrir de clés sur cet appareil (il lui manque l'extension PRF), la page demande une phrase
+de passe sur place : tapez-en une d'au moins 12 caractères, deux fois, et cliquez sur **Protéger mes clés avec cette
+phrase de passe**. Elle ouvre vos clés là où la passkey ne le peut pas. Pitrus ne peut pas retrouver une phrase de passe
+perdue.
 
-1. **Conservez vos codes de secours.** Chaque code vous connecte une fois sans votre passkey, si vous la perdez ou si
-   l'adresse de Pitrus change. Ils ne s'affichent qu'à ce moment : **Copier**, gardez-les loin du serveur,
-   cochez **J'ai conservé ces codes**, puis **Continuer**.
-2. **Protéger vos clés.** Pitrus garde les clés de l'installation scellées, et votre passkey les déverrouille dans
-   votre navigateur : cliquez sur **Utiliser ma passkey**, et confirmez avec la passkey. Si votre passkey ne peut pas
-   déverrouiller de clés sur cet appareil (il lui manque l'extension PRF), Pitrus le dit : choisissez **Utiliser
-   plutôt une phrase de passe**, tapez deux fois une phrase de passe d'au moins 12 caractères, et cliquez sur
-   **Protéger mes clés avec cette phrase de passe**. Pitrus ne peut pas retrouver une phrase de passe perdue.
-3. **Conserver la clé maîtresse.** Chaque copie est chiffrée pour la clé maîtresse. La page montre sa **Clé
-   publique**, qui n'est pas secrète et n'a pas besoin d'être conservée. Cliquez sur **Télécharger la clé
-   maîtresse** : le fichier s'appelle `pitrus-master-key-<address>-<fingerprint>.txt`. Rangez-le dans votre endroit
-   sûr, loin du serveur, puis cochez **J'ai rangé la clé maîtresse hors de ce serveur**.
-4. **Pour restaurer**, choisissez comment la clé maîtresse sera fournie plus tard :
-   - **Pitrus la garde scellée** (recommandé) : une restauration ne demande que
-     votre passkey. Le serveur garde la clé scellée pour chaque administrateur et ne peut pas l'ouvrir.
-   - **Je fournis le fichier à chaque restauration** : rien sur le serveur ne peut ouvrir
-     les copies, mais chaque restauration et chaque nouvel agent demandent le fichier. Pitrus vous demande de fournir
-     le fichier une fois dès maintenant, pour montrer que vous l'avez gardé.
-5. Cliquez sur **Terminer**. Pitrus certifie cette installation pour ses sauvegardes de l'outil avec la clé maîtresse,
-   et ouvre la **Vue d'ensemble**.
+Puis **Conservez votre fichier de secours** : un seul fichier, pour le jour où quelque chose est perdu. Il contient :
+
+- vos **codes de secours** : chacun vous connecte une fois, si vous perdez votre passkey ou si l'adresse de Pitrus
+  change ;
+- la **clé maîtresse** : chaque copie est chiffrée pour elle, et elle les relit si le serveur est perdu.
+
+1. Cliquez sur **Télécharger le fichier de secours**. Le fichier s'appelle `pitrus-rescue-<address>-<fingerprint>.txt`.
+   Rangez-le dans votre endroit sûr, loin du serveur.
+2. Cochez **J'ai rangé ce fichier hors de ce serveur**, puis cliquez sur **Continuer**. Pitrus certifie cette
+   installation pour ses sauvegardes de l'outil avec la clé maîtresse.
 
 > [!CAUTION]
-> La clé maîtresse n'existe que dans cette page jusqu'à ce que vous cliquiez sur **Terminer**. Si vous quittez la page
-> avant, Pitrus crée une nouvelle clé, et le fichier que vous avez rangé n'ouvre plus rien. Sans le fichier de la clé
-> en service, aucune copie ne peut être lue, ni par vous ni par personne.
+> Qui trouve le fichier de secours peut se connecter et lire vos copies. Ne le gardez ni sur le serveur, ni à un endroit
+> que d'autres peuvent lire. Si vous quittez la page avant de cliquer sur **Continuer**, le fichier n'ouvre rien : Pitrus
+> crée une nouvelle clé maîtresse, et la page donne un nouveau fichier, avec de nouveaux codes de secours. Jetez le
+> premier.
 
-La **Vue d'ensemble** liste ce qui reste à faire, sous **Pour finir l'installation** : l'accès à Dokploy, le stockage
-et un canal d'alerte. Chacun est une section des **Réglages**.
+**Options avancées**, sur cette page, montre la clé publique de la clé maîtresse, qui n'est pas secrète, et vous laisse
+choisir qui garde la clé maîtresse :
+
+- **Pitrus la garde scellée** (recommandé) : une restauration ne demande aucun fichier. Le serveur garde la clé scellée
+  pour chaque administrateur et ne peut pas l'ouvrir.
+- **Je fournis le fichier à chaque restauration** : rien sur le serveur ne peut ouvrir les copies, mais chaque
+  restauration et chaque nouvel agent demandent le fichier de secours. Pitrus vous demande de fournir le fichier une
+  fois dès maintenant, pour montrer que vous l'avez gardé.
+
+La dernière page, **Vos réglages**, demande tout ce que décrivent les quatre sections suivantes, et l'enregistre en une
+fois avec **Terminer l'installation** et une seule passkey. **Plus tard** la passe : la **Vue d'ensemble** liste alors ce
+qui reste à faire, sous **Pour finir l'installation**. Chaque partie est aussi une section des **Réglages**, où vous la
+changez.
 
 ## 4. Choisir comment Pitrus joint Dokploy {#4-choose-how-pitrus-reaches-dokploy}
 
 Protéger une base, la restaurer et installer un agent sont des gestes sur Dokploy. Les sauvegardes et la surveillance
-n'ont besoin d'aucune clé. Dans **Réglages**, **Accès à Dokploy**, choisissez un mode :
+n'ont besoin d'aucune clé. **Vos réglages** propose la clé scellée ; les autres modes sont sous **Autres façons de donner
+l'accès**, et dans **Réglages**, **Accès à Dokploy** :
 
 - **Clé scellée** : la clé d'API du compte de Pitrus sur Dokploy, scellée dans votre navigateur pour chaque
-  administrateur, et déverrouillée par une passkey le temps d'un geste. Le mode le plus simple.
+  administrateur, et ouverte par vos clés le temps d'un geste. Le mode le plus simple.
 - **Clé jetable** : une clé que vous créez sur ce compte, avec une expiration, pour un seul geste, et que vous collez
   à ce moment. Pitrus ne la garde jamais.
 - **À la main** : aucune clé. Pitrus montre chaque étape d'un geste, vous l'appliquez dans Dokploy, et Pitrus suit
@@ -192,10 +197,9 @@ du mode dans **Accès à Dokploy** dit la même chose) :
    Limit** vide : une clé limitée en nombre d'appels arrête un geste en cours de route. Pour le mode jetable, donnez
    plutôt une expiration à chaque clé, et créez-la quand un geste la demande.
 
-Puis, dans **Accès à Dokploy** :
+Puis, dans **Vos réglages** :
 
-1. Choisissez le mode.
-2. **Adresse du panneau de Dokploy** : si Pitrus tourne sur le serveur de Dokploy lui-même (c'est le cas quand il est
+1. **Adresse du panneau de Dokploy** : si Pitrus tourne sur le serveur de Dokploy lui-même (c'est le cas quand il est
    installé à partir du modèle sans choisir d'autre serveur), utilisez l'adresse du panneau dans le réseau de Dokploy,
    que montre l'aide du champ :
 
@@ -205,24 +209,32 @@ Puis, dans **Accès à Dokploy** :
 
    Sinon, l'adresse https du panneau.
 
-3. Cliquez sur **Enregistrer l'accès**.
-4. Pour une clé scellée : collez la clé du membre dans **Clé d'API**, et cliquez sur **Sceller cette clé**. Votre
-   passkey le confirme. Pitrus n'appelle pas Dokploy à ce moment : une clé erronée se révèle au premier geste qui
-   s'en sert.
+2. **Clé d'API** : collez la clé du membre. Elle est scellée dans votre navigateur : le serveur la garde sans pouvoir la
+   lire. Pitrus n'appelle pas Dokploy à ce moment : une clé erronée se révèle au premier geste qui s'en sert.
 
-Un geste demande la clé quand il en a besoin : Pitrus déverrouille la clé scellée dans votre navigateur et la remet au
-serveur (**Déverrouiller et remettre**), ou prend la clé jetable que vous collez (**Remettre cette clé**). Le serveur
-la garde en mémoire 15 minutes au plus, pour votre session seulement, et **L'oublier maintenant** l'efface plus tôt.
+Dans **Réglages**, **Accès à Dokploy**, l'adresse et la clé s'enregistrent séparément : **Enregistrer l'accès**, puis
+**Sceller cette clé**. Changer l'adresse ou le mode efface la clé scellée, et la page le dit avant que vous
+enregistriez : une clé ne part jamais vers une adresse que personne n'a confirmée. Si c'est le même Dokploy à une autre
+adresse, cochez **Garder la même clé pour cette adresse**, et votre passkey la scelle de nouveau pour la nouvelle.
+
+Un geste a besoin de la clé tant qu'il s'exécute : votre navigateur ouvre la clé scellée et la remet au serveur (de
+lui-même au niveau simple, ou une fois votre passkey confirmée : voir
+[à quelle fréquence Pitrus demande vos clés](#7-choose-how-often-pitrus-asks-for-your-keys)), ou vous collez une clé
+jetable et cliquez sur **Remettre cette clé**. Le serveur la garde en mémoire 15 minutes au plus, pour votre session
+seulement, et **L'oublier maintenant** l'efface plus tôt.
 
 ## 5. Saisir le stockage des copies {#5-enter-the-storage-of-the-backups}
 
-Dans **Réglages**, **Stockage** (chaque changement des **Réglages** demande votre passkey) :
+Dans **Vos réglages**, ou plus tard dans **Réglages**, **Stockage** (chaque changement des **Réglages** demande votre
+passkey) :
 
 - **Adresse du service** (avec son protocole, par exemple `https://s3.example.com`), **Région**, **Bucket du
   stockage** : ceux de votre bucket compatible S3.
 - **Préfixe de cette installation** : le dossier du bucket où Pitrus écrit, pour qu'un même bucket puisse accueillir
   plusieurs installations, par exemple `pitrus` ou `pitrus/production` : des lettres minuscules, des chiffres et des
   traits d'union, en parties séparées par des barres obliques, sans barre oblique au début ni à la fin.
+  Sur la page **Vos réglages**, c'est `pitrus` tant que vous ne le changez pas, sous **Options du stockage**, comme le
+  réglage suivant.
 - **Nommer le bucket dans le chemin** (coché par défaut) : laissez-le coché pour la plupart des stockages auto-hébergés
   (Garage, SeaweedFS, MinIO) ; décochez-le pour un fournisseur cloud qui nomme le bucket dans l'hôte
   (`<bucket>.<endpoint>`), comme AWS S3 et la plupart des fournisseurs. En cas de doute, la documentation du fournisseur
@@ -231,12 +243,13 @@ Dans **Réglages**, **Stockage** (chaque changement des **Réglages** demande vo
 - **Identifiant de la clé d'accès** et **Clé d'accès secrète** : la clé de l'interface. Le secret ne s'affiche plus
   jamais.
 
-Cliquez sur **Enregistrer le stockage**. Pitrus vérifie la clé et le bucket. S'il refuse ce que vous avez saisi, son
+À l'enregistrement, Pitrus vérifie la clé et le bucket. S'il refuse ce que vous avez saisi, son
 message nomme le champ : relisez-le, le plus souvent le préfixe (pas de barre oblique au début ni à la fin) ou le nom
 du bucket.
 
-Puis, dans **Suppression des anciennes copies**, choisissez qui supprime les copies au-delà de la **Durée gardée** (en
-jours, la période pendant laquelle une restauration à n'importe quelle minute reste possible ; le champ disparaît avec
+Les anciennes copies sont supprimées par les règles d'expiration du bucket, au-delà de 30 jours, tant que vous n'en
+décidez pas autrement. Dans **Réglages**, **Suppression des anciennes copies**, choisissez qui supprime les copies au-delà
+de la **Durée gardée** (en jours, la période pendant laquelle une restauration à n'importe quelle minute reste possible ; le champ disparaît avec
 **Rien n'est supprimé**) :
 
 - **Règles d'expiration du bucket** (recommandé) : donnez à Pitrus des clés qui ne peuvent qu'écrire. Une clé volée ne
@@ -276,9 +289,8 @@ jour. C'est d'elles que [remettre Pitrus en place](recover-the-tool.md) a besoin
 Cette étape est facultative : Pitrus fonctionne sans elle, et **Pour finir l'installation** la liste tant qu'elle n'est
 pas faite. Sans elle, les échecs ne s'affichent que dans la **Vue d'ensemble**.
 
-Dans **Réglages**, **Canal d'alerte**, choisissez le **Format du message** (Discord, Slack ou JSON), collez l'**Adresse
-du webhook**, et cliquez sur **Enregistrer le canal d'alerte**. L'adresse est un secret : Pitrus ne l'affiche plus
-jamais.
+Dans **Vos réglages**, ou plus tard dans **Réglages**, **Canal d'alerte**, choisissez le **Format du message** (Discord,
+Slack ou JSON) et collez l'**Adresse du webhook**. L'adresse est un secret : Pitrus ne l'affiche plus jamais.
 
 Pitrus n'alerte que sur les échecs, jamais par un message quand tout va bien : une copie complète qui échoue ou qui
 est en retard, du journal qui attend d'être envoyé, une base injoignable, un agent muet, des objets du bucket
@@ -293,10 +305,36 @@ agent installé avant que le canal soit enregistré n'envoie ses alertes nulle p
 Les agents peuvent aussi appeler une adresse de signe de vie, qui vous prévient quand tout le serveur est tombé,
 Pitrus avec lui : voir [le signe de vie](alerts.md#the-heartbeat).
 
+## 7. Choisir à quelle fréquence Pitrus demande vos clés {#7-choose-how-often-pitrus-asks-for-your-keys}
+
+Vos clés ouvrent les copies et l'accès à Dokploy. **Ouverture des clés**, dans **Vos réglages** et dans **Réglages**, dit
+à quelle fréquence Pitrus les demande. Le choix vaut pour tous les administrateurs, et le changer demande toujours une
+passkey.
+
+- **Simple** (conseillé) : se connecter ouvre vos clés, et ce navigateur s'en souvient. Protéger et restaurer ne
+  demandent plus rien.
+- **Strict** : vos clés se referment après chaque geste, et votre passkey est demandée à chaque fois, avec votre phrase
+  de passe si votre passkey ne sait pas ouvrir de clés.
+
+Au niveau simple, choisissez combien de temps le navigateur se souvient de vos clés : 1 heure, 8 heures, 24 heures, ou
+jusqu'à la déconnexion, 30 jours au plus. Une durée plus courte vaut aussitôt partout, une durée plus longue à partir de
+la prochaine connexion. **Verrouiller et se déconnecter** les oublie aussitôt.
+
+> [!WARNING]
+> Au niveau simple, qui utilise votre ordinateur ouvert pendant que vous êtes connecté peut restaurer vos bases, et
+> copier vos clés s'il s'y connaît. Verrouillez votre écran quand vous partez, ou choisissez une durée courte.
+
+Aux deux niveaux, votre passkey est toujours demandée pour supprimer une base restaurée, basculer, désactiver une base,
+changer une clé, un réglage ou vos codes de secours, et inviter ou retirer un administrateur. Le
+[modèle de sécurité](security-model.md#simple-or-strict) dit ce qu'un voleur pourrait faire à chacun.
+
+Une installation faite avant que Pitrus propose ce choix est stricte, et le reste tant que personne ne le change dans les
+**Réglages**.
+
 ## Ensuite {#next}
 
 - **Réglages**, **Clé maîtresse** : choisissez plus tard si Pitrus garde la clé maîtresse scellée (**Ne plus la
-  garder**, **La garder scellée**) ; chacun demande le fichier de la clé maîtresse.
+  garder**, **La garder scellée**) ; chacun demande le fichier de secours.
 - [Protéger une base](protect.md).
 - Invitez d'autres administrateurs depuis **Administrateurs**, **Créer un lien d'invitation**, puis partagez vos clés
   avec chacun d'eux une fois que vous avez vérifié ensemble l'empreinte de sa clé de compte, de vive voix ou en

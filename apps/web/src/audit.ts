@@ -76,7 +76,10 @@ export function describeEntry(
     case "passphrase_changed":
       return { key: "audit.actions.passphraseChanged", values: {} };
     case "keys_unlocked":
-      return { key: "audit.actions.keysUnlocked", values: {} };
+      return {
+        key: details.remembered === true ? "audit.actions.keysReopened" : "audit.actions.keysUnlocked",
+        values: {},
+      };
     case "master_key_created":
       return {
         key: details.kept === true ? "audit.actions.masterKeyCreatedKept" : "audit.actions.masterKeyCreatedNotKept",
@@ -127,6 +130,11 @@ export function describeEntry(
             : details.retention === "keep_everything"
               ? "audit.actions.storageChangedKeepEverything"
               : "audit.actions.storageChangedLifecycleRules",
+        values: {},
+      };
+    case "key_opening_changed":
+      return {
+        key: details.level === "simple" ? "audit.actions.keyOpeningSimple" : "audit.actions.keyOpeningStrict",
         values: {},
       };
     case "alert_channel_changed":
@@ -200,6 +208,14 @@ export function describeEntry(
       return { key: "audit.actions.agentServerNamesUnread", values: {} };
     case "agent_server_renamed":
       return { key: "audit.actions.agentServerRenamed", values: {} };
+    case "database_renamed":
+      return {
+        key: "audit.actions.databaseRenamed",
+        values: {
+          from: typeof details.from === "string" ? details.from : "",
+          to: typeof details.to === "string" ? details.to : "",
+        },
+      };
     case "main_password_handed_over":
       return { key: "audit.actions.mainPasswordHandedOver", values: {} };
     case "chain_keys_handed_over":

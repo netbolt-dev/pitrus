@@ -37,6 +37,8 @@ import { createDatabase } from "../src/databases.js";
 import { type Json, record, servicesOf, testEnvironment, text, waitFor } from "../src/dokploy.js";
 import { AGENT_IMAGE, buildImage, onRemoteServer } from "../src/image.js";
 import {
+  askAgent,
+  askProtection,
   createDisposableKey,
   finishProcedure,
   firstVisit,
@@ -203,7 +205,7 @@ describe.each(chosenModes())("in $mode mode", ({ mode, version, removeSettings }
           .getByRole("link", { name: T.protect })
           .click();
       }
-      await page.getByRole("button", { name: T.install }).click();
+      await askAgent(page, mode);
       await finishProcedure(page, { owner, environmentId }, `${mode}: the installation`);
       const agents = [...(await composeNames()).keys()].filter((item) => createdHere(item, found));
       expect(agents, "the agent's service, new on Dokploy").toHaveLength(1);
@@ -225,7 +227,7 @@ describe.each(chosenModes())("in $mode mode", ({ mode, version, removeSettings }
       if (mode === "manual") await page.getByLabel(T.manual.mainPassword).fill(mainPassword);
       const risk = page.getByLabel(T.restoreRisk);
       if (await risk.isVisible()) throw new Error("The protection warns that a restore would not be possible.");
-      await page.getByRole("button", { name: T.protectSubmit }).click();
+      await askProtection(page);
       await finishProcedure(page, { owner, environmentId }, `${mode}: the protection`);
       const argumentsProtected = await argumentsOf(postgresId);
       expect(argumentsProtected.length, "the start-up arguments the protection added").toBeGreaterThan(

@@ -49,3 +49,10 @@ few clicks, others want no secret kept on the server at all.
 - **A permanent key on the server**: the most convenient, and the whole server for whoever takes the interface.
 - **Asking Dokploy for a member right that forbids privileged containers and host mounts**: Pitrus reduces what it
   holds instead, rather than depend on a change of the platform.
+
+## Amendment of 2026-12-24
+
+One more choice left to the person: how often Pitrus asks for the keys
+([ADR 0054](0054-open-the-keys-at-the-sign-in-or-at-each-gesture.md)). At the simple level, the sealed key is opened by the
+browser that remembers the account key, without a new passkey, and handed over as before: in memory only, 15 minutes at
+most. No permanent key of the platform reaches the server at either level.

@@ -8,6 +8,7 @@ import { computed } from "vue";
 import type { RetentionPreview } from "../../api.js";
 import { useTexts } from "../../i18n/index.js";
 import { type TableColumn, UiConfirmDialog, UiTable } from "../../kit/index.js";
+import DatabasePlace from "../DatabasePlace.vue";
 
 const props = defineProps<{ preview: RetentionPreview | undefined; busy: boolean }>();
 const open = defineModel<boolean>("open", { required: true });
@@ -27,6 +28,8 @@ function minute(iso: string): string {
 interface Row {
   readonly key: string;
   readonly name: string;
+  readonly place: readonly string[];
+  readonly host: string | null;
   readonly chains: number;
   readonly lost: string;
 }
@@ -40,6 +43,8 @@ const rows = computed<Row[]>(() =>
   (props.preview?.databases ?? []).map((change) => ({
     key: `${change.agent}/${change.database}`,
     name: change.databaseName ?? change.database,
+    place: change.databasePlace,
+    host: change.databaseHost,
     chains: change.chains,
     lost: change.lostWindow
       .map((range) => t("settings.retentionConfirmRange", { start: minute(range.start), end: minute(range.end) }))
@@ -66,7 +71,11 @@ const rows = computed<Row[]>(() =>
         :columns="columns"
         :rows="rows"
         :row-key="(row) => row.key"
-      />
+      >
+        <template #cell-name="{ row }">
+          <DatabasePlace :name="row.name" :place="row.place" :host="row.host" />
+        </template>
+      </UiTable>
     </div>
   </UiConfirmDialog>
 </template>

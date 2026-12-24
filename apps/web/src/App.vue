@@ -2,14 +2,14 @@
 // The frame of every page. Signed in, on a computer, the menu at the left with the account at its foot, and a bar at
 // the top with where the page sits, the command palette, the language and the theme. On a phone (760 px wide or less),
 // a bar with the page's title and a button that opens the menu over the whole screen, with the account, the language
-// and the theme. Before signing in, and during the first visit (account key, master key), a narrow column with the
+// and the theme. Before signing in, and during the first visit (account key, rescue file, first settings), a narrow column with the
 // language and the theme at the top right.
 import { computed, ref, watch } from "vue";
 import { type RouteLocationRaw, useRoute, useRouter } from "vue-router";
 
 import logo from "../../../docs/logo/pitrus-horizontal.svg";
 import slice from "../../../docs/logo/pitrus.svg";
-import { api, type Installation } from "./api.js";
+import type { Installation } from "./api.js";
 import LanguageSelect from "./components/LanguageSelect.vue";
 import PassphraseDialog from "./components/PassphraseDialog.vue";
 import { useTexts } from "./i18n/index.js";
@@ -34,7 +34,7 @@ import {
   UiTooltip,
   useCommandKeys,
 } from "./kit/index.js";
-import { refresh, state } from "./session.js";
+import { signOut, state } from "./session.js";
 import { phoneTitleBelow, type SectionName, SECTIONS, sectionOf, trailBelow } from "./trail.js";
 
 const { t, dateTime, locale } = useTexts();
@@ -43,7 +43,7 @@ const route = useRoute();
 const signedIn = computed(() => state.session !== undefined);
 const accountName = computed(() => state.session?.account.name ?? "");
 /** The pages of the first visit, which the router keeps until they are done: no menu leads away from them. */
-const FIRST_VISIT = new Set(["key-setup", "master-key"]);
+const FIRST_VISIT = new Set(["key-setup", "rescue-file", "first-settings"]);
 const framed = computed(() => signedIn.value && !FIRST_VISIT.has(String(route.name)));
 const palette = ref(false);
 const menu = ref(false);
@@ -129,10 +129,14 @@ const commands = computed<Command[]>(() =>
   })),
 );
 
-async function signOut(): Promise<void> {
+/** Signing out also closes the keys a browser remembers (docs/adr/0054): at the simple level, the button says so. */
+const leaveLabel = computed(() =>
+  state.installation?.keyOpening.level === "simple" ? t("nav.lockAndSignOut") : t("nav.signOut"),
+);
+
+async function leave(): Promise<void> {
   menu.value = false;
-  await api.signOut().catch(() => undefined);
-  await refresh().catch(() => undefined);
+  await signOut();
   await router.push({ name: "sign-in" });
 }
 </script>
@@ -173,7 +177,7 @@ async function signOut(): Promise<void> {
                 <span class="shell__name">{{ accountName }}</span>
               </RouterLink>
             </UiTooltip>
-            <UiIconButton :label="t('nav.signOut')" icon="signOut" size="sm" @click="signOut" />
+            <UiIconButton :label="leaveLabel" icon="signOut" size="sm" @click="leave" />
           </div>
         </aside>
         <div class="shell__body">
@@ -220,7 +224,7 @@ async function signOut(): Promise<void> {
                 <div class="drawer__who">
                   <UiAvatar :name="accountName" size="md" />
                   <span class="drawer__name">{{ accountName }}</span>
-                  <UiButton icon="signOut" class="drawer__sign-out" @click="signOut">{{ t("nav.signOut") }}</UiButton>
+                  <UiButton icon="signOut" class="drawer__sign-out" @click="leave">{{ leaveLabel }}</UiButton>
                 </div>
                 <div class="drawer__tools">
                   <LanguageSelect wide />
@@ -262,7 +266,7 @@ async function signOut(): Promise<void> {
           </span>
           <template v-if="signedIn">
             <span class="small subtle column__who">{{ t("nav.signedInAs", { name: accountName }) }}</span>
-            <UiIconButton :label="t('nav.signOut')" icon="signOut" size="sm" @click="signOut" />
+            <UiIconButton :label="leaveLabel" icon="signOut" size="sm" @click="leave" />
           </template>
           <LanguageSelect />
           <UiThemeToggle />

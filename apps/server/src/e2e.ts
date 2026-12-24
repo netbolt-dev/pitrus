@@ -6,13 +6,15 @@
 // by them: the fake agent writes its state too. A restore's download task writes its files, and its summary task
 // prints two tables. The check of a copy back finds what the copy back would remove (docs/adr/0037).
 //
-// It plays one of two scenes, chosen by PITRUS_E2E_SCENE:
+// It plays one of three scenes, chosen by PITRUS_E2E_SCENE:
 // - The end-to-end tests' (the default). Two databases stand on the platform, `orders` and `billing`, and `archive` on
 //   another server; `orders` sets in its files a setting that runs a command. Once a database is tracked, the fake
 //   agent writes two chains of it, sealed to the master public key of its settings: a full backup an hour ago and a log
 //   segment a minute for twenty minutes; then, after ten minutes of lost log, a full backup and a segment a minute up
 //   to now. The restore screen shows a window with a gap (docs/adr/0033). The index names a database by its
 //   identifier.
+// - Two databases of the same name (`same-names`, apps/web/e2e/places.spec.ts): the end-to-end tests' scene, with two
+//   databases both named `database` alone on the platform, in the projects `Shop` and `Blog` (docs/adr/0055).
 // - The screenshots of the public site (`screenshots`, apps/web/e2e/screenshots.spec.ts): the product in a healthy
 //   state. Three databases of PostgreSQL 17, `shop`, `crm` and `analytics`, stand in one place of the platform's own
 //   server, none with a setting that runs a command. Once a database is tracked, the fake agent writes a chain a night for the last
@@ -70,6 +72,8 @@ import { readConfig } from "./config.js";
 
 /** Whether the entry plays the scene of the site's screenshots, rather than the end-to-end tests'. */
 const SCREENSHOTS = process.env.PITRUS_E2E_SCENE === "screenshots";
+/** Whether the platform holds two databases of the same name, in two projects. */
+const SAME_NAMES = process.env.PITRUS_E2E_SCENE === "same-names";
 /** The version of the engine the databases run, and which wrote their chains. */
 const ENGINE_VERSION = SCREENSHOTS ? "17" : "1";
 // In the screenshots' scene, the engine goes by the name of PostgreSQL's, so that the screens name it as they would on a
@@ -169,6 +173,15 @@ if (SCREENSHOTS) {
       image: "postgres:17",
       place: ["Storefront", "production"],
       mainPassword: Secret.of(`e2e-main-password-of-${name}`),
+    });
+  }
+} else if (SAME_NAMES) {
+  for (const project of ["Shop", "Blog"]) {
+    platform.addDatabase({
+      name: "database",
+      place: [project, "production"],
+      host: `${project.toLowerCase()}-database-3f9c1e`,
+      mainPassword: Secret.of(`e2e-main-password-of-${project}`),
     });
   }
 } else {

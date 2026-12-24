@@ -7,18 +7,57 @@ against. The [architecture](../architecture.md), section 6, gives every rule in 
 
 ## The keys, and who holds them
 
-| Key                       | What it does                                                                                | Who holds it                                                                                                                                                                    |
-| ------------------------- | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Master key**            | Every backup can be read with its private key, and with nothing else.                       | You: the file downloaded at the first visit, kept away from the server. Pitrus keeps it sealed for each administrator (the default), or not at all. Agents hold its public key. |
-| **Chain keys**            | One key pair per backup chain: the chain's backups and log are encrypted to its public key. | The agent creates it, seals its private key to the master key, stores it in the bucket with the chain, and forgets it.                                                          |
-| **Agent signing key**     | The agent signs the index of each chain with it.                                            | The agent. Made in your browser, certified with the master key, sealed for every administrator.                                                                                 |
-| **Account key**           | Each administrator's key, which opens the keys sealed for them.                             | Sealed by a passkey that supports PRF, or by a passphrase. Neither the passkey's secret nor the passphrase reaches the server.                                                  |
-| **Platform API key**      | Lets Pitrus run procedures on Dokploy: protect, install an agent, restore, discard.         | Sealed for the administrators, or disposable, or none at all in manual mode. The server holds it in memory only, 15 minutes at most, for one session.                           |
-| **Interface signing key** | Signs the tool backups.                                                                     | The interface, certified once by the master key.                                                                                                                                |
-| **Storage key**           | Writes the backups to the bucket.                                                           | The interface, in its tool data, and the agents. An agent can have a key of its own, limited to its folder (**Agents**, **Storage key**).                                       |
+| Key                       | What it does                                                                                | Who holds it                                                                                                                                                                                |
+| ------------------------- | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Master key**            | Every backup can be read with its private key, and with nothing else.                       | You: the rescue file downloaded at the first visit, kept away from the server. Pitrus keeps it sealed for each administrator (the default), or not at all. Agents hold its public key.      |
+| **Chain keys**            | One key pair per backup chain: the chain's backups and log are encrypted to its public key. | The agent creates it, seals its private key to the master key, stores it in the bucket with the chain, and forgets it.                                                                      |
+| **Agent signing key**     | The agent signs the index of each chain with it.                                            | The agent. Made in your browser, certified with the master key, sealed for every administrator.                                                                                             |
+| **Account key**           | Each administrator's key, which opens the keys sealed for them.                             | Sealed by a passkey that supports PRF, or by a passphrase. Neither the passkey's secret nor the passphrase reaches the server. At the simple level, your browser also remembers it, closed. |
+| **Platform API key**      | Lets Pitrus run procedures on Dokploy: protect, install an agent, restore, discard.         | Sealed for the administrators, or disposable, or none at all in manual mode. The server holds it in memory only, 15 minutes at most, for one session.                                       |
+| **Interface signing key** | Signs the tool backups.                                                                     | The interface, certified once by the master key.                                                                                                                                            |
+| **Storage key**           | Writes the backups to the bucket.                                                           | The interface, in its tool data, and the agents. An agent can have a key of its own, limited to its folder (**Agents**, **Storage key**).                                                   |
 
-The master key is opened only in your browser. It never reaches the server, an agent or a job: the browser creates
-it, unseals it, certifies the agents with it, and opens only the chain keys a restore needs.
+The master key is opened only in your browser, at the simple level as at the strict one. It never reaches the server, an
+agent or a job: the browser creates it, unseals it, certifies the agents with it, and opens only the chain keys a restore
+needs.
+
+## Simple or strict
+
+You choose how often Pitrus asks for your keys, in **Settings**, **Opening of the keys**, for every administrator. At
+the **strict** level, your keys close after each gesture, and a passkey opens them each time. At the **simple** level,
+signing in opens them, and your browser remembers them for the duration you chose, 30 days at most.
+
+What a thief can do with what they took:
+
+| What the thief has                       | At the strict level                      | At the simple level                                         |
+| ---------------------------------------- | ---------------------------------------- | ----------------------------------------------------------- |
+| A copy of the server's disk              | No key                                   | No key                                                      |
+| Your session's cookie, on their computer | Reads the lists, for hours               | Reads the lists, for the duration you chose. Starts nothing |
+| Control of the server of the interface   | The keys, at your next gesture           | The keys, the next time you open a page of Pitrus           |
+| Your computer, unlocked, Pitrus open     | Reads the lists; a gesture is refused    | Restores and protects databases, and can copy your keys     |
+| Your rescue file                         | Signs in with a code, reads every backup | Signs in with a code, reads every backup                    |
+
+The fourth line is the price of the simple level. A short duration reduces it, and so do locking your screen and
+**Lock and sign out**, which forgets the keys at once.
+
+**Your passkey is asked at both levels** for what cannot be undone or changes who holds the keys: discarding a restored
+database, confirming a switchover, deactivating a database, every setting, every change of a key, a passphrase or the
+recovery codes, the administrators, and the level itself.
+
+**What the browser remembers.** It keeps your account key encrypted, with a key that no script can export and with a
+half that only the server has. A copy of the browser's files opens nothing without your session; a copy of the server
+opens nothing without your browser. Every request that changes something is signed by the browser: a session's cookie
+copied elsewhere changes nothing.
+
+Two limits of the simple level:
+
+- A procedure that lasts more than 15 minutes gets the keys again from the browser, so it goes on by itself only while
+  one of its pages is open. Otherwise it waits, and goes on when you come back; one that deletes or
+  replaces data waits for you to click **Resume**.
+- Safari clears what a site keeps after seven days without a visit: you then sign in again. In a private window, or when
+  the browser refuses to keep anything, Pitrus asks for your passkey each time, as at the strict level.
+
+An installation made before Pitrus offered the choice is strict, and stays so until someone changes it.
 
 ## What the agent never holds
 
@@ -52,7 +91,8 @@ forgot.
 ## Passkeys and sessions
 
 - Sign-in by passkey only, over HTTPS, on the address of `PITRUS_ORIGIN`. Each administrator gets recovery codes, each
-  usable once, for a lost passkey or a change of address.
+  usable once, for a lost passkey or a change of address. The first administrator's are in the rescue file, with the
+  master key: whoever finds that file can sign in and read the backups.
 - **A stolen session does not change the keys.** Every change of the keys or of a secret setting, replacing recovery
   codes, and creating an invitation ask for your passkey again, even while you are signed in.
 - **New account keys are checked.** An account key made or replaced stays to be confirmed until another administrator
@@ -86,7 +126,8 @@ Keep that setting as the template writes it.
   rules Pitrus gives, longer with object lock. With Pitrus deleting, its key can delete, and every page warns that the
   history is not protected. Turn versioning on in the bucket: without it, a key that can only write erases a backup by
   writing over it. **Protection of the history**, in **Settings**, shows what the storage key can do.
-- **Who keeps the master key.** If Pitrus keeps it sealed, a restore needs only a passkey. If it does not, nothing on
+- **How often Pitrus asks for your keys**: see [simple or strict](#simple-or-strict).
+- **Who keeps the master key.** If Pitrus keeps it sealed, a restore needs no file. If it does not, nothing on
   the server can open the backups, but each restore and each new agent needs the file.
 - **The access mode.** Manual mode gives Pitrus no Dokploy key at all, but you apply each step yourself: reread what
   you paste into Dokploy, since a compromised interface could hand you a harmful compose file.
@@ -104,13 +145,14 @@ never deletes a bucket or turns its versioning off.
 ## What Pitrus does not protect against
 
 - **Whoever controls the server of the interface** can change the page it serves, and take the keys the next time an
-  administrator unlocks them.
+  administrator opens them: at their next gesture at the strict level, at their next visit at the simple one.
 - **A Dokploy key that can create a service is as good as control of the server**: Dokploy deploys a compose file
   without checking its content. Keep Pitrus's member limited, prefer disposable keys or manual mode if that matters to
   you, and know that the dedicated member still sees the name and state of every container of the server.
 - **A compromised agent** reads its databases live.
 - **Chain keys during a restore** can be read by whoever reads the restore's job in Dokploy at that moment.
-- **Your browser**: an extension or malware in it can read what the page opens.
+- **Your browser**: an extension or malware in it can read what the page opens. At the simple level, it need not wait for
+  a gesture.
 - **A departed administrator** keeps what they saw: the master key cannot be revoked.
 - **A lost master key** with no sealed copy left: no one can read the backups, not even you.
 - **The same server for everything**: if the server of the interface is also the server of the databases, losing it

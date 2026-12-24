@@ -40,8 +40,13 @@ On database orders (<database>), of agent <agent>.
 database-unreachable, 2026-12-23T08:15:00.000Z
 ```
 
-In JSON, the same comes as fields: `kind`, `agent`, `database`, `databaseName`, `message` and `time`. The kind names a
-section of this guide. An alert never carries an error message: the log of the agent, or of Pitrus, says more.
+An alert Pitrus itself sends also says where the database is in Dokploy, its project and its environment, once it read
+them: `On database orders (<database>), in Storefront / production, of agent <agent>.` An agent does not know it: when
+two databases have the same name, the identifier its alert gives (`<database>`) is the one in the address of the
+database's **Restore** page.
+
+In JSON, the same comes as fields: `kind`, `agent`, `database`, `databaseName`, `databasePlace`, `message` and `time`.
+The kind names a section of this guide. An alert never carries an error message: the log of the agent, or of Pitrus, says more.
 
 An alert goes once, then at most every six hours while its failure lasts. A failure that ends and comes back alerts
 again. An agent sends an alert again until the channel takes it, and keeps what it sent on its volume: a restart
@@ -238,8 +243,8 @@ each state it writes, once a minute. The service warns you when the calls stop, 
 
 1. At the monitoring service, create a check that expects a call every minute, with a grace of a few minutes, so that
    a redeployment of the agent does not warn.
-2. In Pitrus, enter its address in **Heartbeat address**: when you install the agent (see
-   [protect a database](protect.md#3-install-the-agent-of-the-server)), or later in **Agents**, in the agent's menu
+2. In Pitrus, enter its address in **Heartbeat address**: under **Agent options** when you protect the first database of a
+   server (see [protect a database](protect.md#3-look-at-the-agent-of-the-server)), or later in **Agents**, in the agent's menu
    **More actions**.
    The address is a secret: Pitrus never shows it again.
 3. The agent takes the address at its next procedure, as the screen says, such as the next protection of a database

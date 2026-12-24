@@ -23,7 +23,7 @@ import {
   sealedSigningKeys,
 } from "../database/schema.js";
 import { ApiError } from "../security/api-error.js";
-import { SessionsService } from "../security/sessions.service.js";
+import { type NewSession, SessionsService } from "../security/sessions.service.js";
 import { type SealedCopy, sealedCopy } from "./sealed-forms.js";
 
 type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
@@ -101,18 +101,22 @@ export interface Share {
   readonly signingKeys?: Readonly<Record<string, string>> | undefined;
 }
 
-/** What the browser receives after an unlock: the sealed forms it opens, and nothing it could not seal itself. */
-export interface UnlockMaterial {
-  /** The passkey that confirmed. */
-  readonly credentialId: string;
+/** The secrets sealed to an account key, which the browser opens with that key. */
+export interface SealedKeys {
   readonly publicKey: string;
-  /** The copy of the account key sealed for that passkey, if it has one. */
-  readonly passkeyCopy: SealedCopy | null;
-  readonly passphraseCopy: SealedCopy | null;
   readonly masterKey: string | null;
   readonly platformKey: string | null;
   /** The signing keys of the agents in service the account holds, by agent. */
   readonly signingKeys: Readonly<Record<string, string>>;
+}
+
+/** What the browser receives after an unlock: the sealed forms it opens, and nothing it could not seal itself. */
+export interface UnlockMaterial extends SealedKeys {
+  /** The passkey that confirmed. */
+  readonly credentialId: string;
+  /** The copy of the account key sealed for that passkey, if it has one. */
+  readonly passkeyCopy: SealedCopy | null;
+  readonly passphraseCopy: SealedCopy | null;
 }
 
 /**
@@ -266,7 +270,7 @@ export class KeysService {
    * anyone seals to it but by a share that checks it; the other sessions of the account close. If nobody holds a
    * copy of the master key any more, Pitrus no longer counts it as kept.
    */
-  resetAccountKey(actor: Actor, publicKey: string, copy: NewCopy): string {
+  resetAccountKey(actor: Actor, publicKey: string, copy: NewCopy): NewSession {
     const key = this.publicKey(publicKey);
     const masterNoLongerKept = this.database.transaction((tx) => {
       tx.delete(accountKeys).where(eq(accountKeys.accountId, actor.account.id)).run();
@@ -291,9 +295,10 @@ export class KeysService {
 
   /**
    * Closes every session of the account, this one included, and opens a new one for the browser that confirmed: a
-   * thief who copied the cookie of this very session loses it too. Returns the new session's token, for the cookie.
+   * thief who copied the cookie of this very session loses it too. The new session is bound to no browser: the next
+   * unlock binds it, at the simple level (docs/adr/0054).
    */
-  private renewSessions(accountId: string): string {
+  private renewSessions(accountId: string): NewSession {
     this.sessions.closeOthers(accountId);
     // A passkey has just confirmed: the new session is one of a passkey, and a recovery code's grace does not start over.
     return this.sessions.open(accountId, "passkey");
@@ -317,7 +322,7 @@ export class KeysService {
    * Changes the passphrase: its copy is replaced by one sealed with the new passphrase, and the other sessions of the
    * account close.
    */
-  changePassphrase(actor: Actor, sealed: SealedCopy): string {
+  changePassphrase(actor: Actor, sealed: SealedCopy): NewSession {
     this.database.transaction((tx) => {
       if (!this.copyOf(tx, actor.account.id, PASSPHRASE)) {
         throw new ApiError("unlock_method_missing");
@@ -385,31 +390,70 @@ export class KeysService {
     response: AuthenticationResponseJSON,
   ): Promise<UnlockMaterial> {
     const credentialId = await this.verifyAssertion(actor.account, ceremonyToken, response);
-    const own = this.accountKeyOf(this.database, actor.account.id);
-    if (own === undefined) {
+    const material = this.material(actor.account.id, credentialId);
+    if (material === undefined) {
       throw new ApiError("account_key_missing");
+    }
+    this.audit.record("keys_unlocked", actor, {});
+    return material;
+  }
+
+  /**
+   * The sealed forms after a sign-in that opens the keys (docs/adr/0054): its passkey has just confirmed. Null for an
+   * account that has no key yet.
+   */
+  materialAfterSignIn(actor: Actor, credentialId: string): UnlockMaterial | null {
+    const material = this.material(actor.account.id, credentialId);
+    if (material === undefined) {
+      return null;
+    }
+    this.audit.record("keys_unlocked", actor, {});
+    return material;
+  }
+
+  /**
+   * The sealed forms again, for a browser that remembers the account key and has just signed its request (docs/adr/0054):
+   * no copy of the account key goes with them.
+   */
+  reopen(actor: Actor): SealedKeys {
+    const sealed = this.sealedKeys(actor.account.id);
+    if (sealed === undefined) {
+      throw new ApiError("account_key_missing");
+    }
+    this.audit.record("keys_unlocked", actor, { remembered: true });
+    return sealed;
+  }
+
+  private material(accountId: string, credentialId: string): UnlockMaterial | undefined {
+    const sealed = this.sealedKeys(accountId);
+    if (sealed === undefined) {
+      return undefined;
     }
     const copies = this.database
       .select({ protectorId: accountKeyCopies.protectorId, sealed: accountKeyCopies.sealed })
       .from(accountKeyCopies)
-      .where(eq(accountKeyCopies.accountId, actor.account.id))
+      .where(eq(accountKeyCopies.accountId, accountId))
       .all();
     const copy = (protectorId: string): SealedCopy | null => {
       const stored = copies.find((row) => row.protectorId === protectorId)?.sealed;
       return stored === undefined ? null : sealedCopy.parse(JSON.parse(stored));
     };
+    return { ...sealed, credentialId, passkeyCopy: copy(credentialId), passphraseCopy: copy(PASSPHRASE) };
+  }
+
+  private sealedKeys(accountId: string): SealedKeys | undefined {
+    const own = this.accountKeyOf(this.database, accountId);
+    if (own === undefined) {
+      return undefined;
+    }
     const secret = (name: SecretName) =>
       this.database
         .select({ sealed: sealedSecrets.sealed })
         .from(sealedSecrets)
-        .where(and(eq(sealedSecrets.secret, name), eq(sealedSecrets.accountId, actor.account.id)))
+        .where(and(eq(sealedSecrets.secret, name), eq(sealedSecrets.accountId, accountId)))
         .get()?.sealed ?? null;
-    this.audit.record("keys_unlocked", actor, {});
     return {
-      credentialId,
       publicKey: own.publicKey,
-      passkeyCopy: copy(credentialId),
-      passphraseCopy: copy(PASSPHRASE),
       masterKey: secret("master_key"),
       platformKey: secret("platform_key"),
       signingKeys: Object.fromEntries(
@@ -417,7 +461,7 @@ export class KeysService {
           .select({ agentId: sealedSigningKeys.agentId, sealed: sealedSigningKeys.sealed })
           .from(sealedSigningKeys)
           .innerJoin(agents, eq(agents.id, sealedSigningKeys.agentId))
-          .where(and(eq(sealedSigningKeys.accountId, actor.account.id), ne(agents.state, "retired")))
+          .where(and(eq(sealedSigningKeys.accountId, accountId), ne(agents.state, "retired")))
           .all()
           .map((row) => [row.agentId, row.sealed]),
       ),
@@ -511,10 +555,15 @@ export class KeysService {
   /** Replaces the sealed platform API key, sealed to the account keys given, the actor's among them. */
   sealPlatformKey(actor: Actor, copies: Readonly<Record<string, string>>): void {
     this.database.transaction((tx) => {
-      tx.delete(sealedSecrets).where(eq(sealedSecrets.secret, "platform_key")).run();
-      this.putSecretCopies(tx, actor, "platform_key", copies);
+      this.replacePlatformKey(tx, actor, copies);
     });
     this.audit.record("platform_key_sealed", actor, {});
+  }
+
+  /** As {@link sealPlatformKey}, with a change of the platform access, in its transaction. */
+  replacePlatformKey(tx: Transaction, actor: Actor, copies: Readonly<Record<string, string>>): void {
+    this.forgetPlatformKey(tx);
+    this.putSecretCopies(tx, actor, "platform_key", copies);
   }
 
   /** Deletes the sealed platform API key: the platform access no longer keeps one. */

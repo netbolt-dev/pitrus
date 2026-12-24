@@ -5,8 +5,8 @@ import { fr } from "../src/i18n/fr.ts";
 import type { Messages } from "../src/i18n/messages.ts";
 import { expectAccessible } from "./accessibility.ts";
 import { addAuthenticator } from "./authenticator.ts";
-import { languageOf, portOf, SETUP_TOKEN } from "./settings.ts";
-import { finishKeySetup, finishMasterKey } from "./steps.ts";
+import { languageOf, portOf } from "./settings.ts";
+import { firstVisit } from "./steps.ts";
 
 // A development server that may call one public host over plain http (docs/adr/0034,
 // PITRUS_ALLOW_CLEAR_OUTBOUND_HOSTS=203.0.113.7): every page says so, the host listed is saved as the panel's address,
@@ -35,15 +35,7 @@ test.beforeAll(async ({ browser }, testInfo) => {
   });
   page = await context.newPage();
   await addAuthenticator(page, { prf: true });
-  await page.goto("/setup");
-  await page.getByLabel(m.setup.tokenLabel).fill(SETUP_TOKEN);
-  await page.getByLabel(m.setup.nameLabel).fill("Ada Lovelace");
-  await page.getByRole("button", { name: m.setup.submit }).click();
-  await expect(page.getByTestId("recovery-codes").locator("code")).toHaveCount(10);
-  await page.getByLabel(m.recoveryCodes.confirm).check();
-  await page.getByRole("button", { name: m.recoveryCodes.continue }).click();
-  await finishKeySetup(page, m);
-  await finishMasterKey(page, m);
+  await firstVisit(page, m);
 });
 
 test.afterAll(async () => {
