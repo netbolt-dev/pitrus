@@ -70,7 +70,7 @@ onBeforeUnmount(() => {
 
 <template>
   <DialogRoot v-model:open="open">
-    <DialogPortal>
+    <DialogPortal v-if="open">
       <DialogOverlay class="ui-overlay" />
       <DialogContent class="ui-dialog ui-palette" :aria-describedby="undefined">
         <DialogTitle class="visually-hidden">{{ t("kit.commandTitle") }}</DialogTitle>

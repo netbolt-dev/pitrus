@@ -1,8 +1,8 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 
 import type { Messages } from "../src/i18n/messages.ts";
 
-// Steps of the first visit that several suites go through.
+// Steps that several suites go through: those of the first visit, and the passphrase an unlock asks for.
 
 /** Protects the keys of a new account with its passkey, which must have a PRF. */
 export async function finishKeySetup(page: Page, m: Messages): Promise<void> {
@@ -67,4 +67,73 @@ export async function chooseInRowMenu(
   await page
     .getByRole("menuitem", { name: new RegExp(`^${action.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")}…?$`, "u") })
     .click();
+}
+
+/** Sets the passphrase of an account that has none, from its page: its passkey, which has a PRF, unlocks the key. */
+export async function setPassphrase(page: Page, m: Messages, passphrase: string): Promise<void> {
+  await page.getByTestId("account-link").click();
+  await page.getByRole("button", { name: m.account.setPassphrase }).click();
+  const window = page.getByRole("dialog", { name: m.keySetup.passphraseTitle });
+  await window.getByLabel(m.keySetup.passphraseLabel).first().fill(passphrase);
+  await window.getByLabel(m.keySetup.confirmLabel).fill(passphrase);
+  await window.getByRole("button", { name: m.account.passphraseSubmit }).click();
+  await expect(page.getByTestId("passphrase-state")).toHaveText(m.account.passphraseSet);
+}
+
+/**
+ * Whether the window that has the focus and its veil are painted over every other window: over the middle of the window
+ * itself, and over the corners of the others. A click would not tell: the windows below let it through to the one that
+ * awaits an answer, even hidden under them. Written as a string: the tests are type-checked without the types of the
+ * DOM.
+ */
+const IN_FRONT = `(() => {
+  const shown = document.activeElement.closest("[role=dialog]");
+  const veil = shown.previousElementSibling;
+  const windows = [...document.querySelectorAll("[role=dialog], [role=alertdialog]")];
+  const layers = [...windows, ...document.querySelectorAll(".ui-overlay")];
+  const before = layers.map((layer) => layer.style.pointerEvents);
+  layers.forEach((layer) => { layer.style.pointerEvents = "auto"; });
+  const at = (x, y) => document.elementFromPoint(x, y);
+  const { left, top, width, height } = shown.getBoundingClientRect();
+  const inFront = shown.contains(at(left + width / 2, top + height / 2));
+  const veiled = windows.filter((other) => other !== shown).every((other) => {
+    const box = other.getBoundingClientRect();
+    return [box.left + 24, box.right - 24].every((x) =>
+      [box.top + 24, box.bottom - 24].every((y) => at(x, y) === veil || shown.contains(at(x, y))));
+  });
+  layers.forEach((layer, index) => { layer.style.pointerEvents = before[index]; });
+  return { others: windows.length - 1, inFront, veiled };
+})()`;
+
+/** The passphrase asked for while another window waits for the unlock: in front of it, its field ready to type in. */
+export async function expectPassphraseInFront(page: Page, m: Messages): Promise<void> {
+  const unlock = page.getByRole("dialog", { name: m.unlock.title });
+  await expect(unlock.getByLabel(m.unlock.label)).toBeFocused();
+  expect(await page.evaluate<unknown>(IN_FRONT)).toEqual({ others: 1, inFront: true, veiled: true });
+}
+
+/**
+ * Cancels the passphrase asked for in front of the window `first`, by Escape or by its button: it closes alone, and
+ * `first` says so and takes the focus back.
+ */
+export async function cancelPassphraseOver(
+  page: Page,
+  m: Messages,
+  first: Locator,
+  how: "Escape" | "button",
+): Promise<void> {
+  const unlock = page.getByRole("dialog", { name: m.unlock.title });
+  await expectPassphraseInFront(page, m);
+  if (how === "Escape") {
+    await page.keyboard.press("Escape");
+  } else {
+    await unlock.getByRole("button", { name: m.unlock.cancel }).click();
+  }
+  await expect(unlock).toBeHidden();
+  await expect(first).toBeVisible();
+  await expect(first.getByRole("alert")).toHaveText(m.errors.unlock_cancelled);
+  // On the window itself or on one of its controls; it is the only one left.
+  await expect
+    .poll(() => page.evaluate<boolean>("document.activeElement?.closest('[role=dialog]') !== null"))
+    .toBe(true);
 }

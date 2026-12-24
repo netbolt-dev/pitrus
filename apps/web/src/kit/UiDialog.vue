@@ -3,6 +3,9 @@
 // or names the action. Cancel sits left of the main button; Escape closes; the focus goes back to the button that
 // opened it. On opening, the focus goes to the first field of the dialog, where there is one, else to its first
 // control. The trigger is the optional "trigger" slot; the buttons go in the "actions" slot, the main one last.
+// The windows of the kit with an overlay (this one, UiConfirmDialog, UiSheet, UiCommandPalette) share one level: the
+// last opened is in front, with its overlay. Each enters the page as it opens (v-if on its portal), hence after those
+// already open; mounted while closed, it would keep the place of its component, behind a window opened before it.
 // Patterns: WAI-ARIA APG Dialog (Modal), NN/g Modal & Nonmodal.
 import {
   DialogClose,
@@ -36,6 +39,18 @@ function focusField(event: Event): void {
     field.focus();
   }
 }
+
+/**
+ * Gives the focus to the window behind when Reka UI, on closing, found nothing to give it back to: a button that works
+ * is disabled, and had lost it before this dialog opened.
+ */
+function focusBehind(): void {
+  queueMicrotask(() => {
+    if (document.activeElement === document.body) {
+      [...document.querySelectorAll<HTMLElement>(".ui-overlay + *")].at(-1)?.focus();
+    }
+  });
+}
 </script>
 
 <template>
@@ -43,12 +58,13 @@ function focusField(event: Event): void {
     <DialogTrigger v-if="$slots.trigger" as-child>
       <slot name="trigger" />
     </DialogTrigger>
-    <DialogPortal>
+    <DialogPortal v-if="open">
       <DialogOverlay class="ui-overlay" />
       <DialogContent
         class="ui-dialog"
         v-bind="description ? {} : { 'aria-describedby': undefined }"
         @open-auto-focus="focusField"
+        @close-auto-focus="focusBehind"
         @escape-key-down="dismissable ? undefined : $event.preventDefault()"
         @pointer-down-outside="dismissable ? undefined : $event.preventDefault()"
       >
@@ -80,7 +96,7 @@ function focusField(event: Event): void {
   position: fixed;
   top: 50%;
   left: 50%;
-  z-index: 41;
+  z-index: 40;
   display: flex;
   flex-direction: column;
   gap: 12px;

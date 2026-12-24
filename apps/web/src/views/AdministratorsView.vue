@@ -123,8 +123,11 @@ async function share(other: Holder & { publicKey: string }): Promise<void> {
     shared.value = other.id;
     await load();
   } catch (failure) {
-    verifying.value = undefined;
     error.value = errorCode(failure);
+    // Without the passphrase, the window stays open, to try again or give up.
+    if (error.value !== "unlock_cancelled") {
+      verifying.value = undefined;
+    }
   } finally {
     busy.value = false;
   }
@@ -183,6 +186,7 @@ function menu(account: Account): MenuAction[] {
 function verify(account: Account): void {
   checked.value = false;
   shared.value = undefined;
+  error.value = undefined;
   verifying.value = account.id;
 }
 
@@ -211,7 +215,7 @@ async function invite(): Promise<void> {
       </UiButton>
     </template>
   </UiPageHeader>
-  <ErrorMessage :code="error" />
+  <ErrorMessage v-if="verifying === undefined" :code="error" />
   <div class="stack">
     <UiBanner v-for="account in withoutKey" :key="account.id" data-testid="account-without-key">
       {{ t("administrators.noKeyWarning", { name: account.name, date: dateTime(account.createdAt) }) }}
@@ -321,6 +325,7 @@ async function invite(): Promise<void> {
       <p class="fingerprint mono" :data-testid="`fingerprint-${verified.name}`">{{ fingerprints[verified.id] }}</p>
       <UiCheckbox v-model="checked" :label="t('administrators.checkFingerprint', { name: verified.name })" />
     </div>
+    <ErrorMessage :code="error" />
     <template #actions>
       <UiButton variant="ghost" :disabled="busy" @click="verifying = undefined">{{ t("kit.cancel") }}</UiButton>
       <UiButton

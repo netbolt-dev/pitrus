@@ -9,9 +9,9 @@ import { randomBytes } from "../src/keys/encoding.ts";
 import { masterKeyFile as fileOf } from "../src/keys/master-key-file.ts";
 import { seal } from "../src/keys/sealing.ts";
 import { expectAccessible } from "./accessibility.ts";
-import { addAuthenticator } from "./authenticator.ts";
+import { addAuthenticator, withholdPrf } from "./authenticator.ts";
 import { languageOf, portOf, SETUP_TOKEN } from "./settings.ts";
-import { finishKeySetup, finishMasterKey } from "./steps.ts";
+import { cancelPassphraseOver, finishKeySetup, finishMasterKey, setPassphrase } from "./steps.ts";
 
 // The keys of an installation (docs/adr/0011): the master key made and downloaded on the first visit, then kept sealed
 // or provided; the platform key sealed, handed over for a while and forgotten; the settings whose secrets the server
@@ -437,6 +437,22 @@ async function shareWithGrace(fingerprint: string): Promise<void> {
   await expect(dialog).toBeHidden();
 }
 
+test("asks for the passphrase in front of the window that shares the keys, and shares nothing without it", async () => {
+  await setPassphrase(page, m, PASSPHRASE);
+  await page.getByRole("navigation", { name: m.nav.label }).getByRole("link", { name: m.nav.administrators }).click();
+  await withholdPrf(page);
+  const grace = page.getByTestId("administrator-Grace Hopper");
+  await grace.getByRole("button", { name: m.administrators.verify }).click();
+  const dialog = page.getByRole("dialog", { name: format(m.administrators.verifyTitle, { name: "Grace Hopper" }) });
+  await dialog.getByLabel(format(m.administrators.checkFingerprint, { name: "Grace Hopper" })).check();
+  await dialog.getByRole("button", { name: m.administrators.vouchAndShare }).click();
+  await cancelPassphraseOver(page, m, dialog, "Escape");
+  await dialog.getByRole("button", { name: m.kit.cancel }).click();
+  await expect(dialog).toBeHidden();
+  await page.reload();
+  await expect(grace).not.toContainText(m.administrators.holdsMasterKey);
+});
+
 test("shares the keys with the new administrator, who unlocks them with the passphrase", async () => {
   const fingerprint = await ownFingerprint(guest);
   await page.reload();
@@ -484,6 +500,18 @@ test("a cancelled passphrase unlocks nothing", async () => {
   await expect(dialog).toBeHidden();
   await expect(guest.locator("#access").getByRole("alert")).toHaveText(m.errors.unlock_cancelled);
   await expect(guest.getByTestId("platform-key-held")).toHaveText(m.settings.notHeld);
+});
+
+test("asks for the current passphrase in front of the window that changes it", async () => {
+  await guest.getByTestId("account-link").click();
+  await guest.getByRole("button", { name: m.account.changePassphrase }).click();
+  const dialog = guest.getByRole("dialog", { name: m.keySetup.passphraseTitle });
+  await dialog.getByLabel(m.keySetup.passphraseLabel).first().fill(PASSPHRASE);
+  await dialog.getByLabel(m.keySetup.confirmLabel).fill(PASSPHRASE);
+  await dialog.getByRole("button", { name: m.account.passphraseSubmit }).click();
+  await cancelPassphraseOver(guest, m, dialog, "button");
+  await dialog.getByRole("button", { name: m.kit.cancel }).click();
+  await expect(dialog).toBeHidden();
 });
 
 test("a stolen session changes no key, and a replaced account key receives nothing until it is checked", async ({

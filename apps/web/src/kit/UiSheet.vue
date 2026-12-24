@@ -12,7 +12,7 @@ const open = defineModel<boolean>("open", { default: false });
 
 <template>
   <DialogRoot v-model:open="open">
-    <DialogPortal>
+    <DialogPortal v-if="open">
       <DialogOverlay class="ui-overlay" />
       <DialogContent class="ui-sheet" v-bind="description ? {} : { 'aria-describedby': undefined }">
         <span class="ui-sheet__handle" aria-hidden="true" />
@@ -34,7 +34,7 @@ const open = defineModel<boolean>("open", { default: false });
   right: 0;
   bottom: 0;
   left: 0;
-  z-index: 50;
+  z-index: 40;
   display: flex;
   flex-direction: column;
   max-height: 88vh;

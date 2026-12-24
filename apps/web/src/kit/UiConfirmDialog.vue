@@ -61,7 +61,7 @@ function confirm(): void {
     <AlertDialogTrigger v-if="$slots.trigger" as-child>
       <slot name="trigger" />
     </AlertDialogTrigger>
-    <AlertDialogPortal>
+    <AlertDialogPortal v-if="open">
       <AlertDialogOverlay class="ui-overlay" />
       <AlertDialogContent class="ui-dialog" v-bind="description ? {} : { 'aria-describedby': undefined }">
         <AlertDialogTitle class="ui-dialog__title">{{ title }}</AlertDialogTitle>

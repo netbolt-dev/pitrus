@@ -320,7 +320,8 @@ async function install(): Promise<void> {
     });
   } catch (failure) {
     error.value = errorCode(failure);
-    askingMasterKey.value = false;
+    // Without the passphrase, the window of the master key stays open, with the key given.
+    askingMasterKey.value &&= error.value === "unlock_cancelled";
   } finally {
     busy.value = false;
   }

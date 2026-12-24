@@ -33,6 +33,21 @@ export async function addAuthenticator(
   };
 }
 
+/**
+ * Has the passkeys of a page give no PRF output until it is loaded again, as one kept in a password manager without
+ * the extension: an unlock then asks for the passphrase.
+ */
+export async function withholdPrf(page: Page): Promise<void> {
+  // Written as a string: the tests are type-checked without the types of the DOM.
+  await page.evaluate(`{
+    const get = navigator.credentials.get.bind(navigator.credentials);
+    navigator.credentials.get = ({ publicKey, ...options }) => {
+      const { prf, ...extensions } = publicKey.extensions ?? {};
+      return get({ ...options, publicKey: { ...publicKey, extensions } });
+    };
+  }`);
+}
+
 /** An authenticator that holds a passkey for this site that Pitrus never registered. */
 export async function addAuthenticatorWithUnknownPasskey(page: Page, rpId: string): Promise<void> {
   const cdp = await page.context().newCDPSession(page);
