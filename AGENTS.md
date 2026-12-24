@@ -106,7 +106,9 @@ through the Dokploy API. [CONTRIBUTING.md](CONTRIBUTING.md) has the full convent
   generated domain over HTTP, serves it over HTTPS with the default certificate of Dokploy's proxy, and at the
   interface in Chromium protects a database and restores it (the end criterion of S22, prefix `s22-` by default);
   `journeys` plays the user journeys from end to end (docs/adr/0041, prefix `s23-` by default), and
-  `PITRUS_LIVE_ONLY=restore` its restores alone, the trial that gates each version, the rest on demand: Pitrus
+  `PITRUS_LIVE_ONLY=restore` its restores alone, the trial of a version that changes what a restore goes through, the
+  rest on demand (`trial-needed`, which needs no access, says whether the next version asks for one, as the comment of
+  the release pull request does: never propose this trial for a version that asks for none): Pitrus
   installed from the template as in `s22`, its settings and an alert channel, the five versions protected, each
   restored to a minute and its rows counted, the copy back and the repoint each followed by a new restore, an alert
   posted by the deployed server itself, then each database deactivated, Pitrus's logs and audit log kept, masked, in

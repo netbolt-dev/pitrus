@@ -5,6 +5,9 @@
 # version; the images of that version are then built by this workflow only, the agent's first, then the
 # interface's, which names it, pushed, signed with cosign (keyless, with the identity of this workflow), and
 # attested: the SBOM of each platform, on the image of that platform and on the index, and the build provenance.
+#
+# Until then, a comment on the release pull request says whether that version is first played on the test Dokploy, or
+# whether the CI is enough (docs/adr/0041).
 name: Release
 
 on:
@@ -53,6 +56,45 @@ jobs:
         with:
           config-file: .github/release-please-config.json
           manifest-file: .github/.release-please-manifest.json
+
+  trial:
+    name: Trial the release needs
+    # At each push, and not only when release-please changes its pull request: a refactor changes no release note.
+    needs: release-please
+    if: needs.release-please.outputs.created != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read # check out the repository
+      pull-requests: write # comment on the release pull request
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The last version's tag, and what changed since.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+
+      - name: Say it on the release pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_BRANCH: release-please--branches--main--components--pitrus
+        run: |
+          node apps/live/src/trial-needed.ts | tee trial.md
+          # A fork may name its branch the same: only the repository's own counts.
+          number=$(gh pr list --state open --base main --head "$RELEASE_BRANCH" --json number,isCrossRepository \
+            --jq '[.[] | select(.isCrossRepository | not) | .number][0] // empty')
+          if [ -z "$number" ]; then
+            echo "No release pull request is open."
+            exit 0
+          fi
+          gh pr comment "$number" --edit-last --create-if-none --body-file trial.md
 
   agent:
     name: Image of the agent
