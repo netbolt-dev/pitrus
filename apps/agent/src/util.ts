@@ -23,6 +23,14 @@ export function backoff(failures: number, min: number, max: number): number {
   return Math.min(max, min * 2 ** Math.min(Math.max(failures - 1, 0), 20));
 }
 
+/**
+ * Whether an interval has passed since a time, both on the wall clock. A time still to come, as after the clock stepped
+ * back, counts as passed: what comes at an interval goes now, rather than waiting for the clock to catch up.
+ */
+export function intervalPassed(interval: number, since: number, now: number): boolean {
+  return now < since || now - since >= interval;
+}
+
 /** Runs at most a number of tasks at once. */
 export class Limit {
   #running = 0;

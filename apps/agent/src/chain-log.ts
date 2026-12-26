@@ -14,6 +14,8 @@ import {
   type WrittenIndexPart,
 } from "@pitrus/core";
 
+import { intervalPassed } from "./util.js";
+
 /** Where a part goes once written: the bucket, then the agent's own copy. */
 export type PartSink = (chain: ChainId, number: number, part: WrittenIndexPart) => Promise<void>;
 
@@ -103,7 +105,7 @@ export class ChainLog {
 
   /** Whether a part is due at this time: entries wait, and the interval since the previous part has passed. */
   due(now: Date, interval: number): boolean {
-    return this.pending && now.getTime() - this.#lastPart >= interval;
+    return this.pending && intervalPassed(interval, this.#lastPart, now.getTime());
   }
 
   /** Queues an entry for the next part; settles once a part that lists it is stored. */

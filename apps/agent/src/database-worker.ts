@@ -65,7 +65,7 @@ import { ChainLog } from "./chain-log.js";
 import type { ChainRecord, DatabaseRecord, DatabaseStore, OutboxSegment } from "./local-store.js";
 import { errorText, type Logger } from "./log.js";
 import type { DatabaseSettings } from "./settings.js";
-import { backoff, Limit, lineageEnded, logLost, readAll, sleep, streamOf, Wake } from "./util.js";
+import { backoff, intervalPassed, Limit, lineageEnded, logLost, readAll, sleep, streamOf, Wake } from "./util.js";
 
 /** How an object is put: its expected size, and the tags of its place when the settings ask for them. */
 export interface PutOptions {
@@ -592,7 +592,7 @@ export class DatabaseWorker {
   }
 
   async #waitForDatabase(): Promise<boolean> {
-    const started = this.#now().getTime();
+    let started = this.#now().getTime();
     let failures = 0;
     for (;;) {
       if (this.#isStopped()) {
@@ -603,7 +603,10 @@ export class DatabaseWorker {
         return true;
       }
       failures++;
-      if (this.#now().getTime() - started >= this.#context.timing.startupGrace) {
+      const now = this.#now().getTime();
+      // A clock set back starts the grace over, rather than adding what it went back by.
+      started = Math.min(started, now);
+      if (now - started >= this.#context.timing.startupGrace) {
         this.#context.alerts.failing("database-unreachable", this.#identity, { now: true });
       }
       await sleep(backoff(failures, this.#context.timing.retryMin, this.#context.timing.retryMax), this.#stop.signal);
@@ -1113,7 +1116,7 @@ export class DatabaseWorker {
     if (
       partial === undefined ||
       partial.uploaded === true ||
-      (!force && now - this.#partialUploadedAt < this.#context.timing.currentSegmentEvery)
+      (!force && !intervalPassed(this.#context.timing.currentSegmentEvery, this.#partialUploadedAt, now))
     ) {
       return;
     }
@@ -1249,10 +1252,7 @@ export class DatabaseWorker {
    */
   #watchDelays(now: Date): void {
     const { alerts, timing, settings } = this.#context;
-    let oldest: number | undefined;
-    for (const received of this.#pendingSince.values()) {
-      oldest = oldest === undefined ? received.getTime() : Math.min(oldest, received.getTime());
-    }
+    const oldest = this.#oldestPending(now);
     // The segments of a lineage whose first chain has no stored part yet wait for its full backup, as they must.
     const waiting = this.#lineage !== undefined && this.#encryptingChain(this.#lineage) === undefined;
     if (oldest !== undefined && !waiting && now.getTime() - oldest > timing.uploadLagWarning) {
@@ -1267,6 +1267,21 @@ export class DatabaseWorker {
     } else {
       alerts.resolved("backup-overdue", this.#identity);
     }
+  }
+
+  /**
+   * Since when the oldest complete segment waits to be listed. One received at a time still to come waits from now: once
+   * the clock was set back, an engine may go on giving the latest time it gave before (docs/adr/0013), and the alert
+   * would wait for the clock to catch up.
+   */
+  #oldestPending(now: Date): number | undefined {
+    let oldest: number | undefined;
+    for (const [sequence, received] of this.#pendingSince) {
+      if (received > now) this.#pendingSince.set(sequence, now);
+      const since = Math.min(received.getTime(), now.getTime());
+      oldest = Math.min(oldest ?? since, since);
+    }
+    return oldest;
   }
 
   /**
@@ -1445,9 +1460,11 @@ export class DatabaseWorker {
         await this.#ending;
         continue;
       }
-      // At start, the wait is bounded, for a database that writes nothing: the engine may give no segment for long.
-      const startWaitOver =
-        !this.#awaitingAfterBreak && this.#now().getTime() - this.#startedAt >= timing.firstSegmentWait;
+      // At start, the wait is bounded, for a database that writes nothing: the engine may give no segment for long. A
+      // clock set back starts it over.
+      const now = this.#now().getTime();
+      this.#startedAt = Math.min(this.#startedAt, now);
+      const startWaitOver = !this.#awaitingAfterBreak && now - this.#startedAt >= timing.firstSegmentWait;
       if (!this.#capturedSinceLoss && !startWaitOver) {
         await sleep(timing.backupCheck, AbortSignal.any([this.#stop.signal, this.#wakeBackups.signal]));
         continue;
@@ -1821,11 +1838,8 @@ export class DatabaseWorker {
 
   /** What the state reports of the database: its chains with their stored parts, and how far behind it is. */
   state(): DatabaseState {
-    const now = this.#now().getTime();
-    let oldest: number | undefined;
-    for (const received of this.#pendingSince.values()) {
-      oldest = oldest === undefined ? received.getTime() : Math.min(oldest, received.getTime());
-    }
+    const now = this.#now();
+    const oldest = this.#oldestPending(now);
     return {
       database: this.database,
       chains: this.#chains
@@ -1833,7 +1847,7 @@ export class DatabaseWorker {
         .filter((chain) => chain.parts > 0),
       ...(this.#lastUpload === undefined ? {} : { lastUpload: this.#lastUpload }),
       ...(this.#started
-        ? { uploadLagSeconds: oldest === undefined ? 0 : Math.max(0, Math.floor((now - oldest) / 1000)) }
+        ? { uploadLagSeconds: oldest === undefined ? 0 : Math.floor((now.getTime() - oldest) / 1000) }
         : {}),
       ...(this.#retainedBytes === undefined ? {} : { retainedLogBytes: this.#retainedBytes }),
       // Abandoned, released and its chains closed: the procedure that abandoned the database waits for it.

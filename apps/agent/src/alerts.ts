@@ -167,12 +167,14 @@ export class Alerts {
   ): void {
     const key = `${database?.id ?? ""}/${kind}`;
     const time = this.#now().getTime();
-    const since = this.#since.get(key);
-    if (since === undefined) {
-      this.#since.set(key, time);
+    const known = this.#since.get(key);
+    // A clock set back: the failure counts from now, rather than waiting for the clock to catch up.
+    const since = Math.min(known ?? time, time);
+    if (since !== known) {
+      this.#since.set(key, since);
       this.#save();
     }
-    if (options.now !== true && time - (since ?? time) < this.options.after) {
+    if (options.now !== true && time - since < this.options.after) {
       return;
     }
     const sent = this.#sent.get(key);

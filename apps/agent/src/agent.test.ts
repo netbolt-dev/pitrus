@@ -576,6 +576,36 @@ describe("the agent", { timeout: 20_000 }, () => {
     await restorable(test, await test.write(6));
   });
 
+  // The time of the last index part is read back from the index: a restart does not forget it.
+  it.each([false, true])(
+    "goes on uploading and listing the log when its clock steps back (killed then: %s)",
+    async (killed) => {
+      const test = await setUp();
+      let behind = 0;
+      const clock = (): Date => new Date(Date.now() - behind);
+      test.start(undefined, {}, clock);
+      await backedUp(test);
+      await restorable(test, await test.write(6));
+      if (killed) await test.kill();
+      behind = 3_600_000;
+      if (killed) test.start(undefined, {}, clock);
+      // The current segment grows, then completes: neither waits an hour for the clock.
+      await restorable(test, await test.write(1));
+      await restorable(test, await test.write(5));
+      expect((await test.verify()).issues).toEqual([]);
+    },
+  );
+
+  it("takes its first backup of a database that writes nothing when its clock steps back", async () => {
+    const test = await setUp();
+    let behind = 0;
+    test.start(undefined, { firstSegmentWait: 200 }, () => new Date(Date.now() - behind));
+    // The wait for a first segment has begun once the capture starts.
+    await eventually(() => test.engine.captureStarts.length > 0, "the capture");
+    behind = 3_600_000;
+    await backedUp(test);
+  });
+
   it("resumes clearing what the database dropped after a kill", async () => {
     const test = await setUp();
     test.engine.clearFails = true;
