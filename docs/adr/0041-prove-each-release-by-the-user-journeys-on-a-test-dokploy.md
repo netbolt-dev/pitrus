@@ -134,3 +134,15 @@ What it leaves out on purpose:
 - A screen that would break on a real Dokploy only: the end-to-end tests play the journeys of the interface on a fake
   one. The code of the keys, which the browser runs, does count.
 - A change of the switchovers in a file whose name does not say so: whoever makes it plays their phases.
+
+## Third amendment of 2026-12-26: the way in of the trial, and the way back
+
+Each person now chooses how they sign in (docs/adr/0057), and the trials knew the passkey alone.
+
+- `PITRUS_LIVE_SIGN_IN=totp` has the person of `journeys` sign in with a password and a TOTP, typed at each confirmation
+  with a new code; without it, a passkey answers as before. Either is enough for a release: what a restore goes through
+  is the same once the keys are open. A version that changes the password plays that one.
+- A new phase, `come-back`, loses every way in but the rescue file, signs in with it, gives the key of Dokploy again and
+  restores a database to a minute. It shows on a real Dokploy that the file is enough to read the backups, and that the
+  signing keys of the agents came back with it. It is played by default, and on demand beside `restore` for a version
+  that changes the rescue file.

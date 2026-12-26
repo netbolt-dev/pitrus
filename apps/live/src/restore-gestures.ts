@@ -8,6 +8,7 @@ import type { LiveClient } from "./access.js";
 import { runOnce } from "./compose.js";
 import { type Json, record, servicesOf, sleep, text } from "./dokploy.js";
 import { finishProcedure, FR, type ProcedureTexts, T } from "./interface.js";
+import { ONCE_CONFIRMED } from "./sign-in.js";
 
 const MINUTE = 60_000;
 
@@ -288,7 +289,7 @@ export async function startRestore(page: Page, options: RestoreOptions): Promise
   await expectPage(dialog.getByTestId("restore-confirm-utc")).toContainText(clock(target, "UTC"));
   await expectPage(dialog.getByTestId("restore-confirm-local")).toContainText(clock(target, timeZone));
   await dialog.getByTestId("restore-confirm").click();
-  await expectPage(page.getByText(texts.kindRestore, { exact: true })).toBeVisible({ timeout: 30_000 });
+  await expectPage(page.getByText(texts.kindRestore, { exact: true })).toBeVisible(ONCE_CONFIRMED);
 }
 
 /** On the page of a finished restore: the restored database's name, once its summary shows `rows` rows in `rows`. */
@@ -328,5 +329,5 @@ export async function startDiscard(page: Page, texts: RestoreTexts, restoredName
   const confirmation = page.getByRole("alertdialog");
   await confirmation.getByRole("textbox").fill(restoredName);
   await confirmation.getByRole("button", { name: texts.discardConfirm }).click();
-  await expectPage(page.getByText(texts.kindDiscard, { exact: true })).toBeVisible({ timeout: 30_000 });
+  await expectPage(page.getByText(texts.kindDiscard, { exact: true })).toBeVisible(ONCE_CONFIRMED);
 }

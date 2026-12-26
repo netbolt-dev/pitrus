@@ -114,8 +114,9 @@ through the Dokploy API. [CONTRIBUTING.md](CONTRIBUTING.md) has the full convent
   posted by the deployed server itself, then each database deactivated, Pitrus's logs and audit log kept, masked, in
   `.git/pitrus-live/kept-logs/` before its service is deleted;
   `PITRUS_LIVE_ONLY=large-database` plays, alone, the same on the large database, each duration measured; a phase played
-  alone plays first the installation, settings and protection it needs; `PITRUS_LIVE_MODES` and `PITRUS_LIVE_VERSIONS`
-  pick modes and versions; `large-database` generates the
+  alone plays first the installation, settings and protection it needs; its phase `come-back` loses every way in but the
+  rescue file, comes back with it and restores a database; `PITRUS_LIVE_MODES` and `PITRUS_LIVE_VERSIONS` pick modes
+  and versions, and `PITRUS_LIVE_SIGN_IN=totp` a password and a TOTP instead of a passkey; `large-database` generates the
   large database of the trials, `shared-large-pg18` (docs/adr/0030), once, kept between runs and taken back from the
   member at each run's start; `copy-back` restores it to a minute, checks and runs the copy back, measuring its
   duration, log, locks, the agent's lag and upload rate, and disk (sampled by the probe of `src/space.ts`; `capacity`

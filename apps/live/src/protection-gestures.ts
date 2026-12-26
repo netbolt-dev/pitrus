@@ -10,6 +10,7 @@ import { expect as expectPage, type Page } from "@playwright/test";
 import type { TestAccess } from "./access.js";
 import { askAgent, askProtection, finishProcedure, handOverKey, type Mode, openDatabases, T } from "./interface.js";
 import { liveServerName } from "./server.js";
+import { ONCE_CONFIRMED } from "./sign-in.js";
 
 /** Where the procedures of a trial run, as `finishProcedure` takes it. */
 type ProcedurePlace = Parameters<typeof finishProcedure>[1];
@@ -141,7 +142,7 @@ export async function deactivateDatabase(
   await dialog.getByRole("button", { name: T.deactivateConfirm }).click();
   // A deactivation the server refuses opens no procedure: what the screen says instead tells why.
   try {
-    await expectPage(page).toHaveURL(/\/procedures\/[^/]+$/u, { timeout: 30_000 });
+    await expectPage(page).toHaveURL(/\/procedures\/[^/]+$/u, ONCE_CONFIRMED);
   } catch (error) {
     const shown = await page
       .locator("main")
