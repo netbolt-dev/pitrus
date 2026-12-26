@@ -101,6 +101,18 @@ function secretsIn(lines: readonly string[]): string[] {
   return lines.filter((line) => secrets.some((secret) => line.includes(secret)));
 }
 
+/**
+ * For the tests that kill the agent: the stand-in of a kill fails every upload until the agent has stopped, which takes
+ * as long as the machine makes it take, and the agent rightly alerts on uploads that fail for that long. Those tests
+ * read the failures after the restart in the log instead, however short.
+ */
+const KILLED = { failureAlertAfter: 60_000 };
+
+/** What failed in the lines of the log from one on. */
+function failuresSince(test: Installation, line: number): string[] {
+  return test.lines.slice(line).filter((text) => /failed|could not/u.test(text));
+}
+
 describe("the agent", { timeout: 20_000 }, () => {
   it("uploads backups and log that restore to the latest change, and writes its state and heartbeat", async () => {
     const test = await setUp();
@@ -157,34 +169,37 @@ describe("the agent", { timeout: 20_000 }, () => {
 
   it("resumes after a kill without a gap, from the last version of the current segment it uploaded", async () => {
     const test = await setUp();
-    test.start();
+    test.start(undefined, KILLED);
     await backedUp(test);
     await test.write(9);
     await restorable(test, await test.write(2));
     await test.kill();
     // Changes made while the agent is down are captured when it starts again.
     await test.write(6);
-    test.start();
+    const restarted = test.lines.length;
+    test.start(undefined, KILLED);
     const last = await test.write(5);
     await restorable(test, last);
     expect((await test.verify()).issues).toEqual([]);
     expect(await test.chains()).toHaveLength(1);
     expect(await versionsGrow(test)).toBe(true);
     expect(test.calls.alerts).toEqual([]);
+    expect(failuresSince(test, restarted)).toEqual([]);
     // Started from what it kept, the capture gives nothing again that the agent must refuse.
     expect(test.lines.filter((line) => line.includes("Refused"))).toEqual([]);
   });
 
   it("keeps the change times of the current segment when a resumed capture gives it again without them", async () => {
     const test = await setUp({ resumesWithoutChangeTimes: true });
-    test.start();
+    test.start(undefined, KILLED);
     await backedUp(test);
     await test.write(9);
     await restorable(test, await test.write(2));
     await test.kill();
     const before = await windowEnd(test);
     await test.write(3);
-    test.start();
+    const restarted = test.lines.length;
+    test.start(undefined, KILLED);
     // The first version after the restart proves no change times: the window does not go back.
     await eventually(async () => {
       const ends = new Set(test.engine.withoutChangeTimes);
@@ -200,6 +215,7 @@ describe("the agent", { timeout: 20_000 }, () => {
     expect((await test.verify()).issues).toEqual([]);
     expect(await versionsGrow(test)).toBe(true);
     expect(test.calls.alerts).toEqual([]);
+    expect(failuresSince(test, restarted)).toEqual([]);
   });
 
   it("refuses a version of the current segment shorter than the one kept", async () => {
@@ -298,15 +314,19 @@ describe("the agent", { timeout: 20_000 }, () => {
 
   it("starts a new chain on schedule, bridged to the previous one without a gap", async () => {
     const test = await setUp();
-    test.start(test.settings({ schedule: { fullEvery: "600ms" } }));
+    test.start(test.settings({ schedule: { fullEvery: "10m" } }));
     await backedUp(test);
-    for (let i = 0; i < 12; i++) await test.write(3, 30);
+    await test.write(9);
+    expect(await test.chains()).toHaveLength(1);
+    // The clock moves past the schedule once, while changes go on: one full backup is due, however slow the machine.
+    test.clockAhead = 10 * 60_000;
+    await test.write(9);
+    await backedUp(test, 2);
+    // The first chain closes at the first whole segment after the second one's backup: these changes fill it.
     const last = await test.write(5);
-    await eventually(async () => {
-      const chains = await test.chains();
-      return chains.length >= 2 && chains[0]?.closed === true;
-    }, "a second chain and the first closed");
+    await eventually(() => test.lines.some((line) => line.includes('"Chain closed"')), "the first chain closed");
     await restorable(test, last, 1);
+    expect((await test.chains()).map((chain) => chain.closed)).toEqual([true, false]);
     expect((await test.verify()).issues).toEqual([]);
   });
 
