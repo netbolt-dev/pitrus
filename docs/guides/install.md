@@ -134,7 +134,8 @@ At the first step, **Create your account**:
    | **Password alone**    | Weak        | A trial, or a Pitrus closed to the internet: whoever has the password gets in, and can read your backups. |
 
 4. Click **Create my passkey**, and follow your device. Or choose a password of at least 12 characters, and click **Set
-   up the TOTP**, then scan the QR code with your application and type the six digits it shows.
+   up the TOTP**, then scan the QR code with your application and type the six digits it shows. With a password alone,
+   click **Create my account** instead.
 
 The same sign-in opens your backups: there is no other key to remember. Your password never leaves your browser, so
 Pitrus does not know it and cannot reset it: the rescue file is there for that. You can change your mind later, or add a

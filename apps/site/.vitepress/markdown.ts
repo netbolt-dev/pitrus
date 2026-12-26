@@ -17,7 +17,7 @@ export const REPOSITORY_ROOT = fileURLToPath(new URL("../../../", import.meta.ur
 
 /**
  * The anchor of a heading as GitHub makes it: lower case, without punctuation, spaces turned into hyphens. VitePress
- * would prefix with "_" an anchor that starts with a digit, and the guides link to "#5-enter-the-storage-…".
+ * would prefix with "_" an anchor that starts with a digit, and the guides link to "#4-enter-the-storage-…".
  */
 export function slugify(heading: string): string {
   return heading

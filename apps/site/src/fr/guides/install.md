@@ -1,5 +1,5 @@
 ---
-sourceHash: 4520c96a1a3bef62
+sourceHash: e2e051f5a2592b1a
 ---
 
 # Installer Pitrus {#install-pitrus}
@@ -147,7 +147,7 @@ obligatoires, et ce qu'il faut avoir sous la main. Cliquez sur **Commencer**.
 
 4. Cliquez sur **Créer ma passkey**, et suivez votre appareil. Ou choisissez un mot de passe d'au moins 12 caractères,
    et cliquez sur **Activer le TOTP**, puis scannez le QR code avec votre application et tapez les six chiffres qu'elle
-   affiche.
+   affiche. Avec un mot de passe seul, cliquez plutôt sur **Créer mon compte**.
 
 La même connexion ouvre vos copies : il n'y a pas d'autre clé à retenir. Votre mot de passe ne quitte jamais votre
 navigateur, si bien que Pitrus ne le connaît pas et ne peut pas le réinitialiser : le fichier de secours est là pour ça.

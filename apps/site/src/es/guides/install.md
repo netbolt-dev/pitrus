@@ -1,5 +1,5 @@
 ---
-sourceHash: 4520c96a1a3bef62
+sourceHash: e2e051f5a2592b1a
 ---
 
 # Instalar Pitrus {#install-pitrus}
@@ -143,7 +143,7 @@ En el primer paso, **Cree su cuenta**:
 
 4. Haga clic en **Crear mi llave de acceso** y siga lo que pide su dispositivo. O elija una contraseña de al menos 12
    caracteres y haga clic en **Activar el TOTP**; luego escanee el código QR con su aplicación y escriba las seis cifras
-   que muestra.
+   que muestra. Con solo una contraseña, haga clic en cambio en **Crear mi cuenta**.
 
 El mismo inicio de sesión abre sus copias: no hay otra clave que recordar. Su contraseña nunca sale de su navegador, así
 que Pitrus no la conoce y no puede restablecerla: el archivo de rescate sirve para eso. Puede cambiar de opinión más
