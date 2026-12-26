@@ -7,6 +7,9 @@
 // The time of changes (`changes`): every few seconds the capture reads the server's clock, then the position up to
 // which the server has reserved its log, in that order. Every change made before the clock's time, less a margin,
 // lies below that position; a segment whose end reaches it holds every such change, from its lineage's start.
+//
+// How long the capture waits for anything is measured on `performance.now()`, which never steps back, as the system's
+// clock may: the current segment would otherwise not be given again until that clock caught up.
 
 import { createReadStream } from "node:fs";
 import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
@@ -181,7 +184,7 @@ class ProbeSession {
   async #loop(): Promise<void> {
     let pause = 0;
     while (!this.#isStopped()) {
-      const opened = Date.now();
+      const opened = performance.now();
       const tool = this.tools(
         "psql",
         [
@@ -208,10 +211,10 @@ class ProbeSession {
       this.#tool = tool;
       let time: bigint | undefined;
       // The watchdog: a session alive that gives nothing, as on a server or a network that hangs, is ended.
-      let lastReading = Date.now();
+      let lastReading = performance.now();
       const watchdog = setInterval(
         () => {
-          if (Date.now() - lastReading > 3 * this.intervalMs + STATEMENT_TIMEOUT_MS) tool.interrupt();
+          if (performance.now() - lastReading > 3 * this.intervalMs + STATEMENT_TIMEOUT_MS) tool.interrupt();
         },
         Math.max(this.intervalMs, 10),
       );
@@ -221,7 +224,7 @@ class ProbeSession {
         } else if (/^[0-9A-F]+\/[0-9A-F]+$/u.test(line) && time !== undefined) {
           this.bounds.add({ time, lsn: parseLsn(line) });
           time = undefined;
-          lastReading = Date.now();
+          lastReading = performance.now();
           const settle = this.#settle;
           this.#settle = undefined;
           settle?.resolve();
@@ -241,7 +244,7 @@ class ProbeSession {
         );
         return;
       }
-      pause = Date.now() - opened >= 60_000 || pause === 0 ? 1000 : Math.min(pause * 2, 60_000);
+      pause = performance.now() - opened >= 60_000 || pause === 0 ? 1000 : Math.min(pause * 2, 60_000);
       await delay(pause, undefined, { signal: this.#pause.signal }).catch(() => undefined);
     }
   }
@@ -500,7 +503,7 @@ class SpoolCapture implements LogCapture {
     let partialName: string | undefined;
     let partialLength = 0;
     let partialChanges: number | undefined;
-    let partialAt = 0;
+    let partialAt = -Infinity;
     const times = (name: string, modified: number): ReturnType<typeof timeRange> => {
       const end = Math.max(modified, received);
       received = end;
@@ -578,7 +581,7 @@ class SpoolCapture implements LogCapture {
         // Before the capture ends, on a change of lineage or when pg_receivewal stops, the current segment is given
         // as far as it arrived.
         const final = ended || exited !== undefined;
-        const sincePartial = Date.now() - partialAt;
+        const sincePartial = performance.now() - partialAt;
         if (partial !== undefined && (final || sincePartial >= this.options.partialIntervalMs)) {
           const wal = parseWalFileName(partial, identity.segmentSize);
           const number = wal.start / size;
@@ -607,7 +610,7 @@ class SpoolCapture implements LogCapture {
             if (grew || later) {
               partialLength = bytes.length;
               partialChanges = changes?.end.getTime();
-              partialAt = Date.now();
+              partialAt = performance.now();
               yield {
                 name: partial,
                 lineage,
@@ -650,8 +653,8 @@ class SpoolCapture implements LogCapture {
             stalledSince = undefined;
             restartPause = 1000;
           } else {
-            stalledSince ??= Date.now();
-            if (Date.now() - stalledSince >= (this.options.restartWindowMs ?? 60_000)) {
+            stalledSince ??= performance.now();
+            if (performance.now() - stalledSince >= (this.options.restartWindowMs ?? 60_000)) {
               throw new ToolError("pg_receivewal", exited.code, exited.stderr, environment);
             }
             await this.#sleep(restartPause);
@@ -675,7 +678,7 @@ class SpoolCapture implements LogCapture {
    * does not answer in time fails the capture with pg_receivewal's error.
    */
   async #reach(exited: ToolExit): Promise<Lineage | undefined> {
-    const deadline = Date.now() + (this.options.restartWindowMs ?? 60_000);
+    const deadline = performance.now() + (this.options.restartWindowMs ?? 60_000);
     let pause = 1000;
     for (;;) {
       if (this.#isStopped()) return undefined;
@@ -685,7 +688,7 @@ class SpoolCapture implements LogCapture {
         return postgresLineage(identity.systemIdentifier, identity.timeline);
       } catch {
         if (this.#isStopped()) return undefined;
-        if (Date.now() + pause > deadline) {
+        if (performance.now() + pause > deadline) {
           throw new ToolError("pg_receivewal", exited.code, exited.stderr, libpqEnvironment(this.access));
         }
         await this.#sleep(pause);
