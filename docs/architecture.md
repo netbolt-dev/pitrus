@@ -110,7 +110,8 @@ Pitrus does.
    platform: the person enters what it shows of the database. On a server that has no agent yet, the interface
    installs one first, by the same procedure on the platform's server and on a remote one: it creates the agent's
    signing key in the browser, certifies it with the master key and seals it for each administrator
-   ([ADR 0027](adr/0027-install-each-agent-from-the-interface-and-seal-its-signing-key.md)).
+   ([ADR 0027](adr/0027-install-each-agent-from-the-interface-and-seal-its-signing-key.md)), and once to the master
+   key.
 2. **Activate**: the tool itself applies, through Dokploy's API, the whole setup of section 1 (role, access rule
    mounted as a file, arguments; the role through a job, section 4.3), warning that **the database must restart**.
    Before that, the screen checks the database: on the platform's network, where the agent reaches it; its main
@@ -1124,8 +1125,8 @@ The tool can read all the data of the databases and replace it: it is treated as
     not the backups, which the password alone protects from a copy of the disk.
   - A password, with its code, confirms wherever a passkey does. Attempts are limited per name as well as per address,
     and a name the server does not know gets the same answers as the others.
-  - The rescue file gives back everything but the platform API key: each agent's signing key is also sealed to the
-    master key, a copy that serves only to recover an account.
+  - The rescue file gives back everything but the platform API key, thanks to the copy of each agent's signing key
+    sealed to the master key (below, already built).
 - **An administrator's departure**: another administrator removes their account, with a confirmation and the account's
   name typed; the last administrator is never removed. The removal deletes their sealed copies and passkeys, closes
   their sessions and is recorded in the audit log. What they could see stays seen, and the screen then says what to do:
@@ -1138,6 +1139,11 @@ The tool can read all the data of the databases and replace it: it is treated as
   key. The password of each database's replication user derives from it (HKDF, with the agent, the database and a
   generation number kept without any secret): nothing else is stored, and raising the generation changes a password
   without changing the agent.
+  - **A rescue copy** ([ADR 0057](adr/0057-let-each-person-choose-how-they-sign-in.md)): the browser also seals the key
+    once to the master key, for whoever has nothing but the rescue file left. An agent installed before this copy
+    existed gets it the next time the browser of an administrator who holds its key opens the keys. The agent's key
+    signs the copy, so that a session alone cannot leave a false one, and the server never replaces it. The settings
+    name the agents that still lack one.
 - **Storage and alert secrets**
   ([ADR 0012](adr/0012-keep-the-storage-and-alert-secrets-write-only-in-the-tool-data.md)): the S3 secret key and the
   webhook address stay in clear in the tool data, a file readable by its owner only, because the server alone uses them

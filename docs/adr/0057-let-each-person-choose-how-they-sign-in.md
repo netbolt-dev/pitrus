@@ -221,3 +221,13 @@ sign-in with a password triggers no tool backup, like one with a passkey.
   master key. A copy that serves only to recover does not.
 - **Keep one request for all the first settings.** An error in the fourth field loses the first three, and a visit cut
   short starts again.
+
+## Amendments
+
+**2026-12-26, with the rescue copies of the agents.** The server cannot open a rescue copy, so a false one would be seen
+only on the day it serves: a session alone could have left one for each agent without a copy, never to be replaced. The
+agent's signing key therefore signs its own copy (a versioned message with the installation, the agent and the sealed
+form), and the server checks the signature with the agent's verifying key. The browser holds that key in both cases,
+when it installs an agent and when it opens the keys, so nothing more is asked of the person. Before it seals, the
+browser also checks the master public key the server gives against the master key kept for this administrator, when
+there is one.

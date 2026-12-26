@@ -625,6 +625,8 @@ export const fr: Messages = {
     masterKeyTitle: "Clé maîtresse",
     masterKeyKept: "Gardée scellée pour les administrateurs",
     masterKeyNotKept: "Pas gardée : son fichier est fourni à chaque restauration",
+    agentsWithoutRescueCopy:
+      "Le fichier de secours ne rend pas encore la clé de ces agents : {agents}. Cela se fait tout seul la prochaine fois qu'un administrateur qui détient leur clé ouvre les clés, pour une restauration par exemple.",
     masterKeyNotKeptHint:
       "Si plus personne n'en détient de copie scellée, par exemple après le remplacement d'une clé de compte, fournissez la clé maîtresse ci-dessous pour qu'elle soit de nouveau gardée scellée.",
     confirmHint: "Chaque changement demande votre passkey.",
@@ -1659,6 +1661,7 @@ export const fr: Messages = {
       procedureCleanedUp: "Geste nettoyé : {kind}",
       procedureSecretShown: "Secret d'une consigne du mode à la main montré",
       procedureStepReported: "Étape du mode à la main signalée faite",
+      rescueCopiesAdded: "Clés d'agents ajoutées à ce que rend le fichier de secours : {agents}",
       signingKeyHandedOver: "Clé de signature d'un agent remise jusqu'au {date}",
       agentServerMatched: "Agent rapproché de son serveur, par la personne",
       agentServerMatchedAutomatic: "Agent rapproché de son serveur, par son nom",
@@ -1857,6 +1860,7 @@ export const fr: Messages = {
     agent_busy: "Un geste est déjà en cours sur cet agent : terminez-le ou nettoyez-le d'abord.",
     agent_not_installed: "Aucun agent n'est encore installé sur le serveur de cette base : installez-en un d'abord.",
     invalid_certificate: "Le certificat de l'agent ne correspond pas à la clé maîtresse ou à l'agent.",
+    rescue_copy_refused: "La copie pour le fichier de secours n'a pas été faite avec la clé de cet agent.",
     wrong_signing_key: "Ce n'est pas la clé de signature de cet agent.",
     signing_key_needed: "La clé de signature de l'agent est nécessaire : déverrouillez vos clés pour la transmettre.",
     platform_key_needed:

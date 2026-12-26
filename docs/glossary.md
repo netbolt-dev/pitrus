@@ -1307,6 +1307,14 @@ The file downloaded on the first visit: the recovery codes, to sign in without t
 the backups without Pitrus. `age` reads it as it is. Whoever finds it can sign in and read the backups: it is kept off the
 server.
 
+### Rescue copy
+
+French: _copie de secours_. Spanish: _copia de rescate_.
+
+An agent's signing key sealed to the master key, beside the copies sealed for the administrators: what lets someone who
+has only the rescue file left change that agent again. The screens do not name it: they say which agents' keys the
+rescue file does not give back yet.
+
 ### Sealed copy
 
 French: _copie scellée_. Spanish: _copia sellada_.

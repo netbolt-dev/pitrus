@@ -21,7 +21,7 @@ import { Confirmations, Confirmed, WithoutConfirmation } from "./confirmations.j
 import { KeyOpeningPolicy } from "./key-opening-policy.js";
 import { type Actor, KeysService, type NewCopy } from "./keys.service.js";
 import { PlatformKeyHolder } from "./platform-key-holder.js";
-import { accountId, sealedCopy, sealedSecret, sealedSecretsByAccount } from "./sealed-forms.js";
+import { accountId, rescueCopy, sealedCopy, sealedSecret, sealedSecretsByAccount } from "./sealed-forms.js";
 
 /**
  * The ceremonies of a signed-in administrator: each change of the keys or of a setting with a secret asks for one, so
@@ -293,6 +293,17 @@ export class KeysController {
       body,
     );
     this.keys.share(actor(request), input);
+  }
+
+  /** The rescue copies of the agents installed before they existed, made by a browser that opened their keys. */
+  @Post("rescue-copies")
+  @WithoutConfirmation(
+    "fills what is missing with copies that only the agents' own keys sign: no session can forge one",
+  )
+  @HttpCode(204)
+  addRescueCopies(@Body() body: unknown, @Req() request: SignedInRequest): void {
+    const { copies } = parse(z.strictObject({ copies: z.record(z.string().min(1).max(64), rescueCopy) }), body);
+    this.keys.addRescueCopies(actor(request), copies);
   }
 }
 

@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import type { Actor } from "../keys/keys.service.js";
 import { Confirmed, WithoutConfirmation } from "../keys/confirmations.js";
+import { rescueCopy } from "../keys/sealed-forms.js";
 import { agentIdParameter, heartbeatAddress } from "../registry/registry.controller.js";
 import type { SignedInRequest } from "../security/request.js";
 import { SignedInGuard } from "../security/signed-in.guard.js";
@@ -114,6 +115,7 @@ export class ProceduresController {
         verifyingKey: z.string().min(1).max(200),
         certificate: base64,
         sealedCopies: z.record(z.string().min(1).max(64), sealed),
+        rescueCopy,
         heartbeatUrl: heartbeatAddress.nullable(),
         otherServer: z.boolean().optional(),
       }),

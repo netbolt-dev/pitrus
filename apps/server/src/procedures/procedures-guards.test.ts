@@ -20,6 +20,7 @@ import {
   createMasterKey,
   firstAdmin,
   invitedAdmin,
+  rescueCopyFor,
   sealTo,
   type Admin,
 } from "../keys/keys.test-support.js";
@@ -185,6 +186,7 @@ async function keyInstallation(heartbeatUrl: string | null = null, certifyAnothe
       verifyingKey: signingKey.verifyingKey,
       certificate: Buffer.from(certificate).toString("base64"),
       sealedCopies: { [ada.id]: await sealTo(accountKey.publicKey, signingKey.toText().reveal()) },
+      rescueCopy: await rescueCopyFor(ada, agent, signingKey, master.publicKey),
       heartbeatUrl,
     },
     await confirmed(ada),
@@ -271,6 +273,7 @@ async function manualPlanned() {
       verifyingKey: signingKey.verifyingKey,
       certificate: Buffer.from(certificate).toString("base64"),
       sealedCopies: { [ada.id]: await sealTo(accountKey.publicKey, signingKey.toText().reveal()) },
+      rescueCopy: await rescueCopyFor(ada, agent, signingKey, master.publicKey),
       heartbeatUrl: null,
     },
     await confirmed(ada),

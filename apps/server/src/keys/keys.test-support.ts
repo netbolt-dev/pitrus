@@ -1,6 +1,15 @@
 import { randomBytes } from "node:crypto";
 
-import { ageStreamEncryption, deriveCertificationKey, type KeyPair, type PublicKey } from "@pitrus/core";
+import {
+  agentId,
+  ageStreamEncryption,
+  deriveCertificationKey,
+  type KeyPair,
+  type PublicKey,
+  sealSecret,
+  type SigningKey,
+  signRescueCopy,
+} from "@pitrus/core";
 import type { PublicKeyCredentialRequestOptionsJSON } from "@simplewebauthn/server";
 
 import type { Database } from "../database/database.js";
@@ -126,6 +135,17 @@ export async function createMasterKey(admin: Admin, accountKey: KeyPair, kept = 
   );
   expectStatus(response, 204, "master key");
   return master;
+}
+
+/** The rescue copy of an agent's signing key, as the browser makes it (docs/adr/0057). */
+export async function rescueCopyFor(admin: Admin, agent: string, signingKey: SigningKey, master: PublicKey) {
+  const { installationId } = (await (await admin.browser.get("/api/installation")).json()) as {
+    installationId: string;
+  };
+  const label = { installationId, usage: "agent-signing-key" as const, agent: agentId(agent) };
+  const sealed = await sealSecret(signingKey.toText().reveal(), master, label);
+  const signature = signRescueCopy({ installationId, agent: label.agent, sealed }, signingKey);
+  return { sealed, signature: Buffer.from(signature).toString("base64url") };
 }
 
 /** A proof that the admin's browser holds the master key, for one action, on a challenge of the server. */

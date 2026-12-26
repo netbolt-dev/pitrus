@@ -65,6 +65,7 @@ export type ErrorCode =
   | "agent_busy"
   | "agent_not_installed"
   | "invalid_certificate"
+  | "rescue_copy_refused"
   | "wrong_signing_key"
   | "signing_key_needed"
   | "platform_key_needed"
@@ -179,6 +180,7 @@ const STATUS: Record<ErrorCode, HttpStatus> = {
   agent_busy: HttpStatus.CONFLICT,
   agent_not_installed: HttpStatus.CONFLICT,
   invalid_certificate: HttpStatus.BAD_REQUEST,
+  rescue_copy_refused: HttpStatus.BAD_REQUEST,
   wrong_signing_key: HttpStatus.BAD_REQUEST,
   signing_key_needed: HttpStatus.CONFLICT,
   platform_key_needed: HttpStatus.CONFLICT,

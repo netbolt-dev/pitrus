@@ -165,7 +165,12 @@ onMounted(load);
       <RetentionSettings v-if="settings.storage" :key="JSON.stringify(settings.storage)" />
       <AlertSettings :settings="settings" @changed="load" />
       <KeyOpeningSettings :settings="settings" @changed="load" @lock="lock" />
-      <MasterKeySettings v-if="keys.masterKey" :master-key="keys.masterKey" @changed="load" />
+      <MasterKeySettings
+        v-if="keys.masterKey"
+        :master-key="keys.masterKey"
+        :uncovered-agents="keys.agentsWithoutRescueCopy"
+        @changed="load"
+      />
     </div>
   </div>
   <UiSkeleton v-else-if="!error" :lines="6" />

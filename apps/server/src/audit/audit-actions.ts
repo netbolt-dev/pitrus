@@ -119,6 +119,8 @@ export interface AuditDetailsByAction {
    * refused the key. The agents keep the names the last procedure with a key left them.
    */
   agent_server_names_unread: { readonly reason: string };
+  /** The signing keys of agents were sealed to the master key, so that the rescue file gives them back. */
+  rescue_copies_added: { readonly agents: number };
   /** The signing key of an agent was handed over for a while, in memory. */
   signing_key_handed_over: { readonly agentId: string; readonly expiresAt: string };
   main_password_handed_over: { readonly databaseId: string };
@@ -179,6 +181,7 @@ export const AUDIT_ACTIONS = [
   "agent_server_renamed",
   "database_renamed",
   "agent_server_names_unread",
+  "rescue_copies_added",
   "signing_key_handed_over",
   "main_password_handed_over",
   "chain_keys_handed_over",
@@ -215,6 +218,7 @@ export const AUDIT_KIND_OF = {
   platform_key_released: "keys",
   tool_backup_certified: "keys",
   tool_backup_rekeyed: "keys",
+  rescue_copies_added: "keys",
   signing_key_handed_over: "keys",
   main_password_handed_over: "keys",
   chain_keys_handed_over: "keys",

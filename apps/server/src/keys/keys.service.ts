@@ -1,7 +1,14 @@
 import { randomBytes } from "node:crypto";
 
 import { Inject, Injectable } from "@nestjs/common";
-import { parsePublicKey, parseVerifyingKey, verifySignature } from "@pitrus/core";
+import {
+  type AgentId,
+  agentId as readAgentId,
+  parsePublicKey,
+  parseVerifyingKey,
+  verifyRescueCopy,
+  verifySignature,
+} from "@pitrus/core";
 import type { AuthenticationResponseJSON, PublicKeyCredentialRequestOptionsJSON } from "@simplewebauthn/server";
 import { and, asc, eq, isNotNull, isNull, ne } from "drizzle-orm";
 
@@ -19,12 +26,13 @@ import {
   installation,
   masterKey,
   passkeys,
+  rescuedSigningKeys,
   sealedSecrets,
   sealedSigningKeys,
 } from "../database/schema.js";
 import { ApiError } from "../security/api-error.js";
 import { type NewSession, SessionsService } from "../security/sessions.service.js";
-import { type SealedCopy, sealedCopy } from "./sealed-forms.js";
+import { type SealedCopy, sealedCopy, type SignedRescueCopy } from "./sealed-forms.js";
 
 type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 
@@ -108,6 +116,14 @@ export interface SealedKeys {
   readonly platformKey: string | null;
   /** The signing keys of the agents in service the account holds, by agent. */
   readonly signingKeys: Readonly<Record<string, string>>;
+  /**
+   * The agents among those whose key the rescue file does not give back yet, with the verifying key of each, and the
+   * master key to seal them to (docs/adr/0057). Null when there is nothing to do.
+   */
+  readonly withoutRescueCopy: {
+    readonly masterPublicKey: string;
+    readonly agents: Readonly<Record<string, string>>;
+  } | null;
 }
 
 /** What the browser receives after an unlock: the sealed forms it opens, and nothing it could not seal itself. */
@@ -139,15 +155,17 @@ export class KeysService {
 
   /** The identity of the installation, made the first time it is asked for. */
   installationId(): string {
-    return this.database.transaction((tx) => {
-      const existing = tx.select().from(installation).get();
-      if (existing !== undefined) {
-        return existing.installationId;
-      }
-      const installationId = randomBytes(16).toString("base64url");
-      tx.insert(installation).values({ id: 1, installationId, createdAt: this.now() }).run();
-      return installationId;
-    });
+    return this.database.transaction((tx) => this.installationIdOf(tx));
+  }
+
+  private installationIdOf(tx: Transaction): string {
+    const existing = tx.select().from(installation).get();
+    if (existing !== undefined) {
+      return existing.installationId;
+    }
+    const installationId = randomBytes(16).toString("base64url");
+    tx.insert(installation).values({ id: 1, installationId, createdAt: this.now() }).run();
+    return installationId;
   }
 
   /**
@@ -243,6 +261,7 @@ export class KeysService {
               passkeys: copies.filter((copy) => copy.method === "passkey").map((copy) => copy.protectorId),
               passphrase: copies.some((copy) => copy.method === "passphrase"),
             },
+      agentsWithoutRescueCopy: this.agentsWithoutRescueCopy(),
       platformKeySealed: secrets.some((row) => row.secret === "platform_key"),
       masterKeyCopies: secrets.filter((row) => row.secret === "master_key").length,
       administrators,
@@ -452,20 +471,85 @@ export class KeysService {
         .from(sealedSecrets)
         .where(and(eq(sealedSecrets.secret, name), eq(sealedSecrets.accountId, accountId)))
         .get()?.sealed ?? null;
+    const held = this.database
+      .select({
+        agentId: sealedSigningKeys.agentId,
+        sealed: sealedSigningKeys.sealed,
+        verifyingKey: agents.verifyingKey,
+        rescued: rescuedSigningKeys.agentId,
+      })
+      .from(sealedSigningKeys)
+      .innerJoin(agents, eq(agents.id, sealedSigningKeys.agentId))
+      .leftJoin(rescuedSigningKeys, eq(rescuedSigningKeys.agentId, agents.id))
+      .where(and(eq(sealedSigningKeys.accountId, accountId), ne(agents.state, "retired")))
+      .all();
+    const uncovered = held.filter((row) => row.rescued === null);
+    const master =
+      uncovered.length === 0
+        ? undefined
+        : this.database.select({ publicKey: masterKey.publicKey }).from(masterKey).get();
     return {
       publicKey: own.publicKey,
       masterKey: secret("master_key"),
       platformKey: secret("platform_key"),
-      signingKeys: Object.fromEntries(
-        this.database
-          .select({ agentId: sealedSigningKeys.agentId, sealed: sealedSigningKeys.sealed })
-          .from(sealedSigningKeys)
-          .innerJoin(agents, eq(agents.id, sealedSigningKeys.agentId))
-          .where(and(eq(sealedSigningKeys.accountId, accountId), ne(agents.state, "retired")))
-          .all()
-          .map((row) => [row.agentId, row.sealed]),
-      ),
+      signingKeys: Object.fromEntries(held.map((row) => [row.agentId, row.sealed])),
+      withoutRescueCopy:
+        master === undefined
+          ? null
+          : {
+              masterPublicKey: master.publicKey,
+              agents: Object.fromEntries(uncovered.map((row) => [row.agentId, row.verifyingKey])),
+            },
     };
+  }
+
+  // The rescue copies of the agents' signing keys (docs/adr/0057).
+
+  /** The agents in service whose key the rescue file would not give back, for the settings to name them. */
+  agentsWithoutRescueCopy(): { readonly id: string; readonly serverName: string }[] {
+    return this.database
+      .select({ id: agents.id, serverName: agents.serverName })
+      .from(agents)
+      .leftJoin(rescuedSigningKeys, eq(rescuedSigningKeys.agentId, agents.id))
+      .where(and(ne(agents.state, "retired"), isNull(rescuedSigningKeys.agentId)))
+      .orderBy(asc(agents.serverName))
+      .all();
+  }
+
+  /**
+   * Records the rescue copies a browser made of the signing keys it opened. The agent's key signs its copy, which a
+   * session alone cannot do; a copy that exists is kept as it is.
+   */
+  addRescueCopies(actor: Actor, copies: Readonly<Record<string, SignedRescueCopy>>): void {
+    const added = this.database.transaction((tx) =>
+      Object.entries(copies).filter(([agent, copy]) => {
+        const row = tx
+          .select({ verifyingKey: agents.verifyingKey })
+          .from(agents)
+          .where(and(eq(agents.id, agent), ne(agents.state, "retired")))
+          .get();
+        if (row === undefined) throw new ApiError("agent_not_found");
+        return this.addRescueCopy(tx, readAgentId(agent), row.verifyingKey, copy);
+      }),
+    );
+    if (added.length > 0) {
+      this.audit.record("rescue_copies_added", actor, { agents: added.length });
+    }
+  }
+
+  /** Records one, for an agent installed or being installed; whether it was missing. */
+  addRescueCopy(tx: Transaction, agent: AgentId, verifyingKey: string, copy: SignedRescueCopy): boolean {
+    const signed = { installationId: this.installationIdOf(tx), agent, sealed: copy.sealed };
+    if (!verifyRescueCopy(signed, parseVerifyingKey(verifyingKey), Buffer.from(copy.signature, "base64url"))) {
+      throw new ApiError("rescue_copy_refused");
+    }
+    return (
+      tx
+        .insert(rescuedSigningKeys)
+        .values({ agentId: agent, sealed: copy.sealed, createdAt: this.now() })
+        .onConflictDoNothing()
+        .run().changes > 0
+    );
   }
 
   // The master key.

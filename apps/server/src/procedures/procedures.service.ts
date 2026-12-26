@@ -101,8 +101,9 @@ import {
   restoredDatabases,
   sealedSigningKeys,
 } from "../database/schema.js";
-import type { Actor } from "../keys/keys.service.js";
+import { type Actor, KeysService } from "../keys/keys.service.js";
 import { PlatformKeyHolder } from "../keys/platform-key-holder.js";
+import type { SignedRescueCopy } from "../keys/sealed-forms.js";
 import { MonitoringService } from "../monitoring/monitoring.service.js";
 import { OutboundAddresses } from "../outbound/outbound-addresses.js";
 import { AGENT_SCHEDULE } from "../registry/agent-schedule.js";
@@ -618,6 +619,7 @@ export class ProceduresService implements OnModuleInit, OnModuleDestroy {
     @Inject(OutboundAddresses) private readonly outbound: OutboundAddresses,
     @Inject(PROCEDURE_PORTS) private readonly ports: ProcedurePorts,
     @Inject(MonitoringService) private readonly monitoring: MonitoringService,
+    @Inject(KeysService) private readonly keys: KeysService,
   ) {}
 
   onModuleInit(): void {
@@ -866,6 +868,8 @@ export class ProceduresService implements OnModuleInit, OnModuleDestroy {
       readonly verifyingKey: string;
       readonly certificate: Uint8Array;
       readonly sealedCopies: Readonly<Record<string, string>>;
+      /** The key sealed to the master key too, for whoever has only the rescue file left (docs/adr/0057). */
+      readonly rescueCopy: SignedRescueCopy;
       readonly heartbeatUrl: string | null;
       /** The person said the server is none of those the question named: a new agent may go on it. */
       readonly otherServer: boolean;
@@ -934,6 +938,7 @@ export class ProceduresService implements OnModuleInit, OnModuleDestroy {
       for (const [accountId, sealed] of Object.entries(input.sealedCopies)) {
         tx.insert(sealedSigningKeys).values({ agentId: agent, accountId, sealed, createdAt: now }).run();
       }
+      this.keys.addRescueCopy(tx, agent, input.verifyingKey, input.rescueCopy);
       tx.insert(procedures)
         .values({
           id,

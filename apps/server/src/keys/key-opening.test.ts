@@ -97,6 +97,7 @@ describe("the simple level", () => {
       passkeyCopy: { format: "pitrus-sealed-key" },
       passphraseCopy: null,
       signingKeys: {},
+      withoutRescueCopy: null,
     });
     expect(await installation(browser)).toMatchObject({
       keyOpening: { level: "simple", duration: "until_sign_out" },
@@ -110,6 +111,7 @@ describe("the simple level", () => {
       masterKey: signedIn.keys.masterKey,
       platformKey: null,
       signingKeys: {},
+      withoutRescueCopy: null,
     });
     const unlocks = auditRows().filter((row) => row.action === "keys_unlocked");
     expect(unlocks.map((row) => row.details)).toEqual([{}, { remembered: true }]);

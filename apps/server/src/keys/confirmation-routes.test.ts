@@ -39,6 +39,8 @@ const EXEMPT: Record<string, string> = {
   "POST /api/keys/unlock/verify": "is the ceremony that confirms: it gives a confirmation",
   "POST /api/keys/confirm": "is the ceremony that confirms: it gives a confirmation",
   "POST /api/keys/master-key/challenge": "gives a challenge; the change that uses it needs a confirmation",
+  "POST /api/keys/rescue-copies":
+    "fills what is missing with copies that only the agents' own keys sign: no session can forge one",
   "POST /api/platform-key/handover": "hands the platform key over for a while, in memory; changes nothing kept",
   "DELETE /api/platform-key": "forgets the platform key held in memory: it only takes away",
   "POST /api/agents/:id/signing-key": "hands an agent's signing key over for a while, in memory; changes nothing kept",

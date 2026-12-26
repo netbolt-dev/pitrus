@@ -253,6 +253,19 @@ export const sealedSigningKeys = sqliteTable(
 );
 
 /**
+ * The signing key of an agent sealed to the master key (docs/adr/0057), once, for whoever holds nothing but the rescue
+ * file: never replaced. An agent installed before this copy existed gets its own the next time a browser opens its key.
+ */
+export const rescuedSigningKeys = sqliteTable("rescued_signing_keys", {
+  agentId: text("agent_id")
+    .primaryKey()
+    .references(() => agents.id, { onDelete: "cascade" }),
+  /** An age file encrypted to the master key, labeled with the agent (sealed-secrets.ts). */
+  sealed: text("sealed").notNull(),
+  createdAt: text("created_at").notNull(),
+});
+
+/**
  * A database Pitrus protects, or protected: a row is never deleted, so that its chains keep their name. Protecting a
  * database again gives it a new row and a new identifier, once the agent released the old one.
  */

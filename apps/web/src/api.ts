@@ -79,6 +79,7 @@ const SERVER_CODES = new Set<string>([
   "agent_busy",
   "agent_not_installed",
   "invalid_certificate",
+  "rescue_copy_refused",
   "wrong_signing_key",
   "signing_key_needed",
   "platform_key_needed",
@@ -610,6 +611,7 @@ export interface AgentInstallation {
   readonly verifyingKey: string;
   readonly certificate: string;
   readonly sealedCopies: Record<string, string>;
+  readonly rescueCopy: SignedRescueCopy;
   readonly heartbeatUrl: string | null;
   /** The person said the server is none of those the question named. */
   readonly otherServer?: boolean;
@@ -724,6 +726,8 @@ export interface KeysOverview {
     readonly passkeys: string[];
     readonly passphrase: boolean;
   } | null;
+  /** The agents in service whose signing key the rescue file does not give back yet (docs/adr/0057). */
+  readonly agentsWithoutRescueCopy: readonly { readonly id: string; readonly serverName: string }[];
   readonly platformKeySealed: boolean;
   readonly masterKeyCopies: number;
   readonly administrators: {
@@ -750,6 +754,17 @@ export interface SealedKeys {
   readonly platformKey: string | null;
   /** The signing keys of the agents in service this administrator holds, by agent (docs/adr/0027). */
   readonly signingKeys: Readonly<Record<string, string>>;
+  /** Those the rescue file does not give back yet: the verifying key of each, and the master key to seal them to. */
+  readonly withoutRescueCopy: {
+    readonly masterPublicKey: string;
+    readonly agents: Readonly<Record<string, string>>;
+  } | null;
+}
+
+/** The rescue copy of an agent's signing key: sealed to the master key, signed by the key it holds (docs/adr/0057). */
+export interface SignedRescueCopy {
+  readonly sealed: string;
+  readonly signature: string;
 }
 
 /** The same with the sealed copies of the account key: for the passkey that answered, and for the passphrase. */
@@ -1129,6 +1144,8 @@ export const api = {
     input: { publicKey: string; certificationKey: string; kept: boolean; copies: Record<string, string> },
     confirmation: string,
   ) => request<undefined>("POST", "/api/keys/master-key", input, confirmation),
+  addRescueCopies: (copies: Record<string, SignedRescueCopy>) =>
+    request<undefined>("POST", "/api/keys/rescue-copies", { copies }),
   possessionChallenge: (action: "keep" | "stop_keeping") =>
     request<{ challenge: string; installationId: string }>("POST", "/api/keys/master-key/challenge", { action }),
   keepMasterKey: (proof: PossessionProof, copies: Record<string, string>, confirmation: string) =>

@@ -614,6 +614,8 @@ export const en = {
     masterKeyTitle: "Master key",
     masterKeyKept: "Kept sealed for the administrators",
     masterKeyNotKept: "Not kept: its file is provided at each restore",
+    agentsWithoutRescueCopy:
+      "The rescue file does not give back the key of these agents yet: {agents}. It is done by itself the next time an administrator who holds their key opens the keys, for a restore for example.",
     masterKeyNotKeptHint:
       "If nobody holds a sealed copy any more, for example after an account key was replaced, provide the master key below to have it kept sealed again.",
     confirmHint: "Each change asks for your passkey.",
@@ -1629,6 +1631,7 @@ export const en = {
       procedureCleanedUp: "Procedure cleaned up: {kind}",
       procedureSecretShown: "Secret of an instruction of manual mode shown",
       procedureStepReported: "Step of manual mode reported done",
+      rescueCopiesAdded: "Keys of agents added to what the rescue file gives back: {agents}",
       signingKeyHandedOver: "Signing key of an agent handed over until {date}",
       agentServerMatched: "Agent matched with its server, by the person",
       agentServerMatchedAutomatic: "Agent matched with its server, by its name",
@@ -1819,6 +1822,7 @@ export const en = {
     agent_busy: "A procedure is already under way on this agent: finish it or clean it up first.",
     agent_not_installed: "No agent is installed on this database's server yet: install one first.",
     invalid_certificate: "The agent's certificate does not match the master key or the agent.",
+    rescue_copy_refused: "The copy for the rescue file was not made with this agent's key.",
     wrong_signing_key: "This is not the signing key of this agent.",
     signing_key_needed: "The agent's signing key is needed: unlock your keys to hand it over.",
     platform_key_needed: "The platform API key is needed: hand it over in the platform access settings.",

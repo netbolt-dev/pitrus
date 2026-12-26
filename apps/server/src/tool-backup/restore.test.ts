@@ -395,14 +395,14 @@ describe("the backup restored", HEAVY, () => {
   });
 
   it("of an older version of Pitrus is brought to this version's schema", async () => {
-    // A backup made before the latest migration, which keeps the place of a database: without its column, and without
-    // its record. The next migration changes what is undone here.
+    // A backup made before the latest migration, which keeps the rescue copies of the agents' keys: without its table,
+    // and without its record. The next migration changes what is undone here.
     const latest = latestMigrationName();
-    expect(latest).toMatch(/_database_place$/u);
+    expect(latest).toMatch(/_rescued_signing_keys$/u);
     await firstInstallation(undefined, () =>
       storeAltered((copy) => {
         // The latest migration undone.
-        copy.exec("ALTER TABLE protected_databases DROP COLUMN place");
+        copy.exec("DROP TABLE rescued_signing_keys");
         copy.prepare("DELETE FROM __drizzle_migrations WHERE name = ?").run(latest);
       }),
     );

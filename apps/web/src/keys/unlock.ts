@@ -32,6 +32,7 @@ import { randomBytes, toBase64url, utf8 } from "./encoding.js";
 import { MasterKeyRefused } from "./master-key-file.js";
 import { askPassphrase, closePassphrasePrompt } from "./passphrase-prompt.js";
 import { takePrfOutput, withPrfInput } from "./prf.js";
+import { coverAgents } from "./rescue-copies.js";
 import { open, type Opener, type SealContext, seal, WrongOpenerError } from "./sealing.js";
 
 /** The installation and the account of the session, which every sealed form is bound to. */
@@ -68,12 +69,18 @@ const PASSPHRASE_ATTEMPTS = 5;
 export class UnlockedKeys {
   readonly #accountKey: PrivateKey;
   readonly #material: SealedKeys;
+  readonly #account: VaultContext;
   readonly #confirmation: string | undefined;
 
-  constructor(accountKey: PrivateKey, material: SealedKeys, confirmed?: string) {
+  constructor(accountKey: PrivateKey, material: SealedKeys, account: VaultContext, confirmed?: string) {
     this.#accountKey = accountKey;
     this.#material = material;
+    this.#account = account;
     this.#confirmation = confirmed;
+  }
+
+  get withoutRescueCopy(): SealedKeys["withoutRescueCopy"] {
+    return this.#material.withoutRescueCopy;
   }
 
   /**
@@ -113,7 +120,7 @@ export class UnlockedKeys {
       return undefined;
     }
     const key = PrivateKey.parse(
-      await openSecret(this.#material.masterKey, this.#accountKey, secretLabel("master-key")).catch(refuseMislabeled),
+      await openSecret(this.#material.masterKey, this.#accountKey, this.#label("master-key")).catch(refuseMislabeled),
     );
     if ((await publicKeyOf(key)) !== expected) {
       throw new MasterKeyRefused("wrong_master_key");
@@ -129,7 +136,7 @@ export class UnlockedKeys {
     if (this.#material.platformKey === null) {
       return undefined;
     }
-    const key = await openSecret(this.#material.platformKey, this.#accountKey, secretLabel("platform-key")).catch(
+    const key = await openSecret(this.#material.platformKey, this.#accountKey, this.#label("platform-key")).catch(
       refuseMislabeled,
     );
     if (/^AGE-SECRET-KEY-/iu.test(key)) {
@@ -144,7 +151,13 @@ export class UnlockedKeys {
     if (sealed === undefined) {
       return undefined;
     }
-    return SigningKey.parse(await openSecret(sealed, this.#accountKey, signingKeyLabel(agent)).catch(refuseMislabeled));
+    const { installationId } = this.#account;
+    const label = { installationId, usage: "agent-signing-key" as const, agent: agentId(agent) };
+    return SigningKey.parse(await openSecret(sealed, this.#accountKey, label).catch(refuseMislabeled));
+  }
+
+  #label(usage: InstallationSecretUsage) {
+    return { installationId: this.#account.installationId, usage };
   }
 
   /** Every signing key this administrator holds, sealed again for another account key. */
@@ -158,6 +171,13 @@ export class UnlockedKeys {
     }
     return sealed;
   }
+}
+
+/** The keys just opened; those the rescue file does not give back yet get their copy meanwhile (docs/adr/0057). */
+function opened(accountKey: PrivateKey, material: SealedKeys, account: VaultContext, confirmed?: string): UnlockedKeys {
+  const keys = new UnlockedKeys(accountKey, material, account, confirmed);
+  coverAgents(keys, account.installationId);
+  return keys;
 }
 
 /** The signing key of an agent this administrator holds, checked against the agent's verifying key. */
@@ -298,7 +318,7 @@ export async function reopenKeys(): Promise<UnlockedKeys | undefined> {
     }
     const key = PrivateKey.parse(text);
     // Replaced from another browser meanwhile: the passkey opens the new one.
-    return (await publicKeyOf(key)) === sealed.publicKey ? new UnlockedKeys(key, sealed) : undefined;
+    return (await publicKeyOf(key)) === sealed.publicKey ? opened(key, sealed, keyContext()) : undefined;
   } catch (failure) {
     const code = failure instanceof ApiFailure ? failure.code : undefined;
     if (code === "browser_not_remembered" || code === "browser_proof_required") {
@@ -330,7 +350,7 @@ export async function unlockKeys(): Promise<UnlockedKeys> {
     }
     const key = await openAccountKey(material, prfOutput, keyContext());
     await rememberAccountKey(key, material.vaultHalf);
-    return new UnlockedKeys(key, material, material.confirmation);
+    return opened(key, material, keyContext(), material.confirmation);
   } finally {
     prfOutput?.fill(0);
   }
@@ -361,7 +381,10 @@ export async function signInWithPasskey(): Promise<void> {
     }
     const account = await api.installation();
     await openAccountKey(keys, prfOutput, account).then(
-      (key) => rememberAccountKey(key, vaultHalf, account),
+      async (key) => {
+        await rememberAccountKey(key, vaultHalf, account);
+        opened(key, keys, account);
+      },
       (failure: unknown) => {
         if (!(failure instanceof ApiFailure)) throw failure;
       },

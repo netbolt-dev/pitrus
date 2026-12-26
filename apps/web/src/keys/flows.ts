@@ -37,6 +37,7 @@ import { utf8 } from "./encoding.js";
 import { readMasterKey } from "./master-key-file.js";
 import { type PossessionAction, proveHolding } from "./possession.js";
 import { takePrfOutput } from "./prf.js";
+import { rescueCopyOf } from "./rescue-copies.js";
 import { type Opener, seal } from "./sealing.js";
 import {
   confirmation,
@@ -457,6 +458,7 @@ export async function installAgent(target: AgentTarget, masterKeyText?: string):
       verifyingKey: signingKey.verifyingKey,
       certificate: base64(certificate),
       sealedCopies,
+      rescueCopy: await rescueCopyOf(agent, signingKey, expected, keyContext().installationId),
       heartbeatUrl: target.heartbeatUrl,
       ...(target.otherServer === true ? { otherServer: true } : {}),
     },

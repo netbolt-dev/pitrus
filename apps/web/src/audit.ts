@@ -193,6 +193,11 @@ export function describeEntry(
       return { key: "audit.actions.procedureSecretShown", values: {} };
     case "procedure_step_reported":
       return { key: "audit.actions.procedureStepReported", values: {} };
+    case "rescue_copies_added":
+      return {
+        key: "audit.actions.rescueCopiesAdded",
+        values: { agents: typeof details.agents === "number" ? details.agents : 0 },
+      };
     case "signing_key_handed_over":
       return {
         key: "audit.actions.signingKeyHandedOver",

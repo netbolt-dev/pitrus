@@ -78,6 +78,7 @@ beforeEach(async () => {
     masterKey: null,
     platformKey: null,
     signingKeys: {},
+    withoutRescueCopy: null,
   };
   passkeyAnswers(prfOutput);
   vi.mocked(api.reopenKeys).mockResolvedValue({ ...sealed, vaultHalf: HALF });

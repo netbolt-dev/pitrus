@@ -2,11 +2,11 @@
 // Whether Pitrus keeps the master key sealed. Either change needs the master key, provided here: to stop keeping it,
 // so that someone surely holds it; to keep it, so that it can be sealed for every administrator.
 import { parsePublicKey } from "@pitrus/core";
-import { ref, useTemplateRef } from "vue";
+import { computed, ref, useTemplateRef } from "vue";
 
 import type { ErrorCode, KeysOverview } from "../../api.js";
 import { useTexts } from "../../i18n/index.js";
-import { UiButton, UiCopyValue, UiSection, UiStatus } from "../../kit/index.js";
+import { UiBanner, UiButton, UiCopyValue, UiSection, UiStatus } from "../../kit/index.js";
 import { keepMasterKey, stopKeepingMasterKey } from "../../keys/flows.js";
 import { readMasterKey } from "../../keys/master-key-file.js";
 import { errorCode } from "../../passkeys.js";
@@ -15,10 +15,15 @@ import ErrorMessage from "../ErrorMessage.vue";
 import type { MasterKeyInputApi } from "../exposed.js";
 import MasterKeyInput from "../MasterKeyInput.vue";
 
-const props = defineProps<{ masterKey: NonNullable<KeysOverview["masterKey"]> }>();
+const props = defineProps<{
+  masterKey: NonNullable<KeysOverview["masterKey"]>;
+  /** The agents whose signing key the rescue file does not give back yet (docs/adr/0057). */
+  uncoveredAgents: KeysOverview["agentsWithoutRescueCopy"];
+}>();
 const emit = defineEmits<{ changed: [] }>();
 const { t } = useTexts();
 const providing = ref(false);
+const uncovered = computed(() => props.uncoveredAgents.map((agent) => agent.serverName || agent.id).join(", "));
 const busy = ref(false);
 const error = ref<ErrorCode>();
 const done = ref<"masterKeyStopped" | "masterKeyKeptDone">();
@@ -56,6 +61,9 @@ async function submit(): Promise<void> {
       {{ props.masterKey.kept ? t("settings.masterKeyKept") : t("settings.masterKeyNotKept") }}
     </UiStatus>
     <p v-if="!props.masterKey.kept" class="muted">{{ t("settings.masterKeyNotKeptHint") }}</p>
+    <UiBanner v-if="props.uncoveredAgents.length > 0" tone="warn" data-testid="agents-without-rescue-copy">
+      {{ t("settings.agentsWithoutRescueCopy", { agents: uncovered }) }}
+    </UiBanner>
     <UiCopyValue :label="t('settings.masterKeyPublic')" :value="props.masterKey.publicKey" />
     <p v-if="done" role="status">{{ t(`settings.${done}`) }}</p>
     <form v-if="providing" class="form" @submit.prevent="submit">

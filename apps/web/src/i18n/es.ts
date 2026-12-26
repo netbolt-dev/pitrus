@@ -629,6 +629,8 @@ export const es: Messages = {
     masterKeyTitle: "Clave maestra",
     masterKeyKept: "Guardada sellada para los administradores",
     masterKeyNotKept: "No guardada: su archivo se aporta en cada restauración",
+    agentsWithoutRescueCopy:
+      "El archivo de rescate aún no devuelve la clave de estos agentes: {agents}. Se hace solo la próxima vez que un administrador que tiene su clave abra las claves, por ejemplo para una restauración.",
     masterKeyNotKeptHint:
       "Si ya nadie tiene una copia sellada, por ejemplo tras reemplazarse una clave de cuenta, proporcione la clave maestra abajo para que vuelva a guardarse sellada.",
     confirmHint: "Cada cambio pide su llave de acceso.",
@@ -1668,6 +1670,7 @@ export const es: Messages = {
       procedureCleanedUp: "Operación limpiada: {kind}",
       procedureSecretShown: "Secreto de una instrucción del modo manual mostrado",
       procedureStepReported: "Paso del modo manual indicado como hecho",
+      rescueCopiesAdded: "Claves de agentes añadidas a lo que devuelve el archivo de rescate: {agents}",
       signingKeyHandedOver: "Clave de firma de un agente entregada hasta el {date}",
       agentServerMatched: "Agente asociado a su servidor, por la persona",
       agentServerMatchedAutomatic: "Agente asociado a su servidor, por su nombre",
@@ -1870,6 +1873,7 @@ export const es: Messages = {
     agent_not_installed:
       "Aún no hay ningún agente instalado en el servidor de esta base de datos: instale uno primero.",
     invalid_certificate: "El certificado del agente no corresponde a la clave maestra o al agente.",
+    rescue_copy_refused: "La copia para el archivo de rescate no se hizo con la clave de este agente.",
     wrong_signing_key: "No es la clave de firma de este agente.",
     signing_key_needed: "Se necesita la clave de firma del agente: desbloquee sus claves para entregarla.",
     platform_key_needed:
