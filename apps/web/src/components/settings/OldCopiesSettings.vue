@@ -62,7 +62,7 @@ async function save(deletionConfirmation?: string[]): Promise<void> {
     }
     await api.setRetention(
       { ...value, ...(deletionConfirmation === undefined ? {} : { deletionConfirmation }) },
-      await confirmation(),
+      await confirmation("retention"),
     );
     confirming.value = false;
     saved.value = true;

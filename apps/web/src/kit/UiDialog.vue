@@ -2,7 +2,7 @@
 // Dialog. Rule: a short decision that blocks the rest; a long gesture gets its own page. The title asks the question
 // or names the action. Cancel sits left of the main button; Escape closes; the focus goes back to the button that
 // opened it. On opening, the focus goes to the first field of the dialog, where there is one, else to its first
-// control. The trigger is the optional "trigger" slot; the buttons go in the "actions" slot, the main one last.
+// control. `wide` is for what is read side by side, such as a comparison: never for a longer form. The trigger is the optional "trigger" slot; the buttons go in the "actions" slot, the main one last.
 // The windows of the kit with an overlay (this one, UiConfirmDialog, UiSheet, UiCommandPalette) share one level: the
 // last opened is in front, with its overlay. Each enters the page as it opens (v-if on its portal), hence after those
 // already open; mounted while closed, it would keep the place of its component, behind a window opened before it.
@@ -21,10 +21,10 @@ import {
 import { useTexts } from "../i18n/index.js";
 import UiIcon from "./UiIcon.vue";
 
-withDefaults(defineProps<{ title: string; description?: string | undefined; dismissable?: boolean }>(), {
-  description: undefined,
-  dismissable: true,
-});
+withDefaults(
+  defineProps<{ title: string; description?: string | undefined; dismissable?: boolean; wide?: boolean }>(),
+  { description: undefined, dismissable: true, wide: false },
+);
 const open = defineModel<boolean>("open", { default: false });
 const { t } = useTexts();
 
@@ -61,7 +61,7 @@ function focusBehind(): void {
     <DialogPortal v-if="open">
       <DialogOverlay class="ui-overlay" />
       <DialogContent
-        class="ui-dialog"
+        :class="['ui-dialog', { 'ui-dialog--wide': wide }]"
         v-bind="description ? {} : { 'aria-describedby': undefined }"
         @open-auto-focus="focusField"
         @close-auto-focus="focusBehind"
@@ -110,6 +110,11 @@ function focusBehind(): void {
   color: var(--text);
   box-shadow: var(--shadow);
   transform: translate(-50%, -50%);
+}
+
+.ui-dialog--wide {
+  width: min(960px, calc(100vw - 32px));
+  padding: 24px;
 }
 
 .ui-dialog:focus-visible {

@@ -256,3 +256,12 @@ The registry also keeps where the platform shows each protected database, which 
 database's name with it, the one exception to the rule that a read writes nothing: they are labels, no procedure relies
 on them, and following them leaves no line in the audit log. Pitrus can also change that name on the platform
 ([ADR 0056](0056-rename-a-database-on-the-platform.md)).
+
+## Amendment of 2026-12-26: a copy of each signing key for the master key
+
+The signing key of an agent is also sealed to the public key of the master key, with the same label
+([ADR 0057](0057-let-each-person-choose-how-they-sign-in.md)). That copy is written once, when the agent is installed,
+or, for an agent installed before, the next time an administrator who holds the key opens the keys. It serves only to
+recover an account with the rescue file: a procedure still opens the administrator's own copy, and never the master key.
+"If no administrator can open an agent's signing key any more" now has a remedy before the new agent: the rescue file.
+Whoever holds the master key could already certify an agent of their own.

@@ -26,6 +26,13 @@ export const INTERFACE_FOLDER = "interface";
  * as its identifier.
  */
 export const RESTORES_FOLDER = "restores";
+/**
+ * The small object the interface writes and reads back to try a storage (docs/adr/0057), at the top of the
+ * repository: its name starts with a dot, which no identifier does, so nothing that reads the repository takes it for
+ * an agent's.
+ */
+export const STORAGE_TRIAL_KEY = ".pitrus-storage-trial";
+
 /** The objects of an agent's folder, which no database may take as its identifier. */
 const AGENT_OBJECTS = ["agent", "state"];
 

@@ -82,11 +82,10 @@ export class SessionsService {
   }
 
   /**
-   * Closes the session of `token` and opens another of the same account, once a passkey of the account confirmed: a copy
-   * of the cookie made earlier opens nothing any more. The keys handed over for the procedures go to the new one.
+   * Closes the session of `token` and opens another of the same account, once the person confirmed: a copy of the cookie made earlier opens nothing any more. The keys handed over for the procedures go to the new one.
    */
-  renew(token: string, accountId: string, browserKey?: string): NewSession {
-    const renewed = this.open(accountId, "passkey", browserKey);
+  renew(token: string, accountId: string, method: "passkey" | "password", browserKey?: string): NewSession {
+    const renewed = this.open(accountId, method, browserKey);
     this.platformKeys.move(token, renewed.token);
     this.sessionSecrets.move(token, renewed.token);
     this.close(token);

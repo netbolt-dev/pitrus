@@ -1,10 +1,12 @@
 import { RequestMethod } from "@nestjs/common";
 import { METHOD_METADATA, PATH_METADATA } from "@nestjs/common/constants.js";
 import { ModulesContainer } from "@nestjs/core";
+import type { PublicKeyCredentialRequestOptionsJSON } from "@simplewebauthn/server";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { app, startServer, stopServer } from "../server.test-support.js";
-import { CONFIRMATION_RULE, type ConfirmationRule } from "./confirmations.js";
+import { codeOf, confirmedWith, fromElsewhere, setUpWithPassword } from "../accounts/passwords.test-support.js";
+import { app, Browser, clock, startServer, stopServer } from "../server.test-support.js";
+import { CONFIRMATION_HEADER, CONFIRMATION_RULE, type ConfirmationRule } from "./confirmations.js";
 import { code, firstAdmin } from "./keys.test-support.js";
 
 // Every route that writes, read from the metadata of Nest (docs/adr/0011): each says whether it needs a fresh
@@ -13,6 +15,8 @@ import { code, firstAdmin } from "./keys.test-support.js";
 
 beforeEach(startServer);
 afterEach(stopServer);
+
+const PASSWORD = "seven lanterns over the quay";
 
 const WRITES = new Set<RequestMethod>([
   RequestMethod.POST,
@@ -25,6 +29,13 @@ const WRITES = new Set<RequestMethod>([
 const EXEMPT: Record<string, string> = {
   "POST /api/setup/options": "creates the first account: there is no session yet",
   "POST /api/setup/verify": "creates the first account: there is no session yet",
+  "POST /api/setup/password/options": "creates the first account: there is no session yet",
+  "POST /api/setup/password/verify": "creates the first account: there is no session yet",
+  "POST /api/invitations/password/options": "accepts an invitation: there is no session yet",
+  "POST /api/invitations/password/verify": "accepts an invitation: there is no session yet",
+  "POST /api/sign-in/password/options": "signs in: there is no session yet",
+  "POST /api/sign-in/password/verify": "signs in: there is no session yet",
+  "POST /api/sign-in/password/code": "signs in: there is no session yet",
   "POST /api/invitations/check": "checks an invitation: there is no session yet",
   "POST /api/invitations/options": "accepts an invitation: there is no session yet",
   "POST /api/invitations/verify": "accepts an invitation: there is no session yet",
@@ -35,10 +46,16 @@ const EXEMPT: Record<string, string> = {
   "POST /api/sign-in/recovery-code": "signs in: there is no session yet",
   "POST /api/sign-out": "ends the session: it only takes away",
   "POST /api/account/passkeys/options": "starts a ceremony; the passkey it registers needs a confirmation",
+  "POST /api/account/password/totp": "shows a TOTP secret, kept only with a password that needs a confirmation",
+  "POST /api/account/totp": "ends what a confirmation started, with a code of the secret it showed",
   "POST /api/keys/unlock/options": "starts the ceremony that confirms",
+  "POST /api/keys/unlock/password/options": "starts the ceremony that confirms",
   "POST /api/keys/unlock/verify": "is the ceremony that confirms: it gives a confirmation",
   "POST /api/keys/confirm": "is the ceremony that confirms: it gives a confirmation",
   "POST /api/keys/master-key/challenge": "gives a challenge; the change that uses it needs a confirmation",
+  "POST /api/keys/rescue/options": "gives a challenge, and copies that only the master key of the rescue file opens",
+  "POST /api/keys/rescue-copies":
+    "fills what is missing with copies that only the agents' own keys sign: no session can forge one",
   "POST /api/platform-key/handover": "hands the platform key over for a while, in memory; changes nothing kept",
   "DELETE /api/platform-key": "forgets the platform key held in memory: it only takes away",
   "POST /api/agents/:id/signing-key": "hands an agent's signing key over for a while, in memory; changes nothing kept",
@@ -125,19 +142,57 @@ describe("every route that writes", () => {
     expect(Object.keys(EXEMPT).filter((name) => !routes.some((route) => route.name === name))).toEqual([]);
   });
 
-  it("that needs a confirmation refuses a signed-in session without one, before reading the request", async () => {
-    const ada = await firstAdmin();
-    const guarded = writingRoutes().filter((route) => route.rule?.kind === "confirmed");
-    expect(guarded.length).toBeGreaterThanOrEqual(17);
-    for (const route of guarded) {
-      const path = route.path.replace(/:\w+/gu, "some-id");
-      const response =
-        route.method === RequestMethod.DELETE
-          ? await ada.browser.delete(path)
-          : route.method === RequestMethod.PUT
-            ? await ada.browser.put(path, {})
-            : await ada.browser.post(path, {});
-      expect(await code(response), route.name).toBe("confirmation_required");
-    }
-  });
+  /** The three ways to sign in (docs/adr/0057): each signs an account in, then confirms one change. */
+  const WAYS = {
+    "a passkey": async () => {
+      const ada = await firstAdmin();
+      const confirmation = async () => {
+        const started = await ada.browser.post("/api/keys/unlock/options", {}, fromElsewhere());
+        const credential = ada.passkey.authenticate((await started.json()) as PublicKeyCredentialRequestOptionsJSON);
+        const given = await ada.browser.post("/api/keys/confirm", { credential }, fromElsewhere());
+        return { [CONFIRMATION_HEADER]: ((await given.json()) as { confirmation: string }).confirmation };
+      };
+      return { browser: ada.browser, confirmation };
+    },
+    "a password": async () => {
+      const browser = new Browser();
+      await setUpWithPassword(browser, PASSWORD);
+      return { browser, confirmation: () => confirmedWith(browser, PASSWORD) };
+    },
+    "a password and its code": async () => {
+      const browser = new Browser();
+      const secret = (await setUpWithPassword(browser, PASSWORD, { totp: true })) ?? "";
+      const confirmation = () => {
+        // Each code serves once: the next change waits for the next one.
+        clock.advance(30_000);
+        return confirmedWith(browser, PASSWORD, codeOf(secret));
+      };
+      return { browser, confirmation };
+    },
+  };
+
+  it.each(Object.entries(WAYS))(
+    "that needs a confirmation wants one of %s, used once, before it reads the request",
+    async (_way, signIn) => {
+      const { browser, confirmation } = await signIn();
+      const guarded = writingRoutes().filter((route) => route.rule?.kind === "confirmed");
+      expect(guarded.length).toBeGreaterThanOrEqual(17);
+      // Turning the TOTP off changes what confirms: it comes last.
+      const last = (route: Route) => Number(route.name === "DELETE /api/account/totp");
+      for (const route of guarded.sort((one, other) => last(one) - last(other))) {
+        const path = route.path.replace(/:\w+/gu, "some-id");
+        const send = (headers: Record<string, string> = {}) =>
+          route.method === RequestMethod.DELETE
+            ? browser.delete(path, { ...fromElsewhere(), ...headers })
+            : route.method === RequestMethod.PUT
+              ? browser.put(path, {}, { ...fromElsewhere(), ...headers })
+              : browser.post(path, {}, { ...fromElsewhere(), ...headers });
+        expect(await code(await send()), route.name).toBe("confirmation_required");
+        const token = await confirmation();
+        const done = await send(token);
+        if (done.status !== 204) expect(await code(done), route.name).not.toBe("confirmation_required");
+        expect(await code(await send(token)), `${route.name}, again`).toBe("confirmation_required");
+      }
+    },
+  );
 });

@@ -6,7 +6,8 @@
 // overview). `groupOf` heads each run of rows of the same group with a line of its own (the "group" slot: the server
 // of the databases below, the day of the entries below). `opened` unfolds a row onto its detail, the "detail" slot,
 // under it at full width: the row carries the button that opens it, with aria-expanded. The "footer" slot closes the
-// card, such as a legend. Patterns: Linear, Vercel, WAI-ARIA APG Table, Atlassian Statuspage.
+// card, such as a legend. `stacked`, for cells that hold sentences rather than data: on a phone, each row becomes a
+// block, the label of each column above its sentence. Patterns: Linear, Vercel, WAI-ARIA APG Table, Atlassian Statuspage.
 import { computed } from "vue";
 
 import { useTexts } from "../i18n/index.js";
@@ -27,6 +28,7 @@ const props = withDefaults(
     /** Data attributes of each row, such as the kind of an entry, which tests and styles read. */
     rowAttributes?: (row: Row) => Record<`data-${string}`, string>;
     framed?: boolean;
+    stacked?: boolean;
     /** The group of a row: a line heads each run of rows of one group. */
     groupOf?: ((row: Row) => string) | undefined;
     /** Whether a row shows its detail under it. */
@@ -94,7 +96,7 @@ const ariaSort = (key: string) =>
 
 <template>
   <div :class="['ui-table-wrap', { 'ui-table-wrap--framed': framed }]">
-    <table :class="['ui-table', { 'ui-table--framed': framed }]" v-bind="$attrs">
+    <table :class="['ui-table', { 'ui-table--framed': framed, 'ui-table--stacked': stacked }]" v-bind="$attrs">
       <caption class="visually-hidden">
         {{
           caption
@@ -132,6 +134,7 @@ const ariaSort = (key: string) =>
               v-for="column in columns"
               :key="column.key"
               :class="{ mono: column.mono, 'ui-table__end': column.align === 'end' }"
+              :data-label="stacked && !column.hideLabel ? column.label : undefined"
             >
               <slot :name="`cell-${column.key}`" :row="line.row">{{ value(line.row, column.key) }}</slot>
             </td>
@@ -267,6 +270,51 @@ const ariaSort = (key: string) =>
 
 .ui-table--framed tbody tr:last-child td {
   border-bottom: 0;
+}
+
+.ui-table--stacked td {
+  padding-block: 12px;
+  font-size: 14px;
+  line-height: 21px;
+  vertical-align: top;
+}
+
+@media (width <= 760px) {
+  .ui-table--stacked,
+  .ui-table--stacked tbody {
+    display: block;
+  }
+
+  /* Said above each cell instead. */
+  .ui-table--stacked thead {
+    display: none;
+  }
+
+  .ui-table--stacked tr {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 16px 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .ui-table--stacked td {
+    height: auto;
+    padding: 0;
+    border: 0;
+  }
+
+  .ui-table--stacked td + td::before {
+    display: block;
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 18px;
+    content: attr(data-label);
+  }
+
+  .ui-table--stacked tbody tr:hover td {
+    background: none;
+  }
 }
 
 .ui-table__footer {

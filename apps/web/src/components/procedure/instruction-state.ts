@@ -148,7 +148,7 @@ export function provideInstruction(page: Pick<ProcedurePage, "id" | "procedure" 
     // The step whose secret is asked for, as it is when asked: the answer belongs to it.
     const step = applying.value?.step ?? "";
     try {
-      const { value } = await api.procedureSecret(id.value, path, await confirmation());
+      const { value } = await api.procedureSecret(id.value, path, await confirmation("secretShown"));
       const place = "value" in path ? `${step}:value:${path.value}` : `${step}:file:${String(path.file)}`;
       revealed.value = { ...revealed.value, [place]: value };
     } catch (failure) {

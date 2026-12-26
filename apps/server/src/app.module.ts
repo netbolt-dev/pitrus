@@ -12,6 +12,8 @@ import {
 } from "./accounts/accounts.controller.js";
 import { AccountsService } from "./accounts/accounts.service.js";
 import { CeremoniesService } from "./accounts/ceremonies.service.js";
+import { PasswordAttempts } from "./accounts/password-attempts.js";
+import { PasswordsService } from "./accounts/passwords.service.js";
 import { WebAuthnService } from "./accounts/webauthn.service.js";
 import { AuditLogController } from "./audit/audit-log.controller.js";
 import { AuditLogService } from "./audit/audit-log.service.js";
@@ -22,6 +24,7 @@ import { DatabaseModule } from "./database/database.module.js";
 import { InstallationController, KeysController, PlatformKeyController } from "./keys/keys.controller.js";
 import { Confirmations } from "./keys/confirmations.js";
 import { KeyOpeningPolicy } from "./keys/key-opening-policy.js";
+import { InstallationIdentity } from "./keys/installation-identity.js";
 import { KeysService } from "./keys/keys.service.js";
 import { MonitoringController } from "./monitoring/monitoring.controller.js";
 import { defaultMonitoringPorts, MONITORING_PORTS, type MonitoringPorts } from "./monitoring/monitoring.ports.js";
@@ -41,6 +44,7 @@ import { SessionsService } from "./security/sessions.service.js";
 import { SignedInGuard } from "./security/signed-in.guard.js";
 import { SettingsController } from "./settings/settings.controller.js";
 import { SettingsService } from "./settings/settings.service.js";
+import { SettingsTrials } from "./settings/settings-trials.js";
 import { RestoreService } from "./tool-backup/restore.service.js";
 import { RestoreController, ToolBackupController } from "./tool-backup/tool-backup.controller.js";
 import { ToolBackupService } from "./tool-backup/tool-backup.service.js";
@@ -85,6 +89,8 @@ export class AppModule {
         { provide: APP_GUARD, useClass: ThrottlerGuard },
         AccountsService,
         CeremoniesService,
+        PasswordsService,
+        PasswordAttempts,
         WebAuthnService,
         SessionsService,
         KeyOpeningPolicy,
@@ -92,9 +98,11 @@ export class AppModule {
         SignedInGuard,
         AuditLogService,
         Confirmations,
+        InstallationIdentity,
         KeysService,
         PlatformKeyHolder,
         SettingsService,
+        SettingsTrials,
         { provide: RESOLVER, useValue: resolver },
         OutboundAddresses,
         RegistryService,

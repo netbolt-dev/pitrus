@@ -13,6 +13,7 @@ export {
   type AlertRequest,
   alertRequest,
   alertsDue,
+  alertTrialRequest,
   INTERFACE_ALERT_KINDS,
   type InterfaceAlertKind,
 } from "./alerts.js";

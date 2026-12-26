@@ -19,8 +19,17 @@ export type ErrorCode =
   | "passkey_refused"
   | "unknown_passkey"
   | "invalid_recovery_code"
+  | "password_refused"
+  | "totp_refused"
+  | "totp_used"
+  | "sign_in_held"
+  | "name_taken"
   | "passkey_not_found"
-  | "last_passkey"
+  | "last_sign_in_method"
+  | "password_missing"
+  | "password_signs_in"
+  | "totp_needed"
+  | "totp_missing"
   | "last_unlock_method"
   | "account_key_missing"
   | "account_key_exists"
@@ -32,7 +41,6 @@ export type ErrorCode =
   | "confirmation_required"
   | "browser_proof_required"
   | "browser_not_remembered"
-  | "settings_done"
   | "unlock_method_exists"
   | "unlock_method_missing"
   | "key_changed"
@@ -42,6 +50,14 @@ export type ErrorCode =
   | "storage_secret_missing"
   | "retention_confirmation_required"
   | "storage_unreachable"
+  | "storage_address_refused"
+  | "storage_region_refused"
+  | "storage_bucket_refused"
+  | "storage_key_refused"
+  | "storage_read_refused"
+  | "platform_address_refused"
+  | "platform_key_refused"
+  | "alert_not_sent"
   | "certificate_refused"
   | "restore_not_prepared"
   | "tool_backup_not_found"
@@ -65,6 +81,7 @@ export type ErrorCode =
   | "agent_busy"
   | "agent_not_installed"
   | "invalid_certificate"
+  | "rescue_copy_refused"
   | "wrong_signing_key"
   | "signing_key_needed"
   | "platform_key_needed"
@@ -133,8 +150,17 @@ const STATUS: Record<ErrorCode, HttpStatus> = {
   passkey_refused: HttpStatus.BAD_REQUEST,
   unknown_passkey: HttpStatus.UNAUTHORIZED,
   invalid_recovery_code: HttpStatus.UNAUTHORIZED,
+  password_refused: HttpStatus.UNAUTHORIZED,
+  totp_refused: HttpStatus.UNAUTHORIZED,
+  totp_used: HttpStatus.UNAUTHORIZED,
+  sign_in_held: HttpStatus.TOO_MANY_REQUESTS,
+  name_taken: HttpStatus.CONFLICT,
   passkey_not_found: HttpStatus.NOT_FOUND,
-  last_passkey: HttpStatus.CONFLICT,
+  last_sign_in_method: HttpStatus.CONFLICT,
+  password_missing: HttpStatus.CONFLICT,
+  password_signs_in: HttpStatus.CONFLICT,
+  totp_needed: HttpStatus.FORBIDDEN,
+  totp_missing: HttpStatus.CONFLICT,
   last_unlock_method: HttpStatus.CONFLICT,
   account_key_missing: HttpStatus.CONFLICT,
   account_key_exists: HttpStatus.CONFLICT,
@@ -146,7 +172,6 @@ const STATUS: Record<ErrorCode, HttpStatus> = {
   confirmation_required: HttpStatus.FORBIDDEN,
   browser_proof_required: HttpStatus.FORBIDDEN,
   browser_not_remembered: HttpStatus.CONFLICT,
-  settings_done: HttpStatus.CONFLICT,
   unlock_method_exists: HttpStatus.CONFLICT,
   unlock_method_missing: HttpStatus.NOT_FOUND,
   key_changed: HttpStatus.CONFLICT,
@@ -156,6 +181,14 @@ const STATUS: Record<ErrorCode, HttpStatus> = {
   storage_secret_missing: HttpStatus.BAD_REQUEST,
   retention_confirmation_required: HttpStatus.CONFLICT,
   storage_unreachable: HttpStatus.BAD_GATEWAY,
+  storage_address_refused: HttpStatus.UNPROCESSABLE_ENTITY,
+  storage_region_refused: HttpStatus.UNPROCESSABLE_ENTITY,
+  storage_bucket_refused: HttpStatus.UNPROCESSABLE_ENTITY,
+  storage_key_refused: HttpStatus.UNPROCESSABLE_ENTITY,
+  storage_read_refused: HttpStatus.UNPROCESSABLE_ENTITY,
+  platform_address_refused: HttpStatus.UNPROCESSABLE_ENTITY,
+  platform_key_refused: HttpStatus.UNPROCESSABLE_ENTITY,
+  alert_not_sent: HttpStatus.UNPROCESSABLE_ENTITY,
   certificate_refused: HttpStatus.BAD_REQUEST,
   restore_not_prepared: HttpStatus.CONFLICT,
   tool_backup_not_found: HttpStatus.NOT_FOUND,
@@ -179,6 +212,7 @@ const STATUS: Record<ErrorCode, HttpStatus> = {
   agent_busy: HttpStatus.CONFLICT,
   agent_not_installed: HttpStatus.CONFLICT,
   invalid_certificate: HttpStatus.BAD_REQUEST,
+  rescue_copy_refused: HttpStatus.BAD_REQUEST,
   wrong_signing_key: HttpStatus.BAD_REQUEST,
   signing_key_needed: HttpStatus.CONFLICT,
   platform_key_needed: HttpStatus.CONFLICT,
@@ -236,11 +270,12 @@ const STATUS: Record<ErrorCode, HttpStatus> = {
 export class ApiError extends HttpException {
   /**
    * `procedureId`: the procedure a refusal names, so that the screen leads to it (`agent_busy`). `field`: the field of
-   * the request refused (`invalid_request`), by its name alone.
+   * the request refused (`invalid_request`), by its name alone. `retryAfter`: the seconds before a name may try again
+   * (`sign_in_held`).
    */
   constructor(
     readonly code: ErrorCode,
-    readonly detail: { readonly procedureId?: string; readonly field?: string } = {},
+    readonly detail: { readonly procedureId?: string; readonly field?: string; readonly retryAfter?: number } = {},
   ) {
     super({ code, ...detail }, STATUS[code]);
   }

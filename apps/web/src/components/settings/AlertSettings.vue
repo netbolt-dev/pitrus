@@ -28,7 +28,7 @@ async function save(): Promise<void> {
   try {
     await api.setAlertChannel(
       { format: format.value, ...(address === "" ? {} : { url: address }) },
-      await confirmation(),
+      await confirmation("alerts"),
     );
     url.value?.clear();
     saved.value = true;

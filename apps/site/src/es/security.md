@@ -1,5 +1,5 @@
 ---
-sourceHash: 4be7ace098726a2c
+sourceHash: 282f3cae59a61f37
 description: Cómo protege Pitrus las copias de sus bases de datos PostgreSQL, contra qué no protege, cómo informar de una vulnerabilidad y cómo verificar una versión.
 ---
 
@@ -23,11 +23,13 @@ Esta página resume cómo protege las copias y cómo informar de una vulnerabili
   acepta esa cuenta desde todas las redes en las que está su contenedor, y desde fuera cuando su puerto está publicado.
 - **Una copia no puede ejecutar comandos.** Una restauración nunca ejecuta un comando que traiga una copia: la base de
   datos restaurada toma sus ajustes de arranque solo de Dokploy.
-- **Inicio de sesión con llave de acceso**, por HTTPS, o con uno de los códigos de recuperación que recibe cada
-  administrador, cada uno utilizable una sola vez. Todo cambio de las claves o de un ajuste secreto vuelve a pedir su
-  llave de acceso, incluso con la sesión iniciada.
+- **El inicio de sesión que usted elige**, por HTTPS: una llave de acceso, que Pitrus recomienda, o una contraseña, con
+  o sin código TOTP. Cada opción muestra contra qué protege. Su contraseña nunca sale de su navegador. Todo cambio de
+  las claves o de un ajuste secreto vuelve a pedir su inicio de sesión, incluso con la sesión iniciada.
+- **Un solo archivo de rescate** vuelve a iniciar su sesión y a abrir sus copias si pierde todo lo demás: guárdelo lejos
+  del servidor.
 - **Simple o estricto, usted elige.** En el nivel simple, iniciar sesión abre sus claves, y su navegador las recuerda
-  durante un tiempo. En el nivel estricto, su llave de acceso se pide en cada operación. El
+  durante un tiempo. En el nivel estricto, su inicio de sesión se pide en cada restauración y en cada protección. El
   [modelo de seguridad](/guides/security-model#simple-or-strict) indica lo que podría hacer un ladrón en cada uno.
 - **El historial en el bucket.** Deje que las reglas de ciclo de vida del bucket eliminen las copias antiguas, y dé a
   Pitrus claves que no puedan eliminar: Pitrus indica las reglas y la política de las claves, comprueba lo que puede

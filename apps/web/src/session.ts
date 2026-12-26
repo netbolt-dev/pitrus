@@ -1,8 +1,9 @@
-import { reactive } from "vue";
+import { computed, reactive } from "vue";
 
 import { api, ApiFailure, type Installation, type Session, type Status } from "./api.js";
 import { endVisit } from "./first-visit.js";
 import { forgetVault, setBound, vaultState } from "./keys/browser-vault.js";
+import { endRecovery } from "./keys/recovered.js";
 import { manualDraft } from "./procedures/manual-draft.js";
 
 /**
@@ -21,6 +22,9 @@ export const state = reactive<{
   installation: undefined,
   sessionEnded: false,
 });
+
+/** The platform Pitrus drives, by its name: the screens name it, and nothing else of it. */
+export const platformName = computed(() => state.installation?.platform ?? state.status?.platform ?? "");
 
 /** The account the draft of manual mode was entered under. */
 let draftOwner: string | undefined;
@@ -52,7 +56,10 @@ export async function refresh(): Promise<void> {
     manualDraft.value = undefined;
     draftOwner = state.session?.account.id;
   }
-  if (state.session === undefined) endVisit();
+  if (state.session === undefined) {
+    endVisit();
+    endRecovery();
+  }
   state.installation = state.session === undefined ? undefined : await api.installation();
   const remembered = state.installation?.remembered === true;
   setBound(remembered);

@@ -5,8 +5,15 @@ import { fr } from "../src/i18n/fr.ts";
 import type { Messages } from "../src/i18n/messages.ts";
 import { expectAccessible } from "./accessibility.ts";
 import { addAuthenticator } from "./authenticator.ts";
-import { languageOf, PLATFORM_KEY, portOf } from "./settings.ts";
-import { chooseFiveMinutesAgo, chooseInRowMenu, confirmProtection, firstVisit, protectNext } from "./steps.ts";
+import { languageOf, portOf } from "./settings.ts";
+import {
+  chooseFiveMinutesAgo,
+  chooseInRowMenu,
+  confirmProtection,
+  firstVisit,
+  handKeyOver,
+  protectNext,
+} from "./steps.ts";
 
 // The switchovers of a restored database (docs/adr/0037), against the development entry of the server
 // (apps/server/src/e2e.ts): a fake platform, a bucket in memory, a fake agent. `orders` is protected with a sealed key,
@@ -133,25 +140,7 @@ async function confirmByName(confirmLabel: string, slowReload = false): Promise<
 test("protects `orders` with a sealed key, then restores it to a minute", async () => {
   test.setTimeout(120_000);
   await firstVisit(page, m);
-
-  await page.goto("/settings");
-  await page.getByLabel(m.settings.endpoint, { exact: true }).fill("https://storage.example.invalid");
-  await page.getByLabel(m.settings.region, { exact: true }).fill("test-region");
-  await page.getByLabel(m.settings.bucket, { exact: true }).fill("test-bucket");
-  await page.getByLabel(m.settings.prefix, { exact: true }).fill("pitrus-e2e");
-  await page.getByLabel(m.settings.accessKeyId, { exact: true }).fill("e2e-access-key-id");
-  await page.getByLabel(m.settings.secretAccessKey).fill("e2e-storage-secret-0123456789");
-  await page.getByLabel(m.settings.retentionLifecycle).check();
-  await page.getByRole("button", { name: m.settings.saveStorage }).click();
-  await expect(page.locator("#storage").getByRole("status")).toHaveText(m.settings.saved);
-  const access = page.locator("#access");
-  await access.getByLabel(m.settings.modeSealed).check();
-  await access.getByLabel(format(m.settings.panelLabel, { platform: "Dokploy" })).fill("https://panel.example.invalid");
-  await access.getByRole("button", { name: m.settings.saveAccess }).click();
-  await access.getByLabel(m.settings.keyLabel).fill(PLATFORM_KEY);
-  await access.getByRole("button", { name: m.settings.sealKey }).click();
-  await access.getByRole("button", { name: m.settings.unlockAndHandOver }).click();
-  await expect(page.getByTestId("platform-key-held")).not.toHaveText(m.settings.notHeld);
+  await handKeyOver(page, m);
 
   await page.getByRole("navigation", { name: m.nav.label }).getByRole("link", { name: m.nav.databases }).click();
   await page

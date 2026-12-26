@@ -11,6 +11,7 @@ import {
   UiConfirmDialog,
   UiDialog,
   UiEmptyState,
+  UiLevel,
   UiPopover,
   UiProgress,
   UiProperties,
@@ -22,6 +23,7 @@ import {
   UiSkeleton,
   UiSpinner,
   UiStatus,
+  UiTable,
   UiTag,
   UiTooltip,
 } from "../kit/index.js";
@@ -39,6 +41,16 @@ const EXACT = "2026-12-20 14:32:00 UTC";
 const ADMINISTRATORS: ChoiceOption[] = ["Ada", "Grace", "Linus"].map((name) => ({ value: name, label: name }));
 
 const dialog = ref(false);
+const wideDialog = ref(false);
+/** Two ways to restore, side by side: sentences, which stack on a phone. */
+const compared = computed(() => [
+  { key: "what", label: t("demo.what") },
+  { key: "nextTo", label: t("demo.nextTo") },
+  { key: "inPlace", label: t("demo.inPlace") },
+]);
+const comparison = computed(() => [
+  { what: t("demo.restore"), nextTo: t("demo.nextToHint"), inPlace: t("demo.inPlaceHint") },
+]);
 const confirming = ref(false);
 const panel = ref(false);
 const sheet = ref(false);
@@ -78,6 +90,18 @@ function confirmed(): void {
           <UiButton variant="ghost" @click="dialog = false">{{ t("demo.cancel") }}</UiButton>
           <UiButton variant="primary" @click="dialog = false">{{ t("demo.save") }}</UiButton>
         </template>
+      </UiDialog>
+      <UiDialog v-model:open="wideDialog" wide :title="t('demo.wideTitle')">
+        <template #trigger>
+          <UiButton>{{ t("demo.openWide") }}</UiButton>
+        </template>
+        <UiTable
+          stacked
+          :caption="t('demo.wideTitle')"
+          :columns="compared"
+          :rows="comparison"
+          :row-key="(row) => row.what"
+        />
       </UiDialog>
     </div>
 
@@ -161,6 +185,12 @@ function confirmed(): void {
     </p>
 
     <UiProgress v-else-if="page === 'progress'" :label="t('demo.uploading')" :value="62" :remaining="remaining" />
+
+    <template v-else-if="page === 'level'">
+      <UiLevel :label="t('demo.levelLabel')" :word="t('demo.levelHigh')" :level="3" />
+      <UiLevel :label="t('demo.levelLabel')" :word="t('demo.levelMiddle')" :level="2" />
+      <UiLevel :label="t('demo.levelLabel')" :word="t('demo.levelLow')" :level="1" />
+    </template>
 
     <div v-else-if="page === 'spinner'" class="demo-row">
       <UiSpinner :label="t('demo.loading')" />

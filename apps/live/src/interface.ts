@@ -8,6 +8,7 @@ import { expect as expectPage, type Page } from "@playwright/test";
 import type { LiveClient, TestBucket } from "./access.js";
 import { applyByHand, type ShownStep, tellByHand, type Workplace } from "./by-hand.js";
 import { record, sleep, text } from "./dokploy.js";
+import { ONCE_CONFIRMED, type PasswordHolder } from "./sign-in.js";
 
 export type Mode = "sealed" | "disposable" | "manual";
 
@@ -18,26 +19,52 @@ export type StorageSettings = TestBucket & { readonly prefix: string };
 export const T = {
   setupToken: "Setup token",
   setupName: "Your name",
-  setupSubmit: "Create the account with a passkey",
+  setupStart: "Start",
+  setupSubmit: "Create my passkey",
+  /** The first visit, after the account (docs/adr/0057). */
+  visit: {
+    storage: "Where to keep your backups?",
+    endpoint: "Address of the storage",
+    bucket: "Name of the bucket",
+    accessKeyId: "Key ID",
+    secretAccessKey: "Secret key",
+    advanced: "Advanced settings, optional: region, folder, old backups",
+    prefix: "Folder in the bucket",
+    check: "Check and continue",
+    modes: { sealed: "With a key it keeps", disposable: "With a single-use key", manual: "Without a key, by hand" },
+    panel: "Address of Dokploy",
+    apiKey: "API key of Dokploy",
+    skipAlerts: "Skip this step",
+    done: "Pitrus is ready",
+    totp: "Password + TOTP",
+    password: "Password",
+    again: "Type it again",
+    setUpTotp: "Set up the TOTP",
+    code: "Six-digit code",
+    create: "Create my account",
+  },
+  /** The window that asks for the sign-in again, and the way back with the rescue file. */
+  confirm: { password: "Current password", code: "TOTP code", submit: "Confirm" },
+  recover: {
+    lost: "I cannot sign in",
+    useFile: "Use my rescue file",
+    file: "Your rescue file",
+    submit: "Get back in",
+    way: "Choose your new sign-in",
+    done: "You are back in",
+    remove: "Remove",
+  },
+  newPlatformKey: "New API key",
+  sealPlatformKey: "Seal this key",
+  platformKeySealed: "A key is sealed",
+  keyOpeningStrict: "At each restore and each protection",
+  keyOpeningSave: "Save this choice",
   rescueDownload: "Download the rescue file",
   rescueSaved: "I have kept this file off this server",
   rescueContinue: "Continue",
-  settingsLater: "Later",
   overview: "Overview",
-  endpoint: "Endpoint address",
   region: "Region",
-  bucket: "Bucket",
-  prefix: "Prefix of this installation",
-  accessKeyId: "Access key ID",
-  secretAccessKey: "Secret access key",
-  saveStorage: "Save the storage",
   saved: "Saved.",
-  modes: { sealed: "Sealed key", disposable: "Disposable key", manual: "By hand" },
-  panel: "Address of the Dokploy panel",
-  saveAccess: "Save the access",
-  apiKey: "New API key",
-  sealKey: "Seal this key",
-  keySealed: "A key is sealed",
   unlockAndHandOver: "Open my keys for 15 minutes",
   disposableKey: "Disposable API key",
   handOver: "Hand over this key",
@@ -143,50 +170,109 @@ export const FR: ProcedureTexts = {
 };
 
 /**
- * The first visit: the account, its keys protected by the passkey, and the rescue file. The first settings are left
- * for later, each trial entering its own (`settle`): the installation then stays at the strict level (docs/adr/0054),
- * where a procedure goes on to the next one only when the person asks for it.
+ * The first step of the first visit (docs/adr/0057): the account, its keys protected by its passkey, or by a password
+ * with its TOTP, which then answers each confirmation the page asks for.
  */
-export async function firstVisit(page: Page, setupToken: string): Promise<void> {
+export async function firstVisit(page: Page, setupToken: string, holder?: PasswordHolder): Promise<void> {
   await page.goto("/setup");
-  await page.getByLabel(T.setupToken).fill(setupToken);
+  await page.getByRole("link", { name: T.setupStart, exact: true }).click();
+  await page.getByLabel(T.setupToken, { exact: true }).fill(setupToken);
   await page.getByLabel(T.setupName).fill("Trial person");
-  await page.getByRole("button", { name: T.setupSubmit }).click();
-  await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: T.rescueDownload }).click()]);
-  await page.getByLabel(T.rescueSaved).check();
-  await page.getByRole("button", { name: T.rescueContinue }).click();
-  await page.getByRole("button", { name: T.settingsLater }).click();
-  await expectPage(page.getByRole("heading", { name: T.overview })).toBeVisible({ timeout: 30_000 });
+  if (holder === undefined) {
+    await page.getByRole("button", { name: T.setupSubmit }).click();
+  } else {
+    await page.getByRole("radio", { name: T.visit.totp }).check();
+    await page.getByLabel(T.visit.password, { exact: true }).fill(holder.password.reveal());
+    await page.getByLabel(T.visit.again, { exact: true }).fill(holder.password.reveal());
+    await page.getByRole("button", { name: T.visit.setUpTotp }).click();
+    holder.takeKey((await page.getByTestId("totp-secret").textContent()) ?? "");
+    await page.getByLabel(T.visit.code).fill(await holder.code());
+    await page.getByRole("button", { name: T.visit.create, exact: true }).click();
+    holder.answerOn(page, T.confirm);
+  }
+  await expectPage(page.getByRole("heading", { name: T.visit.storage })).toBeVisible({ timeout: 30_000 });
 }
 
-/** The storage, in the step's folder of the test bucket, and the access to Dokploy. */
+/**
+ * The steps that follow: the storage, in the step's folder of the test bucket, which Pitrus tries before it saves it;
+ * the access to Dokploy, its key tried too; the rescue file; the alerts, left for later. Then the strict level
+ * (docs/adr/0054), where a procedure goes on to the next one only when the person asks for it. Gives the text of the
+ * rescue file, which opens everything: never to be logged.
+ */
 export async function settle(
   page: Page,
   mode: Mode,
   storage: StorageSettings,
   panel: string,
   memberKey: Secret,
-): Promise<void> {
-  const bucket = storage;
-  await page.goto("/settings");
-  await page.getByLabel(T.endpoint, { exact: true }).fill(bucket.endpoint);
-  await page.getByLabel(T.region, { exact: true }).fill(bucket.region);
-  await page.getByLabel(T.bucket, { exact: true }).fill(bucket.bucket);
-  await page.getByLabel(T.prefix, { exact: true }).fill(storage.prefix);
-  await page.getByLabel(T.accessKeyId, { exact: true }).fill(bucket.accessKey.reveal());
-  await page.getByLabel(T.secretAccessKey).fill(bucket.secretKey.reveal());
-  await page.getByRole("button", { name: T.saveStorage }).click();
-  await expectPage(page.locator("#storage").getByText(T.saved)).toBeVisible({ timeout: 30_000 });
-  const accessSection = page.locator("#access");
-  await accessSection.getByLabel(T.modes[mode]).check();
-  if (mode !== "manual") await accessSection.getByLabel(T.panel).fill(panel);
-  await accessSection.getByRole("button", { name: T.saveAccess }).click();
-  await expectPage(accessSection.getByText(T.saved)).toBeVisible({ timeout: 30_000 });
-  if (mode === "sealed") {
-    await accessSection.getByLabel(T.apiKey).fill(memberKey.reveal());
-    await accessSection.getByRole("button", { name: T.sealKey }).click();
-    await expectPage(page.getByTestId("platform-key-state")).toHaveText(T.keySealed, { timeout: 30_000 });
+): Promise<Secret> {
+  const patient = { timeout: 30_000 };
+  await page.goto("/visit/storage");
+  await page.getByLabel(T.visit.endpoint).fill(storage.endpoint);
+  await page.getByLabel(T.visit.bucket).fill(storage.bucket);
+  await page.getByLabel(T.visit.accessKeyId).fill(storage.accessKey.reveal());
+  await page.getByLabel(T.visit.secretAccessKey, { exact: true }).fill(storage.secretKey.reveal());
+  await page.getByRole("button", { name: T.visit.advanced }).click();
+  await page.getByLabel(T.region, { exact: true }).fill(storage.region);
+  await page.getByLabel(T.visit.prefix).fill(storage.prefix);
+  await page.getByRole("button", { name: T.visit.check }).click();
+
+  await page.getByRole("radio", { name: T.visit.modes[mode] }).check(patient);
+  if (mode !== "manual") await page.getByLabel(T.visit.panel, { exact: true }).fill(panel);
+  if (mode === "sealed") await page.getByLabel(T.visit.apiKey, { exact: true }).fill(memberKey.reveal());
+  await page.getByRole("button", { name: mode === "sealed" ? T.visit.check : T.rescueContinue }).click();
+
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("button", { name: T.rescueDownload }).click(),
+  ]);
+  const chunks: Buffer[] = [];
+  for await (const chunk of await download.createReadStream()) chunks.push(chunk as Buffer);
+  await page.getByLabel(T.rescueSaved).check();
+  await page.getByRole("button", { name: T.rescueContinue }).click();
+  await page.getByRole("link", { name: T.visit.skipAlerts }).click(patient);
+  await expectPage(page.getByRole("heading", { name: T.visit.done })).toBeVisible(patient);
+
+  await page.goto("/settings/security");
+  const opening = page.locator("#key-opening");
+  await opening.getByLabel(T.keyOpeningStrict, { exact: true }).check();
+  await opening.getByRole("button", { name: T.keyOpeningSave, exact: true }).click();
+  await expectPage(opening.getByRole("status")).toHaveText(T.saved, ONCE_CONFIRMED);
+  return Secret.of(Buffer.concat(chunks).toString("utf8"));
+}
+
+/**
+ * The way back of a person who lost everything but the rescue file (docs/adr/0057): signed out, no way in left, the
+ * file signs them in, a new passkey is made, and the former one, if any, is removed. The key of Dokploy is not in the
+ * file: it is given again, in the mode that keeps one.
+ */
+export async function comeBack(page: Page, mode: Mode, file: Secret, memberKey: Secret): Promise<void> {
+  const patient = { timeout: 30_000 };
+  await page.context().clearCookies();
+  await page.goto("/sign-in");
+  await page.getByRole("link", { name: T.recover.lost }).click();
+  await page.getByRole("link", { name: T.recover.useFile }).click();
+  await page.getByLabel(T.recover.file, { exact: true }).setInputFiles({
+    name: "pitrus-rescue.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from(file.reveal()),
+  });
+  await page.getByRole("button", { name: T.recover.submit }).click();
+  await expectPage(page.getByRole("heading", { name: T.recover.way })).toBeVisible(patient);
+  await page.getByRole("button", { name: T.setupSubmit }).click();
+  await expectPage(page.getByRole("heading", { name: T.recover.done })).toBeVisible(patient);
+  const former = page.getByTestId("former-way");
+  if ((await former.count()) > 0) {
+    await former.getByRole("button", { name: T.recover.remove }).click();
+    await expectPage(former).toHaveCount(0, patient);
   }
+  if (mode !== "sealed") return;
+  await expectPage(page.getByTestId("platform-key-left")).toBeVisible(patient);
+  await page.goto("/settings");
+  const access = page.locator("#access");
+  await access.getByLabel(T.newPlatformKey, { exact: true }).fill(memberKey.reveal());
+  await access.getByRole("button", { name: T.sealPlatformKey }).click();
+  await expectPage(page.getByTestId("platform-key-state")).toHaveText(T.platformKeySealed, patient);
 }
 
 /**
@@ -199,7 +285,7 @@ export async function setAlertChannel(page: Page, url: string): Promise<void> {
   await section.getByLabel(T.alertJson, { exact: true }).check();
   await section.getByLabel(T.alertUrl, { exact: true }).fill(url);
   await section.getByRole("button", { name: T.saveAlert }).click();
-  await expectPage(section.getByText(T.saved)).toBeVisible({ timeout: 30_000 });
+  await expectPage(section.getByText(T.saved)).toBeVisible(ONCE_CONFIRMED);
 }
 
 /** Hands the platform key over to the server for the next procedure, in the modes with a key. */
@@ -217,7 +303,7 @@ export async function handOverKey(
   const handedOver = page.waitForResponse(
     (response) =>
       new URL(response.url()).pathname === "/api/platform-key/handover" && response.request().method() === "POST",
-    { timeout: 60_000 },
+    ONCE_CONFIRMED,
   );
   if (mode === "disposable") {
     if (disposable === undefined) throw new Error("No disposable key was created.");
@@ -371,7 +457,7 @@ export async function finishProcedure(
     readonly handOver?: () => Promise<void>;
   } = {},
 ): Promise<void> {
-  await expectPage(page).toHaveURL(/\/procedures\/[^/]+$/u, { timeout: 30_000 });
+  await expectPage(page).toHaveURL(/\/procedures\/[^/]+$/u, ONCE_CONFIRMED);
   const procedure = new URL(page.url()).pathname.split("/").at(-1) ?? "";
   const state = page.getByTestId("procedure-state");
   const deadline = Date.now() + 1_800_000;
@@ -487,7 +573,7 @@ export async function finishProcedure(
     if (await signingKey.isVisible()) {
       console.log(`${what}: the agent's key handed over again`);
       await signingKey.click();
-      await expectPage(signingKey).toBeHidden({ timeout: 60_000 });
+      await expectPage(signingKey).toBeHidden(ONCE_CONFIRMED);
       continue;
     }
     const confirmSwitchover = page.getByTestId("switchover-confirm");

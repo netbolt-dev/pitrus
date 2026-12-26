@@ -38,7 +38,7 @@ import { MONITORING_PORTS, type MonitoringPorts } from "../monitoring/monitoring
 import { OutboundAddresses } from "../outbound/outbound-addresses.js";
 import { ProceduresService } from "../procedures/procedures.service.js";
 import { ApiError } from "../security/api-error.js";
-import type { StorageAccess } from "../settings/settings.service.js";
+import type { StorageAccess } from "../settings/settings.js";
 import type { Storage } from "../settings/settings.js";
 import { type NewInterfaceKey, ToolBackupService } from "./tool-backup.service.js";
 import { appliedMigrations, knownMigrations, privateFolder } from "./tool-data-file.js";

@@ -71,7 +71,7 @@ async function save(deletionConfirmation?: string[]): Promise<void> {
         ...(secretAccessKey === "" ? {} : { secretAccessKey }),
         ...(deletionConfirmation === undefined ? {} : { deletionConfirmation }),
       },
-      await confirmation(),
+      await confirmation("storage"),
     );
     secret.value?.clear();
     confirming.value = false;

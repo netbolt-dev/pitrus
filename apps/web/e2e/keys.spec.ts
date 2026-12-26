@@ -1,4 +1,4 @@
-import { type BrowserContext, expect, type Page, test } from "@playwright/test";
+import { type BrowserContext, expect, type Locator, type Page, test } from "@playwright/test";
 
 import { ageStreamEncryption } from "@pitrus/core";
 
@@ -13,10 +13,15 @@ import { addAuthenticator, withholdPrf } from "./authenticator.ts";
 import { languageOf, portOf } from "./settings.ts";
 import {
   cancelPassphraseOver,
+  openMore,
   createFirstAccount,
   finishRescueFile,
-  leaveFirstSettings,
+  downloadRescueFile,
+  goStrict,
+  saveVisitPlatform,
+  saveVisitStorage,
   setPassphrase,
+  skipAlerts,
 } from "./steps.ts";
 
 // The keys of an installation (docs/adr/0011): the master key made and downloaded on the first visit, then kept sealed
@@ -71,9 +76,10 @@ async function watched(context: BrowserContext): Promise<Page> {
 }
 
 async function saveRecoveryCodes(target: Page): Promise<void> {
-  await expect(target.getByTestId("recovery-codes").locator("code")).toHaveCount(10);
-  await target.getByLabel(m.recoveryCodes.confirm).check();
-  await target.getByRole("button", { name: m.recoveryCodes.continue }).click();
+  await expect(target.getByRole("heading", { name: m.visit.codes.title })).toBeVisible();
+  await target.getByRole("button", { name: m.visit.codes.download }).click();
+  await target.getByLabel(m.visit.codes.confirm).check();
+  await target.getByRole("button", { name: m.visit.codes.enter }).click();
 }
 
 async function openSettings(target: Page): Promise<void> {
@@ -105,41 +111,44 @@ test("on the first visit, seals the keys with the passkey, then has the rescue f
   // the default 30 s.
   test.slow();
   await createFirstAccount(page, m);
+  await saveVisitStorage(page, m, { secretAccessKey: STORAGE_SECRET });
+  await saveVisitPlatform(page, m, "manual");
   await expectAccessible(page);
-  // Until the rescue file is kept, every page leads to it. A reload loses the codes made with the account: the file
-  // takes new ones, once the passkey confirmed.
+  // Until the rescue file is kept, every page leads to what is missing. A page closed loses the file: the next one
+  // takes new codes, once the account confirmed.
+  const lost = await downloadRescueFile(page, m);
   await page.goto("/audit-log");
-  await expect(page).toHaveURL(/\/keys\/rescue-file$/u);
+  await expect(page).toHaveURL(/\/visit$/u);
+  await page.goto("/visit/rescue-file");
   await expect(page.getByTestId("new-codes")).toBeVisible();
-  await expect(page.getByRole("button", { name: m.rescueFile.continue })).toBeDisabled();
-  await page.getByRole("button", { name: m.rescueFile.options }).click();
-  const publicKey = (await page.getByTestId("master-public-key").textContent()) ?? "";
+  await expect(page.getByRole("button", { name: m.visit.continue })).toBeDisabled();
   await expectAccessible(page);
   const file = await finishRescueFile(page, m);
   masterKeyFile = file.text;
-  expect(new Set(file.recoveryCodes).size).toBe(10);
+  expect(new Set([...lost.recoveryCodes, ...file.recoveryCodes]).size).toBe(20);
 
   // All but the key is in comments, as age-keygen writes them: age reads the file as it is.
   const lines = masterKeyFile.trimEnd().split("\n");
   expect(lines.filter((line) => !line.startsWith("#"))).toEqual([expect.stringMatching(/^AGE-SECRET-KEY-PQ-1\w+$/u)]);
-  expect(lines).toContain(`# public key: ${publicKey}`);
-  await expectAccessible(page);
-  await leaveFirstSettings(page, m);
-  await page.goto("/keys/rescue-file");
+  await skipAlerts(page, m);
+  await page.goto("/visit/rescue-file");
   await expect(page).toHaveURL(/\/$/u);
+  await goStrict(page, m);
+  const { masterKey } = (await (await page.request.get("/api/keys")).json()) as { masterKey: { publicKey: string } };
+  expect(lines).toContain(`# public key: ${masterKey.publicKey}`);
+  await page.goto("/");
 });
 
 test("lists the next steps, and saves the storage and the alert channel without ever showing their secrets", async () => {
   // A long journey, and a check of the key that waits for the storage's last attempt: under the load of a whole
   // `pnpm e2e`, more than the default 30 s.
   test.slow();
-  // Nothing set yet: the steps left lead to the page that asks for all of them at once.
+  // The visit saved the storage and the access: the alert channel is left, among the three.
   const steps = page.getByTestId("next-steps");
   await expect(steps.getByRole("listitem")).toHaveCount(3);
-  await steps.getByRole("link", { name: m.overview.nextStorage }).click();
-  await expect(page).toHaveURL(/\/first-settings$/u);
-  await leaveFirstSettings(page, m);
-  await openSettings(page);
+  await expect(steps.getByText(m.kit.stepDone)).toHaveCount(2);
+  await steps.getByRole("link", { name: m.overview.nextAlert }).click();
+  await expect(page).toHaveURL(/\/settings#alerts$/u);
 
   await page.getByLabel(m.settings.endpoint, { exact: true }).fill("https://storage.example.invalid");
   await page.getByLabel(m.settings.region, { exact: true }).fill("Not A Region");
@@ -397,24 +406,24 @@ test("an administrator whose passkey has no PRF protects the keys with a passphr
 
   await guest.goto(link);
   await guest.getByLabel(m.setup.nameLabel).fill("Grace Hopper");
-  await guest.getByRole("button", { name: m.invitation.submit }).click();
-  // The passphrase is asked in place, with the reason.
-  await expect(guest.getByRole("status").filter({ hasText: m.keySetup.noPrf })).toBeVisible();
+  await guest.getByRole("button", { name: m.visit.account.createPasskey }).click();
+  // The password of the backups is asked for in place, with the reason.
+  await expect(guest.getByRole("heading", { name: m.visit.backupPassword.title })).toBeVisible();
+  await expect(guest.getByText(m.visit.backupPassword.whyText)).toBeVisible();
+  await expectAccessible(guest);
 
-  const first = guest.getByLabel(m.keySetup.passphraseLabel).and(guest.locator("input")).first();
-  const second = guest.getByLabel(m.keySetup.confirmLabel);
-  const submit = guest.getByRole("button", { name: m.keySetup.passphraseSubmit });
-  // What the passphrase must meet is checked as it is typed: the button waits for both criteria.
+  const first = guest.getByLabel(m.visit.backupPassword.label, { exact: true });
+  const second = guest.getByLabel(m.visit.account.again, { exact: true });
+  const submit = guest.getByRole("button", { name: m.visit.continue });
+  // What is wrong with the password is said under its field, before anything is sent.
   await first.fill("too short");
   await second.fill("too short");
-  await expect(guest.getByText(m.keySetup.criterionLength)).toContainText(m.kit.criterionMissing);
-  await expect(submit).toBeDisabled();
+  await submit.click();
+  await expect(guest.getByText(format(m.errors.password_too_short, { count: "9" }))).toBeVisible();
   await first.fill(PASSPHRASE);
   await second.fill(`${PASSPHRASE}!`);
-  await expect(guest.getByText(m.keySetup.criterionLength)).toContainText(m.kit.criterionMet);
-  await expect(guest.getByText(m.keySetup.criterionSame)).toContainText(m.kit.criterionMissing);
-  await expect(submit).toBeDisabled();
-  await first.fill(PASSPHRASE);
+  await submit.click();
+  await expect(guest.getByText(m.errors.passwords_differ)).toBeVisible();
   await second.fill(PASSPHRASE);
   await submit.click();
   await saveRecoveryCodes(guest);
@@ -422,8 +431,14 @@ test("an administrator whose passkey has no PRF protects the keys with a passphr
   await expect(guest.getByRole("heading", { name: m.overview.title })).toBeVisible();
 });
 
+/** What says, in the row of an administrator, that the backups are open to them. */
+const opened = (row: Locator) => row.getByText(m.administrators.backupsOpen, { exact: true });
+
 async function ownFingerprint(target: Page): Promise<string> {
   await target.getByTestId("account-link").click();
+  // First thing on the page of an account the backups are closed to; folded at its end otherwise.
+  await expect(target.getByTestId("change-ways")).toBeVisible();
+  if (!(await target.getByTestId("own-fingerprint").isVisible())) await openMore(target, m);
   const shown = target.getByTestId("own-fingerprint");
   await expect(shown).toHaveText(/^[0-9a-f]{4}( [0-9a-f]{4}){4}$/u);
   return (await shown.textContent()) ?? "";
@@ -456,7 +471,7 @@ test("asks for the passphrase in front of the window that shares the keys, and s
   await dialog.getByRole("button", { name: m.kit.cancel }).click();
   await expect(dialog).toBeHidden();
   await page.reload();
-  await expect(grace).not.toContainText(m.administrators.holdsMasterKey);
+  await expect(opened(grace)).toHaveCount(0);
 });
 
 test("shares the keys with the new administrator, who unlocks them with the passphrase", async () => {
@@ -465,11 +480,11 @@ test("shares the keys with the new administrator, who unlocks them with the pass
   // Grace's new key is shown to Ada on every page until she vouches for it.
   await expect(page.getByTestId("unconfirmed-key")).toContainText("Grace Hopper");
   const grace = page.getByTestId("administrator-Grace Hopper");
-  await expect(grace).not.toContainText(m.administrators.holdsMasterKey);
-  await expect(page.getByTestId("administrator-Ada Lovelace")).toContainText(m.administrators.holdsMasterKey);
+  await expect(opened(grace)).toHaveCount(0);
+  await expect(opened(page.getByTestId("administrator-Ada Lovelace"))).toBeVisible();
   await shareWithGrace(fingerprint);
   await expect(grace).toContainText(m.administrators.shared);
-  await expect(grace).toContainText(m.administrators.holdsMasterKey);
+  await expect(opened(grace)).toBeVisible();
   await expect(grace).toContainText(format(m.administrators.holdsPlatformKey, { platform: "Dokploy" }));
   await expect(grace.getByRole("button", { name: m.administrators.verify })).toBeHidden();
   await expect(grace.getByRole("button", { name: m.administrators.share })).toBeHidden();
@@ -510,11 +525,15 @@ test("a cancelled passphrase unlocks nothing", async () => {
 
 test("asks for the current passphrase in front of the window that changes it", async () => {
   await guest.getByTestId("account-link").click();
-  await guest.getByRole("button", { name: m.account.changePassphrase }).click();
-  const dialog = guest.getByRole("dialog", { name: m.keySetup.passphraseTitle });
-  await dialog.getByLabel(m.keySetup.passphraseLabel).first().fill(PASSPHRASE);
-  await dialog.getByLabel(m.keySetup.confirmLabel).fill(PASSPHRASE);
-  await dialog.getByRole("button", { name: m.account.passphraseSubmit }).click();
+  await guest.getByTestId("passphrase-state").waitFor();
+  await guest
+    .locator("section", { has: guest.getByTestId("passphrase-state") })
+    .getByRole("button", { name: m.security.backupPasswordChange, exact: true })
+    .click();
+  const dialog = guest.getByRole("dialog", { name: m.security.backupPasswordTitle });
+  await dialog.getByLabel(m.security.backupPassword, { exact: true }).fill(PASSPHRASE);
+  await dialog.getByLabel(m.visit.account.again, { exact: true }).fill(PASSPHRASE);
+  await dialog.getByRole("button", { name: m.security.backupPasswordSave }).click();
   await cancelPassphraseOver(guest, m, dialog, "button");
   await dialog.getByRole("button", { name: m.kit.cancel }).click();
   await expect(dialog).toBeHidden();
@@ -551,24 +570,25 @@ test("a stolen session changes no key, and a replaced account key receives nothi
   // Through the interface, adding a passkey asks first for one of Grace's, which this browser does not have.
   const stolen = await thief.newPage();
   await addAuthenticator(stolen, { prf: true });
-  await stolen.goto("/account");
-  await stolen.getByRole("button", { name: m.account.addPasskey }).click();
+  await stolen.goto("/settings/security/ways/add");
+  await stolen.getByRole("button", { name: m.security.adding.createPasskey }).click();
   await expect(stolen.getByRole("alert")).toHaveText(m.errors.passkey_cancelled);
-  await expect(stolen.getByTestId("passphrase-state")).toHaveText(m.account.passphraseSet);
+  await stolen.goto("/settings/security/ways");
+  await expect(stolen.getByTestId("passkey")).toHaveCount(1);
 
   // Grace herself replaces her account key: the other sessions of her account close, the stolen one with them.
   const before = await ownFingerprint(guest);
-  await guest.getByRole("button", { name: m.account.resetOpen }).click();
-  const fields = guest.getByRole("alertdialog", { name: m.account.resetDialogTitle });
-  await fields.getByLabel(format(m.kit.typeToConfirm, { name: m.account.resetWord })).fill(m.account.resetWord);
-  const reset = fields.getByRole("button", { name: m.account.reset, exact: true });
+  await guest.getByRole("button", { name: m.security.resetOpen }).click();
+  const fields = guest.getByRole("alertdialog", { name: m.security.resetTitle });
+  await fields.getByLabel(format(m.kit.typeToConfirm, { name: m.security.resetWord })).fill(m.security.resetWord);
+  const reset = fields.getByRole("button", { name: m.security.resetConfirm, exact: true });
   await reset.click();
   // Her passkey has no PRF: the new key is sealed with a new passphrase.
   await expect(fields.getByRole("alert")).toHaveText(m.errors.prf_unavailable);
-  await fields.getByLabel(m.keySetup.passphraseLabel).first().fill(NEW_PASSPHRASE);
-  await fields.getByLabel(m.keySetup.confirmLabel).fill(NEW_PASSPHRASE);
+  await fields.getByLabel(m.security.backupPassword, { exact: true }).fill(NEW_PASSPHRASE);
+  await fields.getByLabel(m.visit.account.again, { exact: true }).fill(NEW_PASSPHRASE);
   await reset.click();
-  await expect(guest.getByText(m.account.resetDone)).toBeVisible();
+  await expect(guest.getByText(m.security.resetDone)).toBeVisible();
   const after = await ownFingerprint(guest);
   expect(after).not.toBe(before);
   expect((await request.get("/api/session")).status()).toBe(401);
@@ -580,11 +600,11 @@ test("a stolen session changes no key, and a replaced account key receives nothi
   await expect(page.getByTestId("unconfirmed-key")).toContainText("Grace Hopper");
   await page.getByTestId("unconfirmed-key").getByRole("link").click();
   const row = page.getByTestId("administrator-Grace Hopper");
-  await expect(row).not.toContainText(m.administrators.holdsMasterKey);
+  await expect(opened(row)).toHaveCount(0);
   await expect(row).toContainText(m.administrators.keyReplaced.split("{date}")[0] ?? "");
   await shareWithGrace(after);
   await expect(row).toContainText(m.administrators.shared);
-  await expect(row).toContainText(m.administrators.holdsMasterKey);
+  await expect(opened(row)).toBeVisible();
   await expect(page.getByTestId("unconfirmed-key")).toBeHidden();
 });
 
@@ -680,9 +700,14 @@ test("sent neither the output of PRF, nor a passphrase, nor a private key, and e
     expect(body, path).not.toMatch(/AGE-SECRET-KEY/iu);
   }
   const carrying = (secret: string) => sent.filter(({ body }) => body.includes(secret)).map(({ path }) => path);
-  expect(carrying(PLATFORM_KEY)).toEqual(["POST /api/platform-key/handover", "POST /api/platform-key/handover"]);
-  // The attempt the server refused for its region, then the one it saved.
-  expect(carrying(STORAGE_SECRET)).toEqual(["PUT /api/settings/storage", "PUT /api/settings/storage"]);
+  // The platform's key goes once with its sealed copies, to be tried before they are kept (docs/adr/0057).
+  expect(carrying(PLATFORM_KEY)).toEqual([
+    "POST /api/keys/platform-key",
+    "POST /api/platform-key/handover",
+    "POST /api/platform-key/handover",
+  ]);
+  // The first visit's, then the attempt the server refused for its region, then the one it saved.
+  expect(carrying(STORAGE_SECRET)).toEqual(Array.from({ length: 3 }, () => "PUT /api/settings/storage"));
   expect(carrying(WEBHOOK)).toEqual(["PUT /api/settings/alert-channel"]);
   // The unlocks went through the server's ceremony, with an assertion.
   expect(sent.filter(({ path }) => path === "POST /api/keys/unlock/verify").length).toBeGreaterThanOrEqual(4);

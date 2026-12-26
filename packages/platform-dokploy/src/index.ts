@@ -24,6 +24,7 @@ export {
 export { GENERATED_FROM } from "./generated/routes.js";
 export { PANEL_SERVER } from "./names.js";
 export { DokployPlatform, type DokployPlatformOptions, MESSAGES } from "./platform.js";
+export { DokployKeyRefused } from "./resources.js";
 export { DEFAULT_TIMINGS, type DokployTimings, DokploySession } from "./session.js";
 export {
   type DokployVersion,

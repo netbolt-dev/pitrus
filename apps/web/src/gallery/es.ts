@@ -115,7 +115,7 @@ export const es: Translation<typeof en> = {
     },
     dialog: {
       title: "Diálogo",
-      rule: "Una decisión breve que bloquea el resto; una operación larga tiene su propia página. Cancelar va a la izquierda del botón principal; Esc cierra; el foco vuelve al botón que lo abrió.",
+      rule: "Una decisión breve que bloquea el resto; una operación larga tiene su propia página. Cancelar va a la izquierda del botón principal; Esc cierra; el foco vuelve al botón que lo abrió. Ancho solo para lo que se lee lado a lado, como una comparación.",
     },
     confirmDialog: {
       title: "Confirmación escrita",
@@ -145,6 +145,10 @@ export const es: Translation<typeof en> = {
       title: "Progreso",
       rule: "Para una espera de más de diez segundos, una barra con el porcentaje y el tiempo restante.",
     },
+    level: {
+      title: "Nivel",
+      rule: "Compara unas pocas opciones en una cualidad, como la protección de una forma de iniciar sesión: la palabra la dice, tres barras la repiten. El más bajo toma el color de un error: es el que hay que evitar. Una cantidad o un avance es una barra de progreso.",
+    },
     spinner: {
       title: "Espera",
       rule: "Menos de un segundo, nada; de dos a diez segundos, un indicador que dice lo que hace; más allá, una barra de progreso.",
@@ -171,7 +175,7 @@ export const es: Translation<typeof en> = {
     },
     table: {
       title: "Tabla",
-      rule: "Se ordena por el encabezado; la fila abre el objeto; como máximo una acción visible a la derecha, las demás en un menú. Mostrar más en lugar de números de página. En una tarjeta solo donde un resumen muestra varias tablas una debajo de otra. Una línea encabeza cada grupo de filas; una fila puede desplegarse sobre su detalle, debajo a todo el ancho, y una leyenda cierra la tarjeta.",
+      rule: "Se ordena por el encabezado; la fila abre el objeto; como máximo una acción visible a la derecha, las demás en un menú. Mostrar más en lugar de números de página. En una tarjeta solo donde un resumen muestra varias tablas una debajo de otra. Una línea encabeza cada grupo de filas; una fila puede desplegarse sobre su detalle, debajo a todo el ancho, y una leyenda cierra la tarjeta. Las celdas hechas de frases se apilan en un teléfono, cada una bajo el nombre de su columna.",
     },
     tabs: {
       title: "Pestañas",
@@ -211,7 +215,7 @@ export const es: Translation<typeof en> = {
     },
     journey: {
       title: "Recorrido",
-      rule: "Unas pocas páginas que se recorren en orden una vez, como la primera visita: dónde está la persona, qué está hecho, qué falta. Los pasos de un procedimiento son los Pasos.",
+      rule: "Unas pocas páginas que se recorren en orden una sola vez, como la primera visita: dónde está la persona, qué está hecho, qué queda, y una palabra de cada página cuando importa, como «opcional». Los pasos de una operación son Pasos.",
     },
     dayBar: {
       title: "Barra de días",
@@ -220,6 +224,10 @@ export const es: Translation<typeof en> = {
     dayBand: {
       title: "Banda de un día",
       rule: "Las 24 horas del día que eligió una barra de días, debajo de ella: sus partes con el color de su estado, o marcas a las horas en que algo ocurrió, y las horas debajo. Nunca sola: las líneas de debajo dicen con palabras lo que dibuja.",
+    },
+    qrCode: {
+      title: "Código QR",
+      rule: "Para un texto que otro dispositivo lee con su cámara, como la dirección de un TOTP, siempre junto al mismo texto escrito. Oscuro sobre blanco en los dos temas, con su margen: muchas aplicaciones no leen un código invertido.",
     },
     avatar: {
       title: "Iniciales",
@@ -368,6 +376,8 @@ export const es: Translation<typeof en> = {
     copied: "Ajustes guardados",
     showToast: "Guardar y confirmar",
     openDialog: "Cambiar la frase de contraseña",
+    openWide: "Abrir el diálogo ancho",
+    wideTitle: "En qué se diferencian",
     dialogTitle: "Cambiar la frase de contraseña",
     dialogText: "La frase de contraseña desbloquea su clave de cuenta en este dispositivo.",
     newPassphrase: "Nueva frase de contraseña",
@@ -446,7 +456,17 @@ export const es: Translation<typeof en> = {
     journeyAccount: "Cuenta",
     journeyCodes: "Códigos de recuperación",
     journeyKeys: "Sus claves",
-    journeyMaster: "Clave maestra",
+    journeyMandatory: "Obligatorio",
+    journeyOptional: "Opcional",
+    journeyAlerts: "Alertas",
+    levelLabel: "Protección",
+    levelHigh: "Muy fuerte",
+    levelMiddle: "Fuerte",
+    levelLow: "Débil",
+    qrCodeLabel: "Código QR de una dirección",
+    qrCodeText: "La misma dirección",
+    asideSafe: "Seguro",
+    asideRisky: "Arriesgado",
     dayBarLabel: "orders-prod en los últimos 14 días",
     dayTip: "{day} · {state}",
     legendOk: "Restaurable",

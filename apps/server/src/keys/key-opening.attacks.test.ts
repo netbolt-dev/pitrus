@@ -5,14 +5,23 @@ import { join } from "node:path";
 import { RequestMethod } from "@nestjs/common";
 import { METHOD_METADATA, PATH_METADATA } from "@nestjs/common/constants.js";
 import { ModulesContainer } from "@nestjs/core";
+import { deriveCertificationKey } from "@pitrus/core";
 import type { PublicKeyCredentialRequestOptionsJSON } from "@simplewebauthn/server";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { BROWSER_CHALLENGE_LIFETIME, BROWSER_PROOF_HEADER, BROWSER_PROOF_RULE } from "../security/browser-proof.js";
 import { app, clock, newPasskey, startServer, startServerWith, stopServer } from "../server.test-support.js";
-import { CONFIRMATION_RULE, type ConfirmationRule } from "./confirmations.js";
+import { type ByBrowser, CONFIRMATION_RULE, type ConfirmationRule } from "./confirmations.js";
 import { challengeFor, newSigningKey, proofOf, remembering, setSimple, setStrict } from "./key-opening.test-support.js";
-import { code, confirmed, createAccountKey, createMasterKey, firstAdmin, toolDataDump } from "./keys.test-support.js";
+import {
+  code,
+  confirmed,
+  createAccountKey,
+  createMasterKey,
+  firstAdmin,
+  sealTo,
+  toolDataDump,
+} from "./keys.test-support.js";
 
 // The attacks on a browser that remembers the keys (docs/adr/0054): a copy of the disk, a session cookie copied to
 // another computer, a signature replayed or moved to another request, a level lowered without a passkey. What each one
@@ -21,7 +30,10 @@ import { code, confirmed, createAccountKey, createMasterKey, firstAdmin, toolDat
 beforeEach(startServer);
 afterEach(stopServer);
 
-/** The gestures that the browser's signature confirms in place of the passkey. A route added to it is a decision. */
+/**
+ * The gestures that the browser's signature confirms in place of the passkey: always, or only to fill an empty place,
+ * as each step of the first visit does (docs/adr/0057). A route added to either is a decision.
+ */
 const BY_BROWSER = [
   "POST /api/agents",
   "POST /api/agents/:id/server",
@@ -29,20 +41,40 @@ const BY_BROWSER = [
   "POST /api/protections",
   "POST /api/restored/:id/repoint",
   "POST /api/restores",
+  "POST /api/settings/alert-channel/trial",
   "PUT /api/databases/:id/name",
+];
+const TO_FILL = [
+  "POST /api/account/recovery-codes",
+  "POST /api/keys/master-key",
+  "PUT /api/settings/alert-channel",
+  "PUT /api/settings/platform-access",
+  "PUT /api/settings/storage",
 ];
 
 /** The routes of a session that do without the browser's signature. */
 const WITHOUT_PROOF = [
   "POST /api/keys/confirm",
   "POST /api/keys/unlock/options",
+  "POST /api/keys/unlock/password/options",
   "POST /api/keys/unlock/verify",
   "POST /api/session/challenge",
   "POST /api/sign-out",
 ];
 
 /** The routes that write before any session. */
-const WITHOUT_SESSION = /^POST \/api\/(?:setup|sign-in|invitations\/(?:check|options|verify))/u;
+const WITHOUT_SESSION = /^POST \/api\/(?:setup|sign-in|invitations\/(?:check|options|verify|password))/u;
+
+const STORAGE = {
+  endpoint: "https://s3.example.test",
+  region: "eu-west-1",
+  bucket: "backups-for-tests",
+  prefix: "pitrus",
+  pathStyle: true,
+  accessKeyId: "ACCESS-KEY-ID",
+  secretAccessKey: "storage-secret-key-of-the-tests",
+  retention: "lifecycle_rules",
+};
 
 interface Route {
   readonly name: string;
@@ -196,18 +228,61 @@ describe("the signature of the browser", () => {
   it("confirms only the gestures listed, which delete nothing and change no key", async () => {
     const { here } = await remembered();
     const guarded = writingRoutes().filter((route) => route.confirmation?.kind === "confirmed");
-    const byBrowser = guarded.filter(
-      ({ confirmation }) => confirmation?.kind === "confirmed" && confirmation.byBrowser,
-    );
-    expect(byBrowser.map((route) => route.name).sort()).toEqual(BY_BROWSER);
+    const named = (byBrowser: ByBrowser) =>
+      guarded
+        .filter(({ confirmation }) => confirmation?.kind === "confirmed" && confirmation.byBrowser === byBrowser)
+        .map((route) => route.name)
+        .sort();
+    expect(named("always")).toEqual(BY_BROWSER);
+    expect(named("to_fill")).toEqual(TO_FILL);
     for (const route of guarded) {
+      // The next test tries these with every place taken.
+      if (TO_FILL.includes(route.name)) continue;
       const answered = await code(await call(here.browser, route));
-      if (byBrowser.includes(route)) {
+      if (BY_BROWSER.includes(route.name)) {
         expect(answered, route.name).not.toBe("confirmation_required");
       } else {
         expect(answered, route.name).toBe("confirmation_required");
       }
     }
+  });
+
+  it("fills a place, and replaces nothing: each one taken wants the person", async () => {
+    const { ada, here, accountKey, master } = await remembered();
+    const key = "platform-key-of-the-tests";
+    const sealed = { key, copies: { [ada.id]: await sealTo(accountKey.publicKey, key) } };
+    const steps: Record<string, () => Promise<Response>> = {
+      "POST /api/account/recovery-codes": () => here.browser.post("/api/account/recovery-codes"),
+      "POST /api/keys/master-key": async () =>
+        here.browser.post("/api/keys/master-key", {
+          publicKey: master.publicKey,
+          certificationKey: deriveCertificationKey(master.privateKey).verifyingKey,
+          kept: true,
+          copies: { [ada.id]: await sealTo(accountKey.publicKey, "master-key") },
+        }),
+      "PUT /api/settings/alert-channel": () =>
+        here.browser.put("/api/settings/alert-channel", { format: "json", url: "https://hooks.example.test/a" }),
+      "PUT /api/settings/platform-access": () =>
+        here.browser.put("/api/settings/platform-access", {
+          mode: "sealed",
+          panelUrl: "https://panel.example.test",
+          sealed,
+        }),
+      "PUT /api/settings/storage": () => here.browser.put("/api/settings/storage", STORAGE),
+    };
+    expect(Object.keys(steps).sort()).toEqual(TO_FILL);
+    // The first settings, one by one, on the signature alone; the account and the master key are there already.
+    for (const name of TO_FILL.filter((step) => step.startsWith("PUT"))) {
+      expect((await steps[name]?.())?.status, name).toBe(204);
+    }
+    const before = toolDataDump();
+    for (const [name, step] of Object.entries(steps)) {
+      expect(await code(await step()), name).toBe(
+        name === "POST /api/keys/master-key" ? "master_key_exists" : "confirmation_required",
+      );
+    }
+    const settled = (dump: string) => dump.split("\n").filter((table) => /recovery|settings|sealed/u.test(table));
+    expect(settled(toolDataDump())).toEqual(settled(before));
   });
 
   it("does not stand in for a confirmation that is wrong", async () => {
@@ -270,6 +345,7 @@ describe("the level", () => {
   it("strict, binds no browser: the key it gives is ignored, and each gesture wants the passkey", async () => {
     const ada = await firstAdmin();
     await createAccountKey(ada);
+    await setStrict(ada);
     const here = await remembering(ada);
     expect(await code(await here.browser.post("/api/keys/reopen"))).toBe("browser_not_remembered");
     expect(await code(await here.browser.post("/api/restores"))).toBe("confirmation_required");
@@ -322,13 +398,15 @@ describe("the change of the panel's address", () => {
     const { ada, here } = await remembered();
     const access = { mode: "sealed", panelUrl: "https://panel.example.test" };
     const moved = { ...access, panelUrl: "https://other.example.test" };
+    expect((await here.browser.put("/api/settings/platform-access", access)).status).toBe(204);
     const refused = await here.browser.put("/api/settings/platform-access", moved);
     expect(await code(refused)).toBe("confirmation_required");
-    const manual = { mode: "manual", panelUrl: null, copies: {} };
+    const sealed = { key: "platform-key-of-the-tests", copies: {} };
+    const manual = { mode: "manual", panelUrl: null, sealed };
     expect(await code(await ada.browser.put("/api/settings/platform-access", manual, await confirmed(ada)))).toBe(
       "platform_key_not_used",
     );
-    const none = await ada.browser.put("/api/settings/platform-access", { ...moved, copies: {} }, await confirmed(ada));
+    const none = await ada.browser.put("/api/settings/platform-access", { ...moved, sealed }, await confirmed(ada));
     expect(await code(none)).toBe("own_copy_missing");
   });
 });

@@ -4,7 +4,8 @@
 
 import type { KeyOpeningDuration } from "../keys/key-opening.js";
 
-export type SignInMethod = "passkey" | "recovery_code";
+/** `password_totp`: with a password and its TOTP code (docs/adr/0057). */
+export type SignInMethod = "passkey" | "password" | "password_totp" | "recovery_code";
 /** What opens an account key: a passkey's PRF output, or a passphrase (docs/adr/0011). */
 export type UnlockMethod = "passkey" | "passphrase";
 export type PlatformAccessMode = "sealed" | "disposable" | "manual";
@@ -21,6 +22,8 @@ export interface AuditDetailsByAction {
   signed_out: Record<string, never>;
   invitation_created: { readonly expiresAt: string };
   passkey_added: Record<string, never>;
+  /** The first recovery codes of the account, made for its rescue file. */
+  recovery_codes_created: Record<string, never>;
   recovery_codes_replaced: Record<string, never>;
   passkey_removed: Record<string, never>;
   /** An administrator created the account key that the secrets are sealed to, opened by this method. */
@@ -29,7 +32,17 @@ export interface AuditDetailsByAction {
   unlock_method_removed: { readonly method: UnlockMethod };
   /** An administrator replaced an account key they could no longer open, and lost their copies of the secrets. */
   account_key_reset: Record<string, never>;
+  /** An administrator got back what the master key of their rescue file opens: the backups, and these agents' keys. */
+  account_recovered: { readonly agents: number };
   passphrase_changed: Record<string, never>;
+  /** An administrator may now sign in with a password (docs/adr/0057). */
+  password_set: Record<string, never>;
+  password_changed: Record<string, never>;
+  /** Their password no longer signs in; `keptForBackups`: it stays the passphrase of their keys, which only it opens. */
+  password_removed: { readonly keptForBackups: boolean };
+  /** `replaced`: the application of another phone took over. */
+  totp_turned_on: { readonly replaced: boolean };
+  totp_turned_off: Record<string, never>;
   /**
    * An administrator received the sealed keys, to open them in the browser: after a passkey confirmed, or `remembered`,
    * on the signature of a browser that remembers the account key (docs/adr/0054).
@@ -119,6 +132,8 @@ export interface AuditDetailsByAction {
    * refused the key. The agents keep the names the last procedure with a key left them.
    */
   agent_server_names_unread: { readonly reason: string };
+  /** The signing keys of agents were sealed to the master key, so that the rescue file gives them back. */
+  rescue_copies_added: { readonly agents: number };
   /** The signing key of an agent was handed over for a while, in memory. */
   signing_key_handed_over: { readonly agentId: string; readonly expiresAt: string };
   main_password_handed_over: { readonly databaseId: string };
@@ -143,6 +158,7 @@ export const AUDIT_ACTIONS = [
   "signed_out",
   "invitation_created",
   "passkey_added",
+  "recovery_codes_created",
   "recovery_codes_replaced",
   "passkey_removed",
   "account_key_created",
@@ -150,6 +166,11 @@ export const AUDIT_ACTIONS = [
   "unlock_method_removed",
   "account_key_reset",
   "passphrase_changed",
+  "password_set",
+  "password_changed",
+  "password_removed",
+  "totp_turned_on",
+  "totp_turned_off",
   "keys_unlocked",
   "master_key_created",
   "master_key_kept",
@@ -179,6 +200,7 @@ export const AUDIT_ACTIONS = [
   "agent_server_renamed",
   "database_renamed",
   "agent_server_names_unread",
+  "rescue_copies_added",
   "signing_key_handed_over",
   "main_password_handed_over",
   "chain_keys_handed_over",
@@ -198,6 +220,7 @@ export const AUDIT_KIND_OF = {
   setup_refused: "accounts",
   invitation_created: "accounts",
   passkey_added: "accounts",
+  recovery_codes_created: "accounts",
   recovery_codes_replaced: "accounts",
   passkey_removed: "accounts",
   account_removed: "accounts",
@@ -205,7 +228,13 @@ export const AUDIT_KIND_OF = {
   unlock_method_added: "keys",
   unlock_method_removed: "keys",
   account_key_reset: "keys",
+  account_recovered: "keys",
   passphrase_changed: "keys",
+  password_set: "accounts",
+  password_changed: "accounts",
+  password_removed: "accounts",
+  totp_turned_on: "accounts",
+  totp_turned_off: "accounts",
   keys_unlocked: "keys",
   master_key_created: "keys",
   master_key_kept: "keys",
@@ -215,6 +244,7 @@ export const AUDIT_KIND_OF = {
   platform_key_released: "keys",
   tool_backup_certified: "keys",
   tool_backup_rekeyed: "keys",
+  rescue_copies_added: "keys",
   signing_key_handed_over: "keys",
   main_password_handed_over: "keys",
   chain_keys_handed_over: "keys",

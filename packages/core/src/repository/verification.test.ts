@@ -5,7 +5,7 @@ import { PrivateKey } from "../encryption/keys.js";
 import { certifyAgent, deriveCertificationKey } from "../trust/certification.js";
 import { SigningKey } from "../trust/signing-keys.js";
 import { ChainIndexWriter, listedObjects } from "./chain-index.js";
-import { agentId, agentKey } from "./layout.js";
+import { agentId, agentKey, STORAGE_TRIAL_KEY } from "./layout.js";
 import type { ObjectStorage } from "./object-storage.js";
 import { decryptVerifiedObject, readVerifiedObject, unsealChainKey } from "./objects.js";
 import { at, contentOf, encryption, type TestAgent, TestInstallation, defined } from "./repository.test-support.js";
@@ -57,6 +57,7 @@ async function repository(): Promise<{ installation: TestInstallation; first: Te
   await second.writeState(at(11));
   await installation.storage.put("interface/tool-backup-1", contentOf(100, 12));
   await installation.storage.put("restores/p1/inputs", contentOf(100, 13));
+  await installation.storage.put(STORAGE_TRIAL_KEY, contentOf(10, 14));
   return { installation, first, second };
 }
 

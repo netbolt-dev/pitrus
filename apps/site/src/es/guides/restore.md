@@ -1,5 +1,5 @@
 ---
-sourceHash: 12ee3f0473559476
+sourceHash: 1ed70e2cd7d2dba8
 ---
 
 # Restaurar una base de datos a un minuto {#restore-a-database-to-a-minute}
@@ -71,9 +71,10 @@ UTC. Compruébelos y luego haga clic en **Restaurar**. La restauración empieza 
 Cuando hace clic en **Restaurar**, su navegador abre con la clave maestra las claves de cadena que necesita la
 restauración, y las entrega al servidor, que las guarda en memoria durante 15 minutos como máximo y las olvida, en todas
 las sesiones, en cuanto se han leído las copias o se ha limpiado la restauración. En el nivel simple, no se pide nada
-más: usted abrió sus claves al iniciar sesión. En el nivel estricto, su llave de acceso las abre (consulte
-[con qué frecuencia pide Pitrus sus claves](install.md#7-choose-how-often-pitrus-asks-for-your-keys)). Si Pitrus no
-guarda la clave maestra, proviene del archivo que usted proporcionó.
+más: usted abrió sus claves al iniciar sesión. En el nivel estricto, su inicio de sesión se vuelve a pedir y las abre
+(consulte [con qué frecuencia pide Pitrus su inicio de
+sesión](install.md#choose-how-often-pitrus-asks-for-your-sign-in)). Si Pitrus no guarda la clave maestra, proviene del
+archivo que usted proporcionó.
 
 La página de la operación, **Restauración de una base de datos**, sigue por sí sola el avance de los pasos anteriores.
 Una vez **Terminada**, muestra también la base de datos restaurada, la original y el minuto en UTC.
@@ -118,7 +119,8 @@ es una base de datos de la plataforma como cualquier otra: también aparece en *
 
 Para descartar una base de datos restaurada, elija **Descartar** en su menú **Más acciones**. Esto elimina de Dokploy
 esta base de datos restaurada y sus datos; la original y sus copias no se tocan. Escriba el nombre de la base de datos
-restaurada para confirmar, haga clic en **Descartar la base de datos restaurada** y confirme con su llave de acceso.
+restaurada para confirmar, haga clic en **Descartar la base de datos restaurada** y confirme que es usted, con su inicio
+de sesión habitual.
 
 > [!CAUTION]
 > Un descarte no se puede deshacer. Tras una [redirección](switch-over.md#repoint), la base de datos restaurada es la

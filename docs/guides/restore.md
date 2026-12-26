@@ -66,9 +66,9 @@ them, then click **Restore**. The restore starts at once.
 When you click **Restore**, your browser opens the chain keys the restore needs with the master key, and hands them to
 the server, which holds them in memory for 15 minutes at most and forgets them, in every session, as soon as the backups
 are read or the restore is cleaned up. At the simple level, nothing more is asked: you opened your keys by signing in.
-At the strict level, your passkey opens them (see
-[how often Pitrus asks for your keys](install.md#7-choose-how-often-pitrus-asks-for-your-keys)). If Pitrus does not keep
-the master key, it comes from the file you provided.
+At the strict level, your sign-in is asked for again and opens them (see [how often Pitrus asks for your
+sign-in](install.md#choose-how-often-pitrus-asks-for-your-sign-in)). If Pitrus does not keep the master key, it comes
+from the file you provided.
 
 The page of the procedure, **Restoring a database**, follows the progress of the steps above by itself. Once it is
 **Finished**, it also shows the restored database, the original and the minute in UTC.
@@ -111,7 +111,7 @@ protect on Dokploy**, with **Protect**. Protect it only if you keep it for good.
 
 To discard a restored database, choose **Discard** in its menu **More actions**. It deletes this restored database and
 its data from Dokploy; the original and its backups are not touched. Type the name of the restored database to
-confirm, click **Discard the restored database**, and confirm with your passkey.
+confirm, click **Discard the restored database**, and confirm it is you, with your usual sign-in.
 
 > [!CAUTION]
 > A discard cannot be undone. After a [repoint](switch-over.md#repoint), the restored database is the **Working

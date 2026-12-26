@@ -9,7 +9,14 @@ import { rescueFile } from "../src/keys/master-key-file.ts";
 import { expectAccessible } from "./accessibility.ts";
 import { addAuthenticator } from "./authenticator.ts";
 import { languageOf, portOf, SETUP_TOKEN } from "./settings.ts";
-import { downloadRescueFile, leaveFirstSettings } from "./steps.ts";
+import {
+  createFirstAccount,
+  finishRescueFile,
+  goStrict,
+  saveVisitPlatform,
+  saveVisitStorage,
+  skipAlerts,
+} from "./steps.ts";
 
 // The tool backups (docs/adr/0032), on a server with no bucket: the restore offered before the first account, which
 // says why it cannot go on and never sends the master key; then the interface key certified by the master key at the
@@ -60,7 +67,7 @@ test("offers the restore before the first account, and says why it cannot go on"
   // more than the default 30 s.
   test.slow();
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: m.setup.title })).toBeVisible();
+  await expect(page.getByRole("heading", { name: m.visit.welcome.title })).toBeVisible();
   await page.getByTestId("restore-link").click();
   await expect(page.getByRole("heading", { name: m.restore.title })).toBeVisible();
   await expectAccessible(page);
@@ -147,16 +154,14 @@ test("offers the restore before the first account, and says why it cannot go on"
   await page.getByRole("button", { name: m.restore.edit }).click();
   await expect(page.getByLabel(m.settings.bucket, { exact: true })).toHaveValue("pitrus-backups");
   await page.getByRole("link", { name: m.restore.backToSetup }).click();
-  await expect(page.getByRole("heading", { name: m.setup.title })).toBeVisible();
+  await expect(page.getByRole("heading", { name: m.visit.welcome.title })).toBeVisible();
 });
 
 test("says when the first visit could not certify the interface key, and certifies it from the overview", async () => {
-  await page.getByLabel(m.setup.tokenLabel).fill(SETUP_TOKEN);
-  await page.getByLabel(m.setup.nameLabel).fill("Ada Lovelace");
-  await page.getByRole("button", { name: m.setup.submit }).click();
-  await expect(page.getByRole("heading", { name: m.rescueFile.title })).toBeVisible();
-
-  // The certification fails once, as a server that cannot be reached would: the screen says so, and stays.
+  await createFirstAccount(page, m);
+  await saveVisitStorage(page, m);
+  await saveVisitPlatform(page, m, "manual");
+  // The certification fails once, as a server that cannot be reached would: the visit goes on, and the overview says it.
   await page.route("**/api/tool-backup/certificate", (route) =>
     route.fulfill({
       status: 502,
@@ -164,28 +169,23 @@ test("says when the first visit could not certify the interface key, and certifi
       body: JSON.stringify({ code: "storage_unreachable" }),
     }),
   );
-  await downloadRescueFile(page, m);
-  await page.getByLabel(m.rescueFile.confirm).check();
-  await page.getByRole("button", { name: m.rescueFile.continue }).click();
-  await expect(page.getByTestId("master-key-uncertified")).toHaveText(m.masterKey.uncertified);
-  await expect(page.getByRole("alert")).toHaveText(m.errors.storage_unreachable);
+  await finishRescueFile(page, m);
   await page.unroute("**/api/tool-backup/certificate");
-  await page.getByRole("button", { name: m.rescueFile.continue }).click();
-  await leaveFirstSettings(page, m);
+  await skipAlerts(page, m);
+  await goStrict(page, m);
+  await page.goto("/");
 
-  // The overview offers it again, without a storage, and the passkey opens the master key kept.
+  // The overview offers it again, and the passkey opens the master key kept.
   const panel = page.getByTestId("tool-backup");
   await expect(panel.getByRole("heading", { name: m.toolBackup.title })).toBeVisible();
   await expect(panel).toContainText(m.toolBackup.waitsForCertificate);
   await panel.getByTestId("tool-backup-certify").click();
   await expect(panel.getByTestId("tool-backup-certify")).toBeHidden();
-  await expect(panel).toContainText(m.toolBackup.waitsForStorage);
-  await expect(panel.getByTestId("tool-backup-certify")).toBeHidden();
   const status = (await (await page.request.get("/api/tool-backup")).json()) as {
     missing: string[];
     certified: boolean;
   };
-  expect(status).toMatchObject({ missing: ["storage"], certified: true });
+  expect(status).toMatchObject({ missing: [], certified: true });
   await expectAccessible(page);
 
   // The restore is closed once an account exists.

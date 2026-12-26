@@ -2,14 +2,16 @@ import { ageStreamEncryption, type KeyPair } from "@pitrus/core";
 import { startAuthentication } from "@simplewebauthn/browser";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { api, ApiFailure, type Installation, type SealedAccount } from "../api.js";
+import { api, ApiFailure, type Installation, type SealedAccount, type WaysIn } from "../api.js";
 import { state } from "../session.js";
 import { closeInVault, prepareBrowser, setBound, useVaultStore, vaultState } from "./browser-vault.js";
 import { MemoryStore } from "./browser-vault.test-support.js";
+import { answerConfirmation, cancelConfirmation, type ConfirmChoice, confirmPrompt } from "./confirm-prompt.js";
 import { randomBytes, toBase64url, utf8 } from "./encoding.js";
 import { answerPassphrase, cancelPassphrase, passphrasePrompt } from "./passphrase-prompt.js";
+import { makePassword } from "./password.js";
 import { seal } from "./sealing.js";
-import { lightConfirmation, signInWithPasskey, unlockKeys } from "./unlock.js";
+import { confirmation, lightConfirmation, signInWithPasskey, signInWithPassword, unlockKeys } from "./unlock.js";
 
 vi.mock("@simplewebauthn/browser", async (load) => ({
   ...(await load<typeof import("@simplewebauthn/browser")>()),
@@ -17,13 +19,23 @@ vi.mock("@simplewebauthn/browser", async (load) => ({
   startAuthentication: vi.fn(),
 }));
 
+/** Costs far below the real ones, so that the tests do not wait on Argon2id: password.test.ts runs the real ones. */
+vi.mock("@pitrus/core", async (load) => ({
+  ...(await load<typeof import("@pitrus/core")>()),
+  PASSWORD_COSTS: { t: 2, m: 64, p: 2 },
+}));
+
 vi.mock("../api.js", async (load) => ({
   ...(await load<typeof import("../api.js")>()),
   api: {
     signInOptions: vi.fn(),
     signInVerify: vi.fn(),
+    passwordSignInOptions: vi.fn(),
+    passwordSignInVerify: vi.fn(),
+    passwordSignInCode: vi.fn(),
     unlockOptions: vi.fn(),
     unlockVerify: vi.fn(),
+    unlockPasswordOptions: vi.fn(),
     confirm: vi.fn(),
     reopenKeys: vi.fn(),
     installation: vi.fn(),
@@ -50,9 +62,11 @@ function passkeyAnswers(output: Uint8Array | undefined): void {
   );
 }
 
-function installation(level: "simple" | "strict"): Installation {
+const PASSKEY_ONLY: WaysIn = { passkeys: 1, password: false, totp: false };
+
+function installation(level: "simple" | "strict", waysIn = PASSKEY_ONLY): Installation {
   const keyOpening = level === "strict" ? { level } : { level, duration: "until_sign_out" as const };
-  return { ...ACCOUNT, keyOpening, remembered: false } as unknown as Installation;
+  return { ...ACCOUNT, keyOpening, remembered: false, waysIn } as unknown as Installation;
 }
 
 /** What a sign-in answers at the simple level, bound to the browser that gave its key. */
@@ -78,6 +92,7 @@ beforeEach(async () => {
     masterKey: null,
     platformKey: null,
     signingKeys: {},
+    withoutRescueCopy: null,
   };
   passkeyAnswers(prfOutput);
   vi.mocked(api.reopenKeys).mockResolvedValue({ ...sealed, vaultHalf: HALF });
@@ -144,6 +159,74 @@ describe("signing in at the simple level", () => {
   });
 });
 
+describe("signing in with a password", () => {
+  const PASSWORD = "seven lanterns over the quay";
+  const options = { installationId: ACCOUNT.installationId, challenge: toBase64url(randomBytes(32)) };
+
+  /** What the server answers for an account whose password seals its key. */
+  async function passwordAccount(): Promise<SealedAccount> {
+    const text = utf8(pair.privateKey.reveal());
+    const { password, sealed: copy } = await makePassword(PASSWORD, text, ACCOUNT);
+    const { salt, t, m, p } = password;
+    vi.mocked(api.passwordSignInOptions).mockResolvedValue({ ...options, kdf: { name: "argon2id", salt, t, m, p } });
+    vi.mocked(api.installation).mockResolvedValue(installation("simple"));
+    return { ...sealed, credentialId: null, passkeyCopy: null, passphraseCopy: copy };
+  }
+
+  beforeEach(() => {
+    vi.stubGlobal("location", { origin: "https://pitrus.example.test" });
+  });
+
+  it("opens the keys with the password typed once, after the code, asked again when it is wrong", async () => {
+    const keys = await passwordAccount();
+    vi.mocked(api.passwordSignInVerify).mockResolvedValue({ codeAwaited: true });
+    vi.mocked(api.passwordSignInCode)
+      .mockRejectedValueOnce(new ApiFailure("totp_refused"))
+      .mockResolvedValue({ account: { id: "ada", name: "Ada" }, vaultHalf: HALF, keys });
+    const askCode = vi.fn((error?: string) => Promise.resolve(error === undefined ? "111111" : "222222"));
+    await signInWithPassword("Ada", PASSWORD, askCode);
+
+    expect(askCode.mock.calls).toEqual([[undefined], ["totp_refused"]]);
+    const browserKey = (await vaultState())?.publicKey;
+    expect(vi.mocked(api.passwordSignInCode).mock.calls).toEqual([
+      ["111111", browserKey],
+      ["222222", browserKey],
+    ]);
+    expect(await vaultState()).toMatchObject({ holdsKey: true });
+    expect(passphrasePrompt.open).toBe(false);
+    // Neither the password nor what it derives goes to the server.
+    const sent = JSON.stringify([
+      vi.mocked(api.passwordSignInOptions).mock.calls,
+      vi.mocked(api.passwordSignInVerify).mock.calls,
+    ]);
+    expect(sent).not.toContain("lanterns");
+  });
+
+  it("stops at a refusal: no code is asked, and this browser keeps nothing", async () => {
+    await passwordAccount();
+    vi.mocked(api.passwordSignInVerify).mockRejectedValue(new ApiFailure("password_refused"));
+    const askCode = vi.fn(() => Promise.resolve(""));
+    await expect(signInWithPassword("Ada", "another one entirely", askCode)).rejects.toMatchObject({
+      code: "password_refused",
+    });
+    expect(askCode).not.toHaveBeenCalled();
+    expect(await vaultState()).toBeUndefined();
+  });
+
+  it("answers nothing to a server that asks for lower costs", async () => {
+    await passwordAccount();
+    const salt = toBase64url(randomBytes(16));
+    vi.mocked(api.passwordSignInOptions).mockResolvedValue({
+      ...options,
+      kdf: { name: "argon2id", salt, t: 1, m: 64, p: 2 },
+    });
+    await expect(signInWithPassword("Ada", PASSWORD, () => Promise.resolve(""))).rejects.toMatchObject({
+      code: "password_costs_refused",
+    });
+    expect(api.passwordSignInVerify).not.toHaveBeenCalled();
+  });
+});
+
 describe("unlocking the keys", () => {
   it("asks for the passkey at each action at the strict level, and remembers nothing", async () => {
     state.installation = installation("strict");
@@ -180,5 +263,113 @@ describe("unlocking the keys", () => {
     vi.mocked(api.reopenKeys).mockRejectedValueOnce(new ApiFailure("network"));
     await expect(unlockKeys()).rejects.toEqual(new ApiFailure("network"));
     expect(startAuthentication).not.toHaveBeenCalled();
+  });
+});
+
+describe("confirming, for an account that has a password", () => {
+  const PASSWORD = "seven lanterns over the quay";
+  const BOTH: WaysIn = { passkeys: 1, password: true, totp: true };
+  let withPassword: SealedAccount;
+
+  /** Waits for the window to ask, then answers; `error` is what it says of the answer before. */
+  async function answer(choice: ConfirmChoice, error?: string): Promise<void> {
+    await vi.waitFor(() => {
+      expect(confirmPrompt).toMatchObject({ busy: false, error });
+      expect(confirmPrompt.question).toBeDefined();
+    });
+    answerConfirmation(choice);
+  }
+
+  beforeEach(async () => {
+    vi.stubGlobal("location", { origin: "https://pitrus.example.test" });
+    state.session = { account: { id: "ada", name: "Ada" }, method: "password" };
+    state.installation = installation("strict", BOTH);
+    const made = await makePassword(PASSWORD, utf8(pair.privateKey.reveal()), ACCOUNT);
+    const { salt, t, m, p } = made.password;
+    vi.mocked(api.unlockPasswordOptions).mockImplementation(() =>
+      Promise.resolve({
+        kdf: { name: "argon2id" as const, salt, t, m, p },
+        installationId: ACCOUNT.installationId,
+        challenge: toBase64url(randomBytes(32)),
+        totp: true,
+      }),
+    );
+    withPassword = { ...sealed, credentialId: null, passkeyCopy: null, passphraseCopy: made.sealed };
+  });
+
+  it("opens the keys with the password typed once, after a wrong code and a wrong password", async () => {
+    vi.mocked(api.unlockVerify)
+      .mockRejectedValueOnce(new ApiFailure("password_refused"))
+      .mockRejectedValueOnce(new ApiFailure("totp_refused"))
+      .mockResolvedValue({ ...withPassword, confirmation: "token", vaultHalf: null });
+    const unlocking = unlockKeys("password");
+    await answer({ way: "password", password: "another one entirely", code: "111111" });
+    expect(confirmPrompt.question).toEqual({ subject: "password", passkey: true, totp: true, first: "password" });
+    await answer({ way: "password", password: PASSWORD, code: "222222" }, "wrong_password");
+    await answer({ way: "password", password: PASSWORD, code: "333333" }, "totp_refused");
+    expect((await unlocking).confirmation).toBe("token");
+    expect(confirmPrompt.question).toBeUndefined();
+    expect(passphrasePrompt.open).toBe(false);
+    expect(startAuthentication).not.toHaveBeenCalled();
+    // Each attempt answers a challenge of its own, and none carries the password.
+    expect(api.unlockPasswordOptions).toHaveBeenCalledTimes(3);
+    const sent = vi.mocked(api.unlockVerify).mock.calls.map(([given]) => given);
+    expect(sent.map((given) => ("password" in given ? given.password.code : undefined))).toEqual([
+      "111111",
+      "222222",
+      "333333",
+    ]);
+    expect(JSON.stringify(sent)).not.toContain("lanterns");
+  });
+
+  it("takes a passkey instead, asked again in the window when the person closes the browser's request", async () => {
+    vi.mocked(startAuthentication).mockRejectedValueOnce(
+      Object.assign(new Error("closed"), { name: "NotAllowedError" }),
+    );
+    const confirming = confirmation("storage");
+    await answer({ way: "passkey" });
+    await answer({ way: "passkey" }, "passkey_cancelled");
+    expect(await confirming).toBe("token");
+    expect(api.unlockPasswordOptions).not.toHaveBeenCalled();
+  });
+
+  it("shows first the way that opened the session", async () => {
+    state.session = { account: { id: "ada", name: "Ada" }, method: "passkey" };
+    const confirming = confirmation();
+    await answer({ way: "passkey" });
+    expect(confirmPrompt.question).toMatchObject({ first: "passkey" });
+    await confirming;
+  });
+
+  it("offers no passkey to change the TOTP, which only its code may, nor to an account without one", async () => {
+    const changing = confirmation("totp", { withCode: true });
+    await vi.waitFor(() => {
+      expect(confirmPrompt.question).toMatchObject({ passkey: false, totp: true, first: "password" });
+    });
+    cancelConfirmation();
+    await expect(changing).rejects.toMatchObject({ code: "unlock_cancelled" });
+
+    state.installation = installation("strict", { passkeys: 0, password: true, totp: false });
+    const confirming = confirmation();
+    await vi.waitFor(() => {
+      expect(confirmPrompt.question).toMatchObject({ passkey: false, totp: false });
+    });
+    cancelConfirmation();
+    await expect(confirming).rejects.toMatchObject({ code: "unlock_cancelled" });
+  });
+
+  it("closes the window on a failure another answer would not mend", async () => {
+    vi.mocked(api.confirm).mockRejectedValue(new ApiFailure("session_ended"));
+    const confirming = confirmation();
+    await answer({ way: "password", password: PASSWORD, code: "111111" });
+    await expect(confirming).rejects.toMatchObject({ code: "session_ended" });
+    expect(confirmPrompt.question).toBeUndefined();
+  });
+
+  it("never opens the window for an account with passkeys only", async () => {
+    state.installation = installation("strict");
+    expect(await confirmation("storage")).toBe("token");
+    expect(confirmPrompt.question).toBeUndefined();
+    expect(startAuthentication).toHaveBeenCalledOnce();
   });
 });

@@ -14,8 +14,8 @@ from the first database protected there (ADR 0027). Why it is shaped so: [ADR 00
 
 ## Installing it
 
-Dokploy generates a domain on `sslip.io`, served over plain HTTP, and the setup token. Passkeys need HTTPS: on that
-domain, Pitrus refuses to start and its page says what to do (ADR 0038):
+Dokploy generates a domain on `sslip.io`, served over plain HTTP, and the setup token. Signing in needs HTTPS: on
+that domain, Pitrus refuses to start and its page says what to do (ADR 0038):
 
 1. In the service's Domains tab, attach a domain over HTTPS (or edit the generated one: HTTPS on, a certificate).
 2. In its Environment tab, set `PITRUS_ORIGIN` to `https://` and that domain.

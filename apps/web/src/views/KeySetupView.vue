@@ -1,16 +1,15 @@
 <script setup lang="ts">
-// The administrator's account key, when their visit was cut short before it was made (docs/adr/0054): sealed with the
-// PRF output of their passkey, or with a passphrase where the passkey has none. The rest of the account's step.
-import { ref, useTemplateRef } from "vue";
+// The rest of the account's step, when it was cut short before the account had its key (docs/adr/0057): the passkey
+// that signs in makes it in one gesture, or a password of the backups does when that passkey cannot decrypt.
+import { computed, ref } from "vue";
 import { useRouter } from "vue-router";
 
 import type { ErrorCode } from "../api.js";
 import ErrorMessage from "../components/ErrorMessage.vue";
-import type { PassphraseFieldsApi } from "../components/exposed.js";
-import FirstVisitJourney from "../components/FirstVisitJourney.vue";
-import PassphraseFields from "../components/PassphraseFields.vue";
+import BackupPassword from "../components/visit/BackupPassword.vue";
+import VisitPage from "../components/visit/VisitPage.vue";
 import { useTexts } from "../i18n/index.js";
-import { UiBanner, UiButton, UiDisclosure } from "../kit/index.js";
+import { UiButton } from "../kit/index.js";
 import { protectWithPassphrase, protectWithPasskey } from "../keys/flows.js";
 import { errorCode } from "../passkeys.js";
 import { refresh, state } from "../session.js";
@@ -19,125 +18,51 @@ const { t } = useTexts();
 const router = useRouter();
 const busy = ref(false);
 const error = ref<ErrorCode>();
-const withPassphrase = ref(false);
-const noPrf = ref(false);
-const ready = ref(false);
-const fields = useTemplateRef<PassphraseFieldsApi>("fields");
-/** An invited administrator joins an installation whose master key exists already. */
+const cannotDecrypt = ref(false);
+/** An invited administrator joins an installation whose rescue file exists already. */
 const guest = state.installation?.masterKey !== "missing";
+const facts = computed(() => [
+  { title: t("visit.whyScreen"), text: t("visit.unfinished.whyText") },
+  { title: t("visit.purpose"), text: t("visit.account.purposeText") },
+]);
 
 async function finish(): Promise<void> {
   await refresh();
-  await router.push({ name: "overview" });
+  await router.push({ name: "visit-storage" });
 }
 
-async function run(action: () => Promise<void>): Promise<void> {
+async function usePasskey(): Promise<void> {
   busy.value = true;
   error.value = undefined;
   try {
-    await action();
+    if (await protectWithPasskey()) await finish();
+    else cannotDecrypt.value = true;
   } catch (failure) {
     error.value = errorCode(failure);
   } finally {
     busy.value = false;
   }
 }
-
-function usePasskey(): Promise<void> {
-  return run(async () => {
-    if (await protectWithPasskey()) {
-      await finish();
-    } else {
-      noPrf.value = true;
-      withPassphrase.value = true;
-    }
-  });
-}
-
-function usePassphrase(): Promise<void> {
-  return run(async () => {
-    await protectWithPassphrase(fields.value?.read() ?? "");
-    fields.value?.clear();
-    await finish();
-  });
-}
-
-function back(): void {
-  withPassphrase.value = false;
-  error.value = undefined;
-}
 </script>
 
 <template>
-  <section class="stack" aria-labelledby="key-setup-title">
-    <FirstVisitJourney :current="0" :guest="guest" />
-    <div class="stack-sm">
-      <h1 id="key-setup-title">{{ t("keySetup.title") }}</h1>
-      <p class="lead">{{ t("keySetup.intro") }}</p>
-    </div>
-    <div v-if="!withPassphrase" class="stack key-choice">
-      <div class="stack-sm">
-        <UiButton variant="primary" icon="key" :loading="busy" class="wide" @click="usePasskey">
-          {{ t("keySetup.passkey") }}
+  <BackupPassword v-if="cannotDecrypt" :guest="guest" :protect="protectWithPassphrase" @done="finish" />
+  <VisitPage
+    v-else
+    :current="1"
+    kind="mandatory"
+    :guest="guest"
+    :title="t('visit.unfinished.title')"
+    :lead="t('visit.unfinished.lead')"
+    :facts="facts"
+  >
+    <div class="stack">
+      <ErrorMessage :code="error" />
+      <div class="actions">
+        <UiButton variant="primary" icon="key" :loading="busy" @click="usePasskey">
+          {{ t("visit.unfinished.usePasskey") }}
         </UiButton>
-        <p class="subtle small centered">{{ t("keySetup.passkeyHint") }}</p>
       </div>
-      <ErrorMessage :code="error" />
-      <p class="or" aria-hidden="true">
-        <span>{{ t("keySetup.or") }}</span>
-      </p>
-      <UiButton :disabled="busy" class="wide" @click="withPassphrase = true">{{
-        t("keySetup.usePassphrase")
-      }}</UiButton>
     </div>
-    <form v-else class="form key-choice" @submit.prevent="usePassphrase">
-      <UiBanner v-if="noPrf" tone="info" announce>{{ t("keySetup.noPrf") }}</UiBanner>
-      <h2 class="key-choice__title">{{ t("keySetup.passphraseTitle") }}</h2>
-      <PassphraseFields ref="fields" name="key-setup" @ready="ready = $event" />
-      <p class="muted small">{{ t("keySetup.passphraseWarning") }}</p>
-      <UiDisclosure :label="t('keySetup.chooseWell')">
-        <p class="muted small">{{ t("keySetup.passphraseHint") }}</p>
-      </UiDisclosure>
-      <ErrorMessage :code="error" />
-      <UiButton type="submit" variant="primary" :loading="busy" :disabled="!ready" class="wide">
-        {{ t("keySetup.passphraseSubmit") }}
-      </UiButton>
-      <UiButton v-if="!noPrf" variant="ghost" class="wide" @click="back">{{ t("keySetup.usePasskey") }}</UiButton>
-    </form>
-  </section>
+  </VisitPage>
 </template>
-
-<style scoped>
-.key-choice {
-  margin-top: 16px;
-}
-
-.key-choice__title {
-  font-size: 15px;
-}
-
-.wide {
-  width: 100%;
-  justify-content: center;
-}
-
-.centered {
-  text-align: center;
-}
-
-.or {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  color: var(--subtle);
-  font-size: 12px;
-}
-
-.or::before,
-.or::after {
-  flex: 1;
-  height: 1px;
-  background: var(--line);
-  content: "";
-}
-</style>

@@ -20,6 +20,7 @@ describe("the journeys", () => {
       "restore",
       "copy-back",
       "repoint",
+      "come-back",
       "alert",
       "deactivate",
     ]);

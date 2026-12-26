@@ -22,6 +22,7 @@ import {
   createMasterKey,
   firstAdmin,
   invitedAdmin,
+  rescueCopyFor,
   sealTo,
   toolDataDump,
   unlock,
@@ -153,6 +154,7 @@ describe("installing an agent, protecting a database and deactivating it", () =>
       verifyingKey: signingKey.verifyingKey,
       certificate: Buffer.from(certificate).toString("base64"),
       sealedCopies: { [ada.id]: "a sealed copy" },
+      rescueCopy: await rescueCopyFor(ada, agent, signingKey, master.publicKey),
       heartbeatUrl: null,
     };
     expect(await code(await ada.browser.post("/api/agents", install))).toBe("confirmation_required");
@@ -306,6 +308,7 @@ describe("the signing keys of agents", () => {
       { agent: agentId("agent-test2"), signingKey: signingKey.verifyingKey, issued: clock.now() },
       deriveCertificationKey(master.privateKey),
     );
+    const rescueCopy = await rescueCopyFor(ada, "agent-test2", signingKey, master.publicKey);
     const install = (sealedCopies: Record<string, string>) => ({
       agentId: "agent-test2",
       server: orders.server,
@@ -314,6 +317,7 @@ describe("the signing keys of agents", () => {
       verifyingKey: signingKey.verifyingKey,
       certificate: Buffer.from(certificate).toString("base64"),
       sealedCopies,
+      rescueCopy,
       heartbeatUrl: null,
     });
     const sealed = await sealTo(accountKey.publicKey, signingKey.toText().reveal());
@@ -418,6 +422,7 @@ describe("manual mode", () => {
         verifyingKey: signingKey.verifyingKey,
         certificate: Buffer.from(certificate).toString("base64"),
         sealedCopies: { [ada.id]: await sealTo(accountKey.publicKey, signingKey.toText().reveal()) },
+        rescueCopy: await rescueCopyFor(ada, agent, signingKey, master.publicKey),
         heartbeatUrl: null,
       },
       await confirmed(ada),
@@ -572,6 +577,7 @@ describe("a platform key limited in requests", () => {
         verifyingKey: signingKey.verifyingKey,
         certificate: Buffer.from(certificate).toString("base64"),
         sealedCopies: { [ada.id]: "a sealed copy" },
+        rescueCopy: await rescueCopyFor(ada, agent, signingKey, master.publicKey),
         heartbeatUrl: null,
       },
       await confirmed(ada),

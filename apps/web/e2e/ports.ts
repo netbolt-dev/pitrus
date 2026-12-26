@@ -50,11 +50,14 @@ interface LsofFile {
  * Ends the run when another program already listens on the port of one of the configuration's servers, before
  * Playwright starts the first of them: called at the top level of the configuration. Once a run: the processes
  * Playwright starts afterwards (its workers, the loaders of its tests) read the configuration again, and would find its
- * own servers there.
+ * own servers there. `startedByTests`: the ports of the servers the tests start themselves.
  */
-export async function refuseTakenPorts(config: PlaywrightTestConfig): Promise<void> {
+export async function refuseTakenPorts(
+  config: PlaywrightTestConfig,
+  startedByTests: readonly number[] = [],
+): Promise<void> {
   if (process.env[CHECKED] !== undefined) return;
-  const taken = await takenPorts(serverPorts(config));
+  const taken = await takenPorts([...serverPorts(config), ...startedByTests]);
   if (taken.length > 0) {
     throw new Error(takenPortsMessage(taken, await listeners([...new Set(taken.map(({ port }) => port))])));
   }

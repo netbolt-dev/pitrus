@@ -271,3 +271,15 @@ At both levels:
 - the settings of the first visit are saved under one confirmation;
 - a change of the panel's address keeps the sealed platform key when the browser seals it again in the same request;
 - `keys_unlocked` in the audit log says when a browser that remembers the keys received the sealed forms again.
+
+## Amendment of 2026-12-26: the passphrase may sign in, and confirm
+
+[ADR 0057](0057-let-each-person-choose-how-they-sign-in.md) makes the passphrase of an account its password, when its
+owner chooses to sign in with one. The sealed copy keeps its format and its name, `passphrase`; the same run of Argon2id
+also gives, under another HKDF info, the key that signs in.
+
+- A confirmation is a passkey's assertion, or the signature of the password's key with the TOTP code when the account
+  has one. The token does not change.
+- `last_passkey` becomes a rule on the last way to sign in; `last_unlock_method` stays.
+- A proof that the browser holds the master key may also replace an account key that no longer opens, from the rescue
+  file: the new key is then confirmed by that proof, and receives the master key and the agents' signing keys at once.

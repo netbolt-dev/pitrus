@@ -21,5 +21,7 @@ coverage/
 apps/web/test-results/
 apps/web/playwright-report/
 apps/site/test-results/
-# The cache of VitePress, beside the build of the site (apps/site).
+# The cache of VitePress, beside the build of the site (apps/site), and what the build writes, then deletes: the check
+# of the format runs at the same time.
 dist-cache/
+apps/site/.vitepress/.temp/

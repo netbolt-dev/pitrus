@@ -6,7 +6,7 @@ describe("the section of a page", () => {
   it("is the page itself for a section of the menu", () => {
     expect(sectionOf("overview")).toBe("overview");
     expect(sectionOf("audit-log")).toBe("audit-log");
-    expect(sectionOf("account")).toBe("account");
+    expect(sectionOf("settings")).toBe("settings");
   });
 
   it("is the databases for the pages below them", () => {
@@ -15,8 +15,24 @@ describe("the section of a page", () => {
     }
   });
 
+  it("is the settings for the pages of the security", () => {
+    for (const page of ["security", "security-ways", "security-add", "security-password", "security-totp"]) {
+      expect(sectionOf(page)).toBe("settings");
+    }
+  });
+
   it("is none for a page outside the menu", () => {
-    for (const page of ["sign-in", "setup", "not-found", "key-setup", "toString", "constructor"]) {
+    for (const page of [
+      "sign-in",
+      "lost",
+      "recover",
+      "recover-way",
+      "setup",
+      "not-found",
+      "key-setup",
+      "toString",
+      "constructor",
+    ]) {
       expect(sectionOf(page)).toBeUndefined();
     }
   });

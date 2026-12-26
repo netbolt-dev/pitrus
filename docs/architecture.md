@@ -67,30 +67,40 @@ restored", while keeping the possibility to **check before switching over**.
    ([ADR 0038](adr/0038-install-pitrus-from-a-catalog-template-of-one-image.md)). The domain Dokploy generates is
    served over plain HTTP: until a domain over HTTPS is attached, Pitrus shows its start-up refusal, a page that says
    what to do: attach a domain over HTTPS, set `PITRUS_ORIGIN` to it and deploy again (section 9.1).
-2. First visit, over HTTPS (section 9.1), in three steps named after their purpose: the account, the rescue file, the
-   settings. The account is created with the setup token and a passkey, which protects its keys with the same gesture (or
-   a passphrase does, if the passkey does not support PRF). Then comes the **download of the rescue file**, which holds
-   the recovery codes and the master key (explaining that it must be kept off the server, or no backup can be decrypted),
-   and the choice to have the master key kept sealed or to provide it at each restore. The same visit certifies the interface signing key with the
-   master key, for the tool backups; if that fails, the visit says so and the overview offers it again
-   ([ADR 0032](adr/0032-back-up-the-tool-data-signed-by-a-certified-interface-key.md)). The template installs only the
-   interface: the agent of a server is installed and certified by the interface, at the first database protected on
-   that server (section 3.2, [ADR 0027](adr/0027-install-each-agent-from-the-interface-and-seal-its-signing-key.md)).
-3. The settings are one page, saved at once under one passkey
-   ([ADR 0054](adr/0054-open-the-keys-at-the-sign-in-or-at-each-gesture.md)): the access to the platform, the storage,
-   an alert channel if the person wants one, and how often Pitrus asks for the keys (section 6): **simple**, proposed, or
-   **strict**.
-   Procedures: choice of the access mode (section 6), sealed key, disposable key or manual. With a key, the address of
-   the panel and the API key of a **dedicated member** with limited rights (the screen explains how to create it and
-   which rights to tick). The hint of each mode that takes a key also says how to create the key on the platform, in
-   the platform's words: on Dokploy, without a limit of requests, since a key limited in requests stops a procedure
-   midway (section 5.5, [ADR 0027](adr/0027-install-each-agent-from-the-interface-and-seal-its-signing-key.md)).
-4. Storage: enter the S3 destination in Pitrus (endpoint, bucket, keys), and how old backups are deleted: by lifecycle
-   rules of the bucket, by Pitrus, or not at all (section 6,
-   [ADR 0035](adr/0035-protect-the-history-with-keys-checked-and-rules-guided.md)). Pitrus does not take Dokploy's
-   destinations: a member cannot read them (section 5.5), and manual mode has no key.
-5. Alert channel: a Discord or Slack webhook, or JSON to any address; email will wait for a need
-   ([ADR 0012](adr/0012-keep-the-storage-and-alert-secrets-write-only-in-the-tool-data.md)).
+2. First visit, over HTTPS (section 9.1), in five steps
+   ([ADR 0057](adr/0057-let-each-person-choose-how-they-sign-in.md)). Each is saved when it ends, says whether it is
+   mandatory, what it is for, when it serves and what happens without it, and draws the plan of the installation with the
+   part it adds. A visit cut short goes on from the first mandatory step that is missing: until none is, every page leads
+   there.
+   1. **The account**, created with the setup token: a name, and the way to sign in the person chooses (section 6), which
+      also opens their keys. A passkey that does not support PRF asks for a password of the backups, or for another
+      passkey.
+   2. **The storage**: the S3 destination (endpoint, bucket, keys). The server writes a small object there and reads it
+      back before it saves anything, and a refusal names the field to correct. Pitrus does not take Dokploy's
+      destinations: a member cannot read them (section 5.5), and manual mode has no key.
+   3. **The platform**: the access mode (section 6), a sealed key, advised, a disposable key, or by hand. With a key, the
+      address of the panel; a sealed key is tried on the platform before it is saved. It is the API key of a **dedicated
+      member** with limited rights, and the step says, in the platform's words, how to create it: on Dokploy, without a
+      limit of requests, since a key limited in requests stops a procedure midway (section 5.5,
+      [ADR 0027](adr/0027-install-each-agent-from-the-interface-and-seal-its-signing-key.md)).
+   4. **The rescue file**, which holds the recovery codes and the master key, made in the browser at this step: it must be
+      kept off the server, or no backup can be decrypted once the server is lost. Pitrus then keeps the master key
+      sealed. The same step certifies the interface signing key with the master key, for the tool backups; if that fails,
+      the overview offers it again
+      ([ADR 0032](adr/0032-back-up-the-tool-data-signed-by-a-certified-interface-key.md)).
+   5. **The alerts**, the only optional step: a Discord or Slack webhook, or JSON to any address, with a trial message;
+      email will wait for a need ([ADR 0012](adr/0012-keep-the-storage-and-alert-secrets-write-only-in-the-tool-data.md)).
+3. The rest waits in the settings, with the advised choice until then: how often Pitrus asks for the keys (section 6), at
+   the **simple** level on a new installation; how old backups are deleted, by lifecycle rules of the bucket, by Pitrus,
+   or not at all ([ADR 0035](adr/0035-protect-the-history-with-keys-checked-and-rules-guided.md)); and whether Pitrus
+   keeps the master key.
+4. The template installs only the interface: the agent of a server is installed and certified by the interface, at the
+   first database protected on that server (section 3.2,
+   [ADR 0027](adr/0027-install-each-agent-from-the-interface-and-seal-its-signing-key.md)).
+
+An invited administrator has two steps: the account, with the way to sign in they choose, then their recovery codes alone.
+The master key is not theirs to download: another administrator opens the backups for them once they compared the
+fingerprint of their account key by voice (section 6).
 
 The address of the panel, the storage endpoint and the address of the alert channel are checked when they are saved
 and at each connection the server opens to them
@@ -103,7 +113,8 @@ and at each connection the server opens to them
    platform: the person enters what it shows of the database. On a server that has no agent yet, the interface
    installs one first, by the same procedure on the platform's server and on a remote one: it creates the agent's
    signing key in the browser, certifies it with the master key and seals it for each administrator
-   ([ADR 0027](adr/0027-install-each-agent-from-the-interface-and-seal-its-signing-key.md)).
+   ([ADR 0027](adr/0027-install-each-agent-from-the-interface-and-seal-its-signing-key.md)), and once to the master
+   key.
 2. **Activate**: the tool itself applies, through Dokploy's API, the whole setup of section 1 (role, access rule
    mounted as a file, arguments; the role through a job, section 4.3), warning that **the database must restart**.
    Before that, the screen checks the database: on the platform's network, where the agent reaches it; its main
@@ -1079,10 +1090,12 @@ The tool can read all the data of the databases and replace it: it is treated as
   the account key, creating, keeping or no longer keeping the master key, sealing the platform API key, sharing,
   changing the platform access, the storage or the alert channel), and anything that gives the means to make one
   (replacing the recovery codes, inviting an administrator), requires a confirmation: an assertion with user
-  verification by a passkey of the account, verified by the server, which returns a single-use token valid five minutes
-  for this session. The only exception: adding a passkey within the 15 minutes after a sign-in by recovery code. An
+  verification by a passkey of the account, or the answer of its password with its code (below), verified by the server,
+  which returns a single-use token valid five minutes for this session. The only exception: setting a new way to sign in
+  within the 15 minutes after a sign-in by recovery code. An
   account key created or replaced stays "to be confirmed": nobody else seals a secret to it until an administrator has
-  checked its fingerprint with its owner, by voice or in person, and vouches for it by sharing a secret with it. When
+  checked its fingerprint with its owner, by voice or in person, and vouches for it by sharing a secret with it, or
+  until its owner proves with the rescue file that they hold the master key. When
   Pitrus keeps the master key, only an administrator who holds it can vouch; otherwise, one who holds the sealed
   platform API key, or, when nothing is sealed, one whose own key is confirmed. A new administrator, and a new or
   replaced key, show on every page of the other administrators until then. A sealed copy can never be overwritten, nor
@@ -1090,7 +1103,7 @@ The tool can read all the data of the databases and replace it: it is treated as
   account, the one that does it included, and opens a new one for it: a copied cookie no longer works.
 - **Two levels, at the person's choice** ([ADR 0054](adr/0054-open-the-keys-at-the-sign-in-or-at-each-gesture.md)): what
   precedes is the **strict** level, that of an installation that never chose, one updated from an earlier version
-  included. At the **simple** level, proposed on the first visit, the sign-in opens the keys and the browser remembers
+  included. At the **simple** level, that of a new installation until someone chooses, the sign-in opens the keys and the browser remembers
   them for the duration chosen (an hour, eight hours, a day, or until the sign-out, thirty days at most).
   - The account key stays in the browser's IndexedDB, in a vault closed by a key no script can export and by a half the
     server keeps with the session: a copy of the browser's files or of the server's disk opens nothing alone. The
@@ -1098,14 +1111,51 @@ The tool can read all the data of the databases and replace it: it is treated as
     duration applies at once, a longer one from the next sign-in.
   - The session is bound to that browser, which signs each request that writes: a cookie copied elsewhere reads the
     lists, changes nothing and opens no key. The signature stands for the passkey to plan a restore, install or match
-    an agent, protect a database, and plan a copy back or a repoint; everything that deletes, switches over, or changes a
-    key, an administrator or a setting wants the passkey at both levels.
+    an agent, protect a database, and plan a copy back or a repoint, and to fill a place still empty when the server
+    writes it: the storage, the platform access, the alert channel, the recovery codes of an account that has none.
+    Everything that deletes, switches over, or changes a key, an administrator or a setting wants the passkey at both
+    levels.
   - What does not change: the master key opens only in the browser, and the platform API key is in the server's memory for
     15 minutes at most, handed over again by the browser when a procedure needs it. A procedure it stopped then goes on
     alone, but one that deletes or replaces data, which only the page where the person ran it carries on.
   - The price, which the screens say: whoever uses the computer left open can restore, and copy the keys if they know
     how; whoever controls the server of the interface takes the keys at the next visit of a page rather than at the next
     gesture.
+- **The way to sign in, at each person's choice** ([ADR 0057](adr/0057-let-each-person-choose-how-they-sign-in.md),
+  decided on 2026-12-26): on the first visit, on an invitation, at the sign-in and on the security page of the settings:
+  - A passkey, advised; a password and a TOTP code; or a password alone, shown as weak. Each administrator chooses for
+    their own account, whose protection is that of its weakest way in. An account keeps at least one.
+  - The password is the passphrase of the account: it signs in and opens the keys. It never leaves the browser, which
+    derives from it (Argon2id, then HKDF) the key that opens the sealed copy and an Ed25519 key that answers the
+    server's challenge. The server keeps the salt, the costs and the verifying key, and cannot reset the password. The
+    browser refuses fewer than 12 characters, the most common passwords, and one made of the account's name, of `pitrus`
+    or of the address; it also refuses to answer under lower costs than its own.
+  - The TOTP secret stays readable in the tool data, since the server checks the codes: the code protects the sign-in,
+    not the backups, which the password alone protects from a copy of the disk.
+  - The code is asked once the password is right, serves once, and the sealed keys leave the server after both. An
+    account made with a password comes with its code and its account key in one request.
+  - A password, with its code, confirms wherever a passkey does, in a window that lets the person switch to a passkey
+    when the account has both. Replacing the TOTP or turning it off wants its current code: a passkey does not show that
+    the person still holds the phone. Setting, changing or removing the password closes the other sessions, and a
+    password that no longer signs in stays the passphrase of the keys when nothing else opens them.
+  - Attempts are limited per name as well as per address, sign-ins and confirmations together: after five failures in a row, a wait of 30 seconds that doubles up to 15 minutes, which only a complete sign-in
+    clears. A name the server does not know gets the same answers as the others, waits included.
+  - A way in is added or replaced from the settings, which say what it changes for the protection of the account. The one
+    it replaces goes only once the new one has answered a confirmation alone. A passkey added by someone signed in comes
+    with its sealed copy of the account key, in one request and one confirmation.
+  - The list of administrators shows the ways in of each account, its protection, and whether the backups are open to it;
+    an account with a password alone is pointed out there, since each one can do everything.
+- **Losing every way in** (ADR 0057): the person gives the rescue file to the page. Its codes alone go to the server,
+  which uses up the first still valid and opens a session; its master key stays in the memory of the browser.
+  - For 15 minutes, a new way in needs no confirmation. With the file, the account always gets a new account key: the
+    browser makes it, opens with the master key what the server keeps for it (the agents' rescue copies), seals to the
+    new key the master key and each agent's signing key, and proves that it holds the master key, which confirms the new
+    key. The password of the former key goes with it, and its TOTP; a former passkey still signs in and opens nothing,
+    and the last page offers to remove it.
+  - The platform API key does not come back: it is not in the file, and the last page asks for another one.
+  - With a code alone, the new account key is not confirmed: the backups stay closed to the account until another
+    administrator shares them, or until the file is given on the security page. If a password of the backups is still
+    known, the account key stays and that password opens it.
 - **An administrator's departure**: another administrator removes their account, with a confirmation and the account's
   name typed; the last administrator is never removed. The removal deletes their sealed copies and passkeys, closes
   their sessions and is recorded in the audit log. What they could see stays seen, and the screen then says what to do:
@@ -1118,6 +1168,11 @@ The tool can read all the data of the databases and replace it: it is treated as
   key. The password of each database's replication user derives from it (HKDF, with the agent, the database and a
   generation number kept without any secret): nothing else is stored, and raising the generation changes a password
   without changing the agent.
+  - **A rescue copy** ([ADR 0057](adr/0057-let-each-person-choose-how-they-sign-in.md)): the browser also seals the key
+    once to the master key, for whoever has nothing but the rescue file left. An agent installed before this copy
+    existed gets it the next time the browser of an administrator who holds its key opens the keys. The agent's key
+    signs the copy, so that a session alone cannot leave a false one, and the server never replaces it. The settings
+    name the agents that still lack one.
 - **Storage and alert secrets**
   ([ADR 0012](adr/0012-keep-the-storage-and-alert-secrets-write-only-in-the-tool-data.md)): the S3 secret key and the
   webhook address stay in clear in the tool data, a file readable by its owner only, because the server alone uses them
@@ -1142,7 +1197,7 @@ The tool can read all the data of the databases and replace it: it is treated as
   the tests, which the catalog template never sets either.
 - **Secrets never in a log**, neither in those of the containers nor in the audit log (keys, passwords, presigned URLs,
   webhook addresses).
-- **Interface**: sign-in by passkey only, over HTTPS (section 9.1), and documentation that recommends not exposing it to
+- **Interface**: sign-in by passkey or by password, at each person's choice, over HTTPS only (section 9.1), and documentation that recommends not exposing it to
   the Internet (Cloudflare Access, or a VPN that serves it on a domain over HTTPS, or an equivalent). Nothing requires
   it to be exposed: the agents do not connect to it. It can even be turned off when not in use (a documented option):
   backups run without it, and the agent's heartbeat (section 3.6) replaces its monitoring.
@@ -1321,7 +1376,7 @@ The tool can read all the data of the databases and replace it: it is treated as
   the master key and the bucket ([Recover the tool](guides/recover-the-tool.md),
   [ADR 0032](adr/0032-back-up-the-tool-data-signed-by-a-certified-interface-key.md)). What does not come back as it
   was: the sessions, all closed; the passkeys, bound to the address of the interface, which no longer work at another
-  address (recovery code, a new passkey within fifteen minutes, then the passphrase); what changed after the tool
+  address (the rescue file, then a new way in; a password still signs in); what changed after the tool
   backup, including an agent installed since, which the registry does not know: delete its service in Dokploy and
   protect its databases again, which installs a new agent; the procedures under way in the tool backup come back
   interrupted, to resume or to clean up
@@ -1497,8 +1552,9 @@ The tool can read all the data of the databases and replace it: it is treated as
     accessible); Headless UI (about ten components, without tooltip, toast or date field); Ark UI (one interface for
     three frameworks, useless here, downloaded sixty times less); the already styled libraries (PrimeVue, Vuetify, Nuxt
     UI), whose look would have to be undone.
-- **Sign-in to the interface** ([ADR 0004](adr/0004-sign-in-with-passkeys-only.md)): local accounts, sign-in by
-  passkey only, with recovery codes given when the account is created; no password to sign in. The passkey also
+- **Sign-in to the interface** ([ADR 0004](adr/0004-sign-in-with-passkeys-only.md), then
+  [ADR 0057](adr/0057-let-each-person-choose-how-they-sign-in.md)): local accounts, each signing in by a passkey,
+  advised, by a password and a TOTP code, or by a password alone, with recovery codes in the rescue file. The way in also
   unlocks the sealed keys (section 6).
   - HTTPS required, on a domain or on localhost: WebAuthn works only in a secure context and refuses an IP address (W3C
     WebAuthn level 3, sections 4 and 5.1.3), and the domain Dokploy generates for a template (`sslip.io` in v0.31.12)
@@ -1530,8 +1586,10 @@ The tool can read all the data of the databases and replace it: it is treated as
     client with the address it sees. A service that joins `dokploy-network` can take the alias `dokploy-traefik` and
     pass for the proxy: Pitrus trusts whoever can deploy on its Dokploy, and that false proxy changes only the address
     of its own requests, which opens nothing.
-  - Set aside: a password with a second factor (a TOTP code can be phished, and passwords must be stored and reset);
-    sign-in through an OpenID Connect provider, to look at again after v1.
+  - Set aside at first, then taken up again on 2026-12-26: a password, with or without a second factor. A TOTP code can
+    be phished, which the screens say; the server stores no password and resets none. Still set aside: a code by email,
+    which asks for a mail server first.
+  - Set aside: sign-in through an OpenID Connect provider, to look at again after v1.
 - **Stream encryption** (section 4.6, [ADR 0002](adr/0002-encrypt-streams-with-the-age-library.md)): the
   `age-encryption` library encrypts and decrypts everywhere, in the agent, the jobs and the interface, as streams and
   in bounded memory; the tests check that it and the age binary read each other's files. For backups and the log,
@@ -1579,7 +1637,7 @@ The tool can read all the data of the databases and replace it: it is treated as
   administrator, sealed by passkey (PRF and HKDF) or by passphrase (Argon2id, 12 characters at least), to which the
   master key and the Dokploy key are encrypted; the master key file in the format of `age-keygen`; the Dokploy key
   handed to the server for 15 minutes at most, in memory only; the storage and alert secrets written only through the
-  API; alerts by webhook (Discord, Slack, JSON), without email in v1; a fresh confirmation by passkey for any change
+  API; alerts by webhook (Discord, Slack, JSON), without email in v1; a fresh confirmation, by passkey or by password, for any change
   of the keys or of a setting that carries a secret, account keys to confirm by their fingerprint, and sealed copies
   bound to their context (section 6).
 - **Tool backup** ([ADR 0032](adr/0032-back-up-the-tool-data-signed-by-a-certified-interface-key.md)): the whole tool

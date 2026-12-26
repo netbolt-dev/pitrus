@@ -113,7 +113,7 @@ export const en = {
     },
     dialog: {
       title: "Dialog",
-      rule: "A short decision that blocks the rest; a long gesture gets its own page. Cancel sits left of the main button; Escape closes; the focus goes back to the button that opened it.",
+      rule: "A short decision that blocks the rest; a long gesture gets its own page. Cancel sits left of the main button; Escape closes; the focus goes back to the button that opened it. Wide only for what is read side by side, such as a comparison.",
     },
     confirmDialog: {
       title: "Typed confirmation",
@@ -143,6 +143,10 @@ export const en = {
       title: "Progress",
       rule: "For a wait beyond ten seconds, a bar with the percentage and the time left.",
     },
+    level: {
+      title: "Level",
+      rule: "Compares a few choices on one quality, such as the protection of a way to sign in: the word says it, three bars repeat it. The lowest is in the colour of an error: it is the one to avoid. A quantity or a progress is a progress bar.",
+    },
     spinner: {
       title: "Wait",
       rule: "Under a second, nothing; from two to ten seconds, a spinner that says what it does; beyond, a progress bar.",
@@ -169,7 +173,7 @@ export const en = {
     },
     table: {
       title: "Table",
-      rule: "One sorts by the header; the row opens the object; one action at most is visible at the right, the others in a menu. Show more rather than page numbers. In a card only where a summary shows several tables one under the other. A line heads each group of rows; a row may unfold onto its detail, under it at full width, and a legend closes the card.",
+      rule: "One sorts by the header; the row opens the object; one action at most is visible at the right, the others in a menu. Show more rather than page numbers. In a card only where a summary shows several tables one under the other. A line heads each group of rows; a row may unfold onto its detail, under it at full width, and a legend closes the card. Cells that hold sentences stack on a phone, each under the label of its column.",
     },
     tabs: {
       title: "Tabs",
@@ -209,7 +213,7 @@ export const en = {
     },
     journey: {
       title: "Journey",
-      rule: "A few pages taken in order once, such as the first visit: where the person is, what is done, what is left. The steps of a procedure are Steps.",
+      rule: "A few pages taken in order once, such as the first visit: where the person is, what is done, what is left, and a word of each page when it matters, such as “optional”. The steps of a procedure are Steps.",
     },
     dayBar: {
       title: "Bar of days",
@@ -218,6 +222,10 @@ export const en = {
     dayBand: {
       title: "Day band",
       rule: "The 24 hours of the day a day bar chose, under it: its parts coloured by state, or marks at the times something happened, and the hours below. Never alone: the lines under it say in words what it draws.",
+    },
+    qrCode: {
+      title: "QR code",
+      rule: "For a text another device reads with its camera, such as the address of a TOTP, always beside the same text written out. Dark on white in both themes, with its margin: many applications read no inverted code.",
     },
     avatar: {
       title: "Initials",
@@ -366,6 +374,8 @@ export const en = {
     copied: "Settings saved",
     showToast: "Save and confirm",
     openDialog: "Change the passphrase",
+    openWide: "Open the wide dialog",
+    wideTitle: "How they differ",
     dialogTitle: "Change the passphrase",
     dialogText: "The passphrase unlocks your account key on this device.",
     newPassphrase: "New passphrase",
@@ -444,7 +454,17 @@ export const en = {
     journeyAccount: "Account",
     journeyCodes: "Recovery codes",
     journeyKeys: "Your keys",
-    journeyMaster: "Master key",
+    journeyMandatory: "Required",
+    journeyOptional: "Optional",
+    journeyAlerts: "Alerts",
+    levelLabel: "Protection",
+    levelHigh: "Very strong",
+    levelMiddle: "Strong",
+    levelLow: "Weak",
+    qrCodeLabel: "QR code of an address",
+    qrCodeText: "The same address",
+    asideSafe: "Safe",
+    asideRisky: "Risky",
     dayBarLabel: "orders-prod over the last 14 days",
     dayTip: "{day} · {state}",
     legendOk: "Restorable",

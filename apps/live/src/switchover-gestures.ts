@@ -6,6 +6,7 @@ import { expect as expectPage, type Page } from "@playwright/test";
 
 import { finishProcedure, procedureSummary, T } from "./interface.js";
 import { protectedRow } from "./protection-gestures.js";
+import { ONCE_CONFIRMED } from "./sign-in.js";
 
 /** The texts of the switchovers the person reads, in English. */
 export const SWITCHOVER_TEXTS = {
@@ -65,7 +66,7 @@ async function startSwitchover(page: Page, what: string): Promise<void> {
     if (await signingKey.isVisible()) {
       console.log(`${what}: the agent's key handed over again`);
       await signingKey.click();
-      await expectPage(signingKey).toBeHidden({ timeout: 60_000 });
+      await expectPage(signingKey).toBeHidden(ONCE_CONFIRMED);
       if ((await run.isVisible()) && (await run.isEnabled())) await run.click();
       continue;
     }

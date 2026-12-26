@@ -155,18 +155,35 @@ function chatText(alert: Alert): string {
   );
 }
 
+function channelRequest(format: AlertFormat, text: string, document: unknown): AlertRequest {
+  const body =
+    format === "discord"
+      ? { content: text, allowed_mentions: { parse: [] } }
+      : format === "slack"
+        ? { text }
+        : document;
+  return { contentType: "application/json", body: JSON.stringify(body) };
+}
+
 /**
  * The request that posts an alert to a channel: a Discord or Slack incoming webhook, which shows a text and mentions
  * no one, or the plain JSON document.
  */
 export function alertRequest(alert: Alert, format: AlertFormat): AlertRequest {
-  const body =
-    format === "discord"
-      ? { content: chatText(alert), allowed_mentions: { parse: [] } }
-      : format === "slack"
-        ? { text: chatText(alert) }
-        : alertDocument(alert);
-  return { contentType: "application/json", body: JSON.stringify(body) };
+  return channelRequest(format, chatText(alert), alertDocument(alert));
+}
+
+const TRIAL_MESSAGE =
+  "This is a trial message. An alert will come here when a backup fails, and nothing when all goes well.";
+
+/** The request that tries a channel, once, when a person asks for it: the only message that is not a failure. */
+export function alertTrialRequest(format: AlertFormat, now: Date): AlertRequest {
+  const time = now.toISOString();
+  return channelRequest(format, `Pitrus: ${TRIAL_MESSAGE}\ntrial, ${time}`, {
+    kind: "trial",
+    message: TRIAL_MESSAGE,
+    time,
+  });
 }
 
 /** When the same failure, at the same place, alerts again: after six hours, as long as it lasts. */

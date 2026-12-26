@@ -8,6 +8,7 @@ import express, { type Express } from "express";
 
 import type { ConfigError, ConfigProblem } from "./config.js";
 import { securityHeaders, webInterface } from "./http.js";
+import { PLATFORM_NAME } from "./settings/settings.js";
 
 /** What the screen shows of a refusal. */
 export interface Refusal {
@@ -52,7 +53,12 @@ export function refusalApp(refusal: Refusal, webRoot: string): Express {
   app.use(securityHeaders(false));
   app.get("/api/status", (_request, response) => {
     response.setHeader("Cache-Control", "no-store");
-    response.json({ setupRequired: false, setupTokenConfigured: false, refused: refusal });
+    response.json({
+      setupRequired: false,
+      setupTokenConfigured: false,
+      platform: PLATFORM_NAME,
+      refused: refusal,
+    });
   });
   app.use("/api", (_request, response) => {
     response.status(503).json({ code: "server_refused_to_start" });

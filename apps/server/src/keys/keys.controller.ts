@@ -4,29 +4,39 @@ import { Throttle } from "@nestjs/throttler";
 import type { Response } from "express";
 import { z } from "zod";
 
-import { ATTEMPTS, ceremonyToken, giveSession, startCeremony } from "../accounts/accounts.controller.js";
+import {
+  ATTEMPTS,
+  ceremonyToken,
+  choice,
+  endChoice,
+  giveSession,
+  startCeremony,
+} from "../accounts/accounts.controller.js";
+import { AccountsService } from "../accounts/accounts.service.js";
+import { newPassword, passwordSignature, PasswordsService, totpCodeText } from "../accounts/passwords.service.js";
 import { AuditLogService } from "../audit/audit-log.service.js";
 import { CONFIG } from "../config.module.js";
 import type { Config } from "../config.js";
 import { RetentionService } from "../retention/retention.service.js";
 import { ApiError } from "../security/api-error.js";
 import { browserKey, WithoutBrowserProof } from "../security/browser-proof.js";
-import type { SignedInRequest } from "../security/request.js";
+import type { ConfirmedBy, SignedInRequest } from "../security/request.js";
 import { SessionsService } from "../security/sessions.service.js";
 import { SignedInGuard } from "../security/signed-in.guard.js";
 import { authenticationResponse, parse } from "../security/validation.js";
 import { SettingsService } from "../settings/settings.service.js";
-import { PLATFORM_NAME, platformApiKey } from "../settings/settings.js";
+import { PLATFORM_NAME, platformApiKey, sealedPlatformKey } from "../settings/settings.js";
 import { Confirmations, Confirmed, WithoutConfirmation } from "./confirmations.js";
 import { KeyOpeningPolicy } from "./key-opening-policy.js";
 import { type Actor, KeysService, type NewCopy } from "./keys.service.js";
 import { PlatformKeyHolder } from "./platform-key-holder.js";
-import { accountId, sealedCopy, sealedSecret, sealedSecretsByAccount } from "./sealed-forms.js";
+import { accountId, rescueCopy, sealedCopy, sealedSecret, sealedSecretsByAccount } from "./sealed-forms.js";
 
 /**
  * The ceremonies of a signed-in administrator: each change of the keys or of a setting with a secret asks for one, so
  * a few changes in a row go past the limit of the sign-in. An answer must be signed by a passkey of the account,
- * which no number of attempts forges: the limit only bounds the ceremonies kept open.
+ * which no number of attempts forges: the limit only bounds the ceremonies kept open. The attempts with a password are
+ * counted by name (PasswordAttempts).
  */
 const CEREMONIES = { default: { limit: 30, ttl: 60_000 } };
 
@@ -43,6 +53,8 @@ const newCopy: z.ZodType<NewCopy> = z.discriminatedUnion("method", [
 
 const publicKey = z.string().min(1).max(4096);
 
+const signingKeysByAgent = z.record(z.string().min(1).max(64), sealedSecret);
+
 const possessionProof = z.strictObject({
   challenge: z
     .string()
@@ -53,6 +65,21 @@ const possessionProof = z.strictObject({
     .length(86)
     .regex(/^[A-Za-z0-9_-]+$/u),
 });
+
+/** What the rescue file gives back to the account, sealed to its key. */
+const rescue = z.strictObject({
+  proof: possessionProof,
+  masterKey: sealedSecret.optional(),
+  signingKeys: signingKeysByAgent,
+});
+
+/** What a person confirms with: the answer of a passkey, or of the password with the code of an account that has one. */
+const gesture = {
+  credential: authenticationResponse.optional(),
+  password: z.strictObject({ signature: passwordSignature, code: totpCodeText.optional() }).optional(),
+};
+type Gesture = Pick<z.infer<z.ZodObject<typeof gesture>>, keyof typeof gesture>;
+const oneGesture = (given: Gesture) => (given.credential === undefined) !== (given.password === undefined);
 
 function actor(request: SignedInRequest): Actor {
   return { account: { id: request.account.id, name: request.account.name }, ipAddress: request.ip };
@@ -67,12 +94,16 @@ export class InstallationController {
     @Inject(RetentionService) private readonly retention: RetentionService,
     @Inject(CONFIG) private readonly config: Config,
     @Inject(KeyOpeningPolicy) private readonly keyOpening: KeyOpeningPolicy,
+    @Inject(AccountsService) private readonly accounts: AccountsService,
+    @Inject(SettingsService) private readonly settings: SettingsService,
   ) {}
 
   @Get()
   installation(@Req() request: SignedInRequest) {
     return {
       ...this.keys.summary(request.account.id),
+      // What the first visit still misses (docs/adr/0057), beside the keys.
+      inPlace: { ...this.settings.inPlace(), recoveryCodes: this.accounts.hasRecoveryCodes(request.account.id) },
       accountId: request.account.id,
       // Whenever Pitrus can delete: by the choice, or by what the check of its key found (docs/adr/0035).
       historyUnprotected: this.retention.historyUnprotected(),
@@ -84,6 +115,8 @@ export class InstallationController {
       // How often Pitrus asks for the keys, and whether this browser remembers them (docs/adr/0054).
       keyOpening: this.keyOpening.current(),
       remembered: request.account.browserKey !== null,
+      // What this account may confirm with (docs/adr/0057).
+      waysIn: this.accounts.waysIn(request.account.id),
     };
   }
 }
@@ -98,7 +131,25 @@ export class KeysController {
     @Inject(Confirmations) private readonly confirmations: Confirmations,
     @Inject(SessionsService) private readonly sessions: SessionsService,
     @Inject(KeyOpeningPolicy) private readonly keyOpening: KeyOpeningPolicy,
+    @Inject(PasswordsService) private readonly passwords: PasswordsService,
+    @Inject(AccountsService) private readonly accounts: AccountsService,
   ) {}
+
+  /** Checks the gesture of a person who confirms: what they used, and their passkey if it was one. */
+  private async checkGesture(
+    { credential, password }: Gesture,
+    request: SignedInRequest,
+    response: Response,
+  ): Promise<{ readonly by: ConfirmedBy; readonly credentialId: string | null }> {
+    const token = ceremonyToken(request, response);
+    if (credential !== undefined) {
+      return { by: "passkey", credentialId: await this.keys.verifyAssertion(request.account, token, credential) };
+    }
+    if (password === undefined) {
+      throw new ApiError("invalid_request");
+    }
+    return { by: this.passwords.confirm(request.account, token, password), credentialId: null };
+  }
 
   @Get()
   overview(@Req() request: SignedInRequest) {
@@ -113,16 +164,49 @@ export class KeysController {
     this.keys.createAccountKey(actor(request), input.publicKey, input.copy);
   }
 
+  /**
+   * Replaces the account key that nothing opens any more: by whoever has just come back with a recovery code, or in the
+   * last resort. What the rescue file opens comes with it, or later ({@link rescue}).
+   */
   @Post("account-key/reset")
-  @Confirmed()
+  @Confirmed({ unlessRecovering: true })
   @HttpCode(204)
   resetAccountKey(
     @Body() body: unknown,
     @Req() request: SignedInRequest,
     @Res({ passthrough: true }) response: Response,
   ): void {
-    const input = parse(z.strictObject({ publicKey, copy: newCopy }), body);
-    giveSession(response, this.keys.resetAccountKey(actor(request), input.publicKey, input.copy));
+    const input = parse(
+      z.strictObject({
+        publicKey,
+        copy: newCopy,
+        password: newPassword.optional(),
+        code: totpCodeText.optional(),
+        rescue: rescue.optional(),
+      }),
+      body,
+    );
+    const { account, confirmedBy, ip } = request;
+    const session = this.accounts.resetAccountKey(account, confirmedBy, input, choice(request), ip);
+    endChoice(response);
+    giveSession(response, session);
+  }
+
+  /** The copies the master key of a rescue file opens, in the browser, and the challenge that proves it is held. */
+  @Post("rescue/options")
+  @WithoutConfirmation("gives a challenge, and copies that only the master key of the rescue file opens")
+  @HttpCode(200)
+  @Throttle(ATTEMPTS)
+  rescueOptions(@Req() request: SignedInRequest) {
+    return this.keys.rescueOptions(actor(request));
+  }
+
+  /** Gives the account what the rescue file opens, without replacing its key. */
+  @Post("rescue")
+  @Confirmed()
+  @HttpCode(204)
+  rescue(@Body() body: unknown, @Req() request: SignedInRequest): void {
+    this.keys.rescue(actor(request), parse(rescue, body));
   }
 
   @Post("unlock-methods")
@@ -162,31 +246,44 @@ export class KeysController {
     return startCeremony(response, await this.keys.startUnlock(request.account));
   }
 
+  /** The same for the password of the account (docs/adr/0057); `totp`: its code goes with the answer. */
+  @Post("unlock/password/options")
+  @WithoutConfirmation("starts the ceremony that confirms")
+  @WithoutBrowserProof("the password of the account answers it")
+  @HttpCode(200)
+  @Throttle(CEREMONIES)
+  unlockPasswordOptions(@Req() request: SignedInRequest, @Res({ passthrough: true }) response: Response) {
+    return startCeremony(response, this.passwords.startConfirmation(request.account));
+  }
+
   /**
-   * Gives the sealed forms once a passkey confirmed. A browser that gives its public key at the simple level is bound to
+   * Gives the sealed forms once a passkey, or the password, confirmed. A browser that gives its public key at the simple level is bound to
    * a new session, and remembers the keys from then on (docs/adr/0054).
    */
   @Post("unlock/verify")
   @WithoutConfirmation("is the ceremony that confirms: it gives a confirmation")
-  @WithoutBrowserProof("a passkey of the account answers it")
+  @WithoutBrowserProof("a passkey or the password of the account answers it")
   @HttpCode(200)
   @Throttle(CEREMONIES)
   async unlock(@Body() body: unknown, @Req() request: SignedInRequest, @Res({ passthrough: true }) response: Response) {
-    const input = parse(
-      z.strictObject({ credential: authenticationResponse, browserKey: browserKey.optional() }),
-      body,
-    );
-    const material = await this.keys.finishUnlock(actor(request), ceremonyToken(request, response), input.credential);
+    const input = parse(z.strictObject({ ...gesture, browserKey: browserKey.optional() }).refine(oneGesture), body);
+    const { by, credentialId } = await this.checkGesture(input, request, response);
+    const material = this.keys.unlocked(actor(request), credentialId);
     let session = { token: request.sessionToken, vaultHalf: this.sessions.vaultHalf(request.sessionToken) };
     if (input.browserKey !== undefined && this.keyOpening.current().level === "simple") {
-      const renewed = this.sessions.renew(request.sessionToken, request.account.id, input.browserKey);
+      const renewed = this.sessions.renew(
+        request.sessionToken,
+        request.account.id,
+        by === "passkey" ? "passkey" : "password",
+        input.browserKey,
+      );
       giveSession(response, renewed);
       session = renewed;
     }
     return {
       ...material,
       vaultHalf: session.vaultHalf,
-      ...this.confirmations.issue(request.account.id, session.token),
+      ...this.confirmations.issue(request.account.id, session.token, by),
     };
   }
 
@@ -206,12 +303,12 @@ export class KeysController {
   }
 
   /**
-   * A fresh confirmation without the sealed forms: a passkey of the account answers the unlock options, and the
-   * token it gives allows one change of the keys or of a setting with a secret.
+   * A fresh confirmation without the sealed forms: a passkey or the password of the account answers the unlock options,
+   * and the token it gives allows one change of the keys or of a setting with a secret.
    */
   @Post("confirm")
   @WithoutConfirmation("is the ceremony that confirms: it gives a confirmation")
-  @WithoutBrowserProof("a passkey of the account answers it")
+  @WithoutBrowserProof("a passkey or the password of the account answers it")
   @HttpCode(200)
   @Throttle(CEREMONIES)
   async confirm(
@@ -219,13 +316,13 @@ export class KeysController {
     @Req() request: SignedInRequest,
     @Res({ passthrough: true }) response: Response,
   ) {
-    const { credential } = parse(z.strictObject({ credential: authenticationResponse }), body);
-    const credentialId = await this.keys.verifyAssertion(request.account, ceremonyToken(request, response), credential);
-    return { credentialId, ...this.confirmations.issue(request.account.id, request.sessionToken) };
+    const input = parse(z.strictObject(gesture).refine(oneGesture), body);
+    const { by, credentialId } = await this.checkGesture(input, request, response);
+    return { credentialId, ...this.confirmations.issue(request.account.id, request.sessionToken, by) };
   }
 
   @Post("master-key")
-  @Confirmed()
+  @Confirmed({ byBrowser: "to_fill" })
   @HttpCode(204)
   createMasterKey(@Body() body: unknown, @Req() request: SignedInRequest): void {
     const input = parse(
@@ -269,12 +366,8 @@ export class KeysController {
   @Post("platform-key")
   @Confirmed()
   @HttpCode(204)
-  sealPlatformKey(@Body() body: unknown, @Req() request: SignedInRequest): void {
-    const { copies } = parse(z.strictObject({ copies: sealedSecretsByAccount }), body);
-    if (this.settings.platformAccess()?.mode !== "sealed") {
-      throw new ApiError("platform_key_not_used");
-    }
-    this.keys.sealPlatformKey(actor(request), copies);
+  async sealPlatformKey(@Body() body: unknown, @Req() request: SignedInRequest): Promise<void> {
+    await this.settings.sealPlatformKey(actor(request), parse(sealedPlatformKey, body));
   }
 
   @Post("share")
@@ -288,11 +381,22 @@ export class KeysController {
         confirmKey: z.boolean(),
         masterKey: sealedSecret.optional(),
         platformKey: sealedSecret.optional(),
-        signingKeys: z.record(z.string().min(1).max(64), sealedSecret).optional(),
+        signingKeys: signingKeysByAgent.optional(),
       }),
       body,
     );
     this.keys.share(actor(request), input);
+  }
+
+  /** The rescue copies of the agents installed before they existed, made by a browser that opened their keys. */
+  @Post("rescue-copies")
+  @WithoutConfirmation(
+    "fills what is missing with copies that only the agents' own keys sign: no session can forge one",
+  )
+  @HttpCode(204)
+  addRescueCopies(@Body() body: unknown, @Req() request: SignedInRequest): void {
+    const { copies } = parse(z.strictObject({ copies: z.record(z.string().min(1).max(64), rescueCopy) }), body);
+    this.keys.addRescueCopies(actor(request), copies);
   }
 }
 

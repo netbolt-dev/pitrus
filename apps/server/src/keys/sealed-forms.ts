@@ -80,6 +80,11 @@ export const sealedSecret = base64url(64, 8192).refine((text) => isHybridAgeFile
   error: "not an age file for hybrid keys",
 });
 
+/** The rescue copy of an agent's signing key, sealed to the master key and signed by the key it holds (docs/adr/0057). */
+export const rescueCopy = z.strictObject({ sealed: sealedSecret, signature: base64url(86, 86) });
+
+export type SignedRescueCopy = z.infer<typeof rescueCopy>;
+
 /** An account identifier, as the tool data keeps them. */
 export const accountId = z.string().min(1).max(64);
 

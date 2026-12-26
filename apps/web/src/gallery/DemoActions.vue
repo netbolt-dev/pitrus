@@ -52,8 +52,19 @@ const DATABASE = "orders-prod";
 const PUBLIC_KEY = "age1lggyhqrw2nlhcxprm67z43rta597azn8gknawjehu9d9dl0jq3yqqvfafg";
 
 const targets = computed<RadioOption<"next" | "replace">[]>(() => [
-  { value: "next", label: t("demo.nextTo"), hint: t("demo.nextToHint"), note: t("demo.recommended") },
-  { value: "replace", label: t("demo.inPlace"), hint: t("demo.inPlaceHint") },
+  {
+    value: "next",
+    label: t("demo.nextTo"),
+    hint: t("demo.nextToHint"),
+    note: t("demo.recommended"),
+    aside: { text: t("demo.asideSafe") },
+  },
+  {
+    value: "replace",
+    label: t("demo.inPlace"),
+    hint: t("demo.inPlaceHint"),
+    aside: { text: t("demo.asideRisky"), tone: "err" },
+  },
 ]);
 const regions: RadioOption<string>[] = [
   { value: "eu-west", label: "eu-west" },

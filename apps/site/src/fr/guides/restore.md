@@ -1,5 +1,5 @@
 ---
-sourceHash: 12ee3f0473559476
+sourceHash: 1ed70e2cd7d2dba8
 ---
 
 # Restaurer une base à une minute {#restore-a-database-to-a-minute}
@@ -71,10 +71,10 @@ Vérifiez-les, puis cliquez sur **Restaurer**. La restauration commence aussitô
 
 Quand vous cliquez sur **Restaurer**, votre navigateur ouvre les clés de chaîne dont la restauration a besoin avec la
 clé maîtresse, et les remet au serveur, qui les garde en mémoire 15 minutes au plus et les oublie, dans toutes les
-sessions, dès que les copies sont lues ou que la restauration est nettoyée. Au niveau simple, rien de plus n'est demandé :
-vous avez ouvert vos clés en vous connectant. Au niveau strict, votre passkey les ouvre (voir
-[à quelle fréquence Pitrus demande vos clés](install.md#7-choose-how-often-pitrus-asks-for-your-keys)). Si Pitrus ne garde
-pas la clé maîtresse, celle-ci vient du fichier que vous avez fourni.
+sessions, dès que les copies sont lues ou que la restauration est nettoyée. Au niveau simple, rien de plus n'est
+demandé : vous avez ouvert vos clés en vous connectant. Au niveau strict, votre connexion est redemandée et les ouvre
+(voir [à quelle fréquence Pitrus redemande votre connexion](install.md#choose-how-often-pitrus-asks-for-your-sign-in)).
+Si Pitrus ne garde pas la clé maîtresse, celle-ci vient du fichier que vous avez fourni.
 
 La page du geste, **Restauration d'une base**, suit d'elle-même l'avancement des étapes ci-dessus. Une fois le geste
 **Terminé**, elle montre aussi la base restaurée, l'originale et la minute en UTC.
@@ -120,7 +120,8 @@ seulement si vous la gardez pour de bon.
 
 Pour ranger une base restaurée, choisissez **Ranger** dans son menu **Autres actions**. Cela supprime cette base
 restaurée et ses données de Dokploy ; l'originale et ses copies ne sont pas touchées. Tapez le nom de la base restaurée
-pour confirmer, cliquez sur **Ranger la base restaurée**, et confirmez avec votre passkey.
+pour confirmer, cliquez sur **Ranger la base restaurée**, et confirmez que c'est bien vous, avec votre connexion
+habituelle.
 
 > [!CAUTION]
 > Un rangement est irréversible. Après un [pointage](switch-over.md#repoint), la base restaurée est la **Base de

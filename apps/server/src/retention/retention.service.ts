@@ -39,7 +39,8 @@ import {
   type RetentionProposal,
   samePlace,
 } from "../settings/settings.js";
-import { SettingsService, type StorageAccess } from "../settings/settings.service.js";
+import type { StorageAccess } from "../settings/settings.js";
+import { SettingsService } from "../settings/settings.service.js";
 
 const DAY = 86_400_000;
 /**

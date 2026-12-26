@@ -118,6 +118,7 @@ describe("a server that refused to start", () => {
     expect(await status.json()).toEqual({
       setupRequired: false,
       setupTokenConfigured: false,
+      platform: "Dokploy",
       refused: { problem: "origin_http", setting: "PITRUS_ORIGIN", origin: "http://a.example" },
     });
     for (const [method, path] of [

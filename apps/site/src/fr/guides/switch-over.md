@@ -1,5 +1,5 @@
 ---
-sourceHash: 64ab4dabdf0ebf42
+sourceHash: 54a66bc0c3654c58
 ---
 
 # Basculer vers une base restaurée {#switch-over-to-a-restored-database}
@@ -37,7 +37,7 @@ l'avancement d'elle-même.
 ### 1. Contrôler {#1-check}
 
 **Recopier** lance d'abord un contrôle, **Contrôle d'une recopie** : un travail lit les deux bases et ne change rien
-(il ne demande pas de passkey). Sa page montre ensuite **Ce que le contrôle a trouvé** :
+(il ne demande aucune confirmation). Sa page montre ensuite **Ce que le contrôle a trouvé** :
 
 - **Bases recopiées** : chaque base de l'originale, avec sa taille dans la base restaurée et dans l'originale
   actuellement. La recopie remplace le contenu de chaque base de l'instance de l'originale.
@@ -71,7 +71,7 @@ recopie interrompue en laisse certaines remplacées jusqu'à sa reprise), et, qu
 l'originale n'en garde pour l'agent, le trou dans la protection jusqu'à la fin de la copie complète qui la suit.
 
 Cliquez sur **Recopier dans …**, tapez le nom de l'**originale** pour confirmer, cliquez sur **Recopier**, et confirmez
-avec votre passkey.
+que c'est bien vous, avec votre connexion habituelle.
 
 ### 3. Suivre la recopie {#3-follow-the-copy-back}
 
@@ -134,7 +134,7 @@ tâches planifiées), ceux qui restent écartés pour de bon, chacun avec son re
 peut pas être restaurée à une minute avant la fin de sa première copie complète.
 
 Cliquez sur **Pointer les applications…**, tapez le nom de l'**originale** pour confirmer, cliquez sur **Pointer**, et
-confirmez avec votre passkey.
+confirmez que c'est bien vous, avec votre connexion habituelle.
 
 ### 3. Suivre le pointage {#3-follow-the-repoint}
 

@@ -9,7 +9,7 @@ import { shallowRef } from "vue";
 
 import type { en } from "./i18n/en.js";
 import { withoutPrfOutput } from "./keys/prf.js";
-import type { SealedCopy } from "./keys/sealing.js";
+import type { Argon2Kdf, SealedCopy } from "./keys/sealing.js";
 
 export type ErrorCode = keyof (typeof en)["errors"];
 
@@ -32,8 +32,17 @@ const SERVER_CODES = new Set<string>([
   "passkey_refused",
   "unknown_passkey",
   "invalid_recovery_code",
+  "password_refused",
+  "totp_refused",
+  "totp_used",
+  "sign_in_held",
+  "name_taken",
   "passkey_not_found",
-  "last_passkey",
+  "last_sign_in_method",
+  "password_missing",
+  "password_signs_in",
+  "totp_needed",
+  "totp_missing",
   "last_unlock_method",
   "account_key_missing",
   "account_key_exists",
@@ -45,7 +54,14 @@ const SERVER_CODES = new Set<string>([
   "confirmation_required",
   "browser_proof_required",
   "browser_not_remembered",
-  "settings_done",
+  "storage_address_refused",
+  "storage_region_refused",
+  "storage_bucket_refused",
+  "storage_key_refused",
+  "storage_read_refused",
+  "platform_address_refused",
+  "platform_key_refused",
+  "alert_not_sent",
   "unlock_method_exists",
   "unlock_method_missing",
   "key_changed",
@@ -79,6 +95,7 @@ const SERVER_CODES = new Set<string>([
   "agent_busy",
   "agent_not_installed",
   "invalid_certificate",
+  "rescue_copy_refused",
   "wrong_signing_key",
   "signing_key_needed",
   "platform_key_needed",
@@ -143,7 +160,7 @@ const CONFIRMATION_HEADER = "pitrus-confirmation";
 /** The header of the signature of a browser that remembers the keys (docs/adr/0054). */
 const BROWSER_PROOF_HEADER = "pitrus-browser-proof";
 
-/** The requests that do without that signature: a passkey answers them, or they only take away. */
+/** The requests that do without that signature: a passkey or the password answers them, or they only take away. */
 const UNSIGNED = /^\/api\/(?:keys\/(?:unlock\/|confirm$)|session\/challenge$|sign-|setup|invitations\/)/u;
 
 interface SignedRequest {
@@ -175,6 +192,8 @@ export const spentConfirmation = shallowRef<ErrorCode>();
 export const busyProcedure = shallowRef<string>();
 /** The field of the request that the last `invalid_request` named, by its name in the request, which the form shows. */
 export const refusedField = shallowRef<string>();
+/** The seconds before the name of the last `sign_in_held` may try again (docs/adr/0057), which the message says. */
+export const heldFor = shallowRef<number>();
 
 /** A request to the server; its error comes back as an {@link ApiFailure} with a code. */
 export async function request<T>(
@@ -210,15 +229,17 @@ export async function request<T>(
   };
   const failureOf = async (refusal: Response) =>
     (await refusal.json().catch(() => undefined)) as
-      { code?: unknown; procedureId?: unknown; field?: unknown } | undefined;
+      { code?: unknown; procedureId?: unknown; field?: unknown; retryAfter?: unknown } | undefined;
   let response = await send(false);
-  let payload = response.ok || response.status === 429 ? undefined : await failureOf(response);
+  let payload = response.ok ? undefined : await failureOf(response);
   if (payload?.code === "browser_proof_required") {
     // Another tab bound the session, or signed in again, since this page last asked: signed again, once.
     response = await send(true);
-    payload = response.ok || response.status === 429 ? undefined : await failureOf(response);
+    payload = response.ok ? undefined : await failureOf(response);
   }
-  if (response.status === 429) {
+  if (response.status === 429 && payload?.code === "sign_in_held") {
+    heldFor.value = typeof payload.retryAfter === "number" ? payload.retryAfter : undefined;
+  } else if (response.status === 429) {
     throw new ApiFailure("too_many_attempts");
   }
   if (!response.ok) {
@@ -610,6 +631,7 @@ export interface AgentInstallation {
   readonly verifyingKey: string;
   readonly certificate: string;
   readonly sealedCopies: Record<string, string>;
+  readonly rescueCopy: SignedRescueCopy;
   readonly heartbeatUrl: string | null;
   /** The person said the server is none of those the question named. */
   readonly otherServer?: boolean;
@@ -630,6 +652,8 @@ export interface AccountRef {
 export interface Status {
   readonly setupRequired: boolean;
   readonly setupTokenConfigured: boolean;
+  /** The platform Pitrus drives, by its name, which the pages before the sign-in speak of. */
+  readonly platform: string;
   /** Set when a setting kept the server from starting: why, and nothing else of the API answers (docs/adr/0038). */
   readonly refused?: Refusal;
 }
@@ -645,20 +669,68 @@ export interface Refusal {
 
 export interface Session {
   readonly account: AccountRef;
-  readonly method: "passkey" | "recovery_code" | "registration";
+  readonly method: "passkey" | "password" | "recovery_code" | "registration";
 }
 
 export interface CreatedAccount {
   readonly account: AccountRef;
-  readonly recoveryCodes: string[];
   /** The passkey just made confirms the account key made next, without a second gesture. */
   readonly confirmation: string;
   /** For a session bound to this browser: the half of its vault the server keeps. */
   readonly vaultHalf: string | null;
 }
 
-/** A sign-in by a passkey; bound to this browser, it comes with the sealed forms of the keys (docs/adr/0054). */
-export interface PasskeySignIn {
+/** What the server gives to answer with a password: how to derive the keys, and what to sign (docs/adr/0057). */
+export interface PasswordOptions {
+  readonly kdf: Argon2Kdf;
+  readonly installationId: string;
+  readonly challenge: string;
+}
+
+/** What the server keeps of a password: never the password, nor anything that opens a copy or signs in with it. */
+export interface NewPassword {
+  readonly salt: string;
+  readonly t: number;
+  readonly m: number;
+  readonly p: number;
+  readonly verifyingKey: string;
+}
+
+/** A TOTP secret, shown once: as text, and as the address an application reads in a QR code. */
+export interface NewTotp {
+  readonly secret: string;
+  readonly address: string;
+}
+
+/** The ways an account signs in, and confirms (docs/adr/0057): how many passkeys, and a password with its TOTP. */
+export interface WaysIn {
+  readonly passkeys: number;
+  readonly password: boolean;
+  readonly totp: boolean;
+}
+
+/** What a person confirms with: the answer of a passkey, or that of the password, with its code when it has one. */
+export type ConfirmationAnswer =
+  | { readonly credential: AuthenticationResponseJSON }
+  | { readonly password: { readonly signature: string; readonly code?: string | undefined } };
+
+/** What an account created with a password starts from (docs/adr/0057); the TOTP secret is shown once. */
+export interface PasswordSetup {
+  readonly accountId: string;
+  readonly installationId: string;
+  readonly totp: NewTotp | null;
+}
+
+/** An account created with a password: with its key, sealed for it, and the code of its TOTP when it has one. */
+export interface NewPasswordAccount {
+  readonly password: NewPassword;
+  readonly accountKey: { readonly publicKey: string; readonly sealed: SealedCopy };
+  readonly code?: string | undefined;
+  readonly browserKey?: string | undefined;
+}
+
+/** A sign-in; bound to this browser, it comes with the sealed forms of the keys (docs/adr/0054). */
+export interface SignedIn {
   readonly account: AccountRef;
   readonly vaultHalf: string | null;
   readonly keys: SealedAccount | null;
@@ -670,15 +742,23 @@ export type KeyOpeningDuration = "one_hour" | "eight_hours" | "one_day" | "until
 export type KeyOpening =
   { readonly level: "strict" } | { readonly level: "simple"; readonly duration: KeyOpeningDuration };
 
+/** The kind of device a passkey was made on, which tells one from another (docs/adr/0057). */
+export type Device = "iphone" | "ipad" | "android" | "mac" | "windows" | "chromebook" | "linux";
+
 export interface PasskeyInfo {
   readonly id: string;
   readonly transports: string[];
   readonly createdAt: string;
   readonly lastUsedAt: string | null;
+  /** Unknown for a passkey made before Pitrus noted it, or on a device it does not know. */
+  readonly device: Device | null;
 }
 
 export interface AccountDetails extends AccountRef {
+  readonly waysIn: WaysIn;
   readonly passkeys: PasskeyInfo[];
+  /** When the password was chosen; null without one. */
+  readonly passwordSince: string | null;
   readonly recoveryCodesLeft: number;
 }
 
@@ -705,6 +785,13 @@ export interface Installation {
     readonly since: string;
   }[];
   readonly accountKey: boolean;
+  /** What the first visit has saved (docs/adr/0057), beside the keys; the recovery codes are this account's. */
+  readonly inPlace: {
+    readonly storage: boolean;
+    readonly platformAccess: boolean;
+    readonly alertChannel: boolean;
+    readonly recoveryCodes: boolean;
+  };
   readonly historyUnprotected: boolean;
   /** The hosts this server calls over plain http although public: a development server's (docs/adr/0034). */
   readonly clearOutboundHosts: readonly string[];
@@ -712,6 +799,8 @@ export interface Installation {
   readonly keyOpening: KeyOpening;
   /** Whether the session is bound to the browser that remembers the keys. */
   readonly remembered: boolean;
+  /** What this account may confirm with. */
+  readonly waysIn: WaysIn;
   /** The platform Pitrus drives, named on the screens of the platform access only. */
   readonly platform: string;
   readonly rpId: string;
@@ -724,6 +813,8 @@ export interface KeysOverview {
     readonly passkeys: string[];
     readonly passphrase: boolean;
   } | null;
+  /** The agents in service whose signing key the rescue file does not give back yet (docs/adr/0057). */
+  readonly agentsWithoutRescueCopy: readonly { readonly id: string; readonly serverName: string }[];
   readonly platformKeySealed: boolean;
   readonly masterKeyCopies: number;
   readonly administrators: {
@@ -750,11 +841,23 @@ export interface SealedKeys {
   readonly platformKey: string | null;
   /** The signing keys of the agents in service this administrator holds, by agent (docs/adr/0027). */
   readonly signingKeys: Readonly<Record<string, string>>;
+  /** Those the rescue file does not give back yet: the verifying key of each, and the master key to seal them to. */
+  readonly withoutRescueCopy: {
+    readonly masterPublicKey: string;
+    readonly agents: Readonly<Record<string, string>>;
+  } | null;
+}
+
+/** The rescue copy of an agent's signing key: sealed to the master key, signed by the key it holds (docs/adr/0057). */
+export interface SignedRescueCopy {
+  readonly sealed: string;
+  readonly signature: string;
 }
 
 /** The same with the sealed copies of the account key: for the passkey that answered, and for the passphrase. */
 export interface SealedAccount extends SealedKeys {
-  readonly credentialId: string;
+  /** The passkey that answered; null when a password did. */
+  readonly credentialId: string | null;
   readonly passkeyCopy: SealedCopy | null;
   readonly passphraseCopy: SealedCopy | null;
 }
@@ -775,6 +878,32 @@ export interface ReopenedKeys extends SealedKeys {
 export interface PossessionProof {
   readonly challenge: string;
   readonly signature: string;
+}
+
+/** What the master key of a rescue file opens (docs/adr/0057), and the challenge that proves it is held. */
+export interface RescueOptions {
+  readonly challenge: string;
+  readonly installationId: string;
+  readonly masterKey: { readonly publicKey: string; readonly kept: boolean };
+  /** The rescue copy of each agent's signing key, with the key that checks it. */
+  readonly signingKeys: Readonly<Record<string, { readonly sealed: string; readonly verifyingKey: string }>>;
+}
+
+/** The same, opened in this browser and sealed to the account key. */
+export interface Rescue {
+  readonly proof: PossessionProof;
+  readonly masterKey?: string | undefined;
+  readonly signingKeys: Readonly<Record<string, string>>;
+}
+
+/** An account key made in place of one that nothing opens any more. */
+export interface AccountKeyReset {
+  readonly publicKey: string;
+  readonly copy: NewCopy;
+  /** The new password that opens the copy, when it signs in; `code`: the first one of its TOTP. */
+  readonly password?: NewPassword | undefined;
+  readonly code?: string | undefined;
+  readonly rescue?: Rescue | undefined;
 }
 
 export type PlatformAccessMode = "sealed" | "disposable" | "manual";
@@ -865,17 +994,13 @@ export interface Settings {
   readonly keyOpening: KeyOpening;
 }
 
-/** What the last step of the first visit saves, under one confirmation. */
-export interface FirstSettings {
-  readonly platformAccess: {
-    readonly mode: PlatformAccessMode;
-    readonly panelUrl: string | null;
-    readonly copies?: Record<string, string>;
-  };
-  readonly storage: StorageSettings & { readonly secretAccessKey: string };
-  readonly alertChannel: { readonly format: AlertFormat; readonly url: string } | null;
-  readonly keyOpening: KeyOpening;
-  readonly browserKey?: string | undefined;
+/**
+ * A platform key sealed for each administrator, and the key itself, which the server tries on the platform before it
+ * saves the copies, and never keeps (docs/adr/0057).
+ */
+export interface SealedPlatformKey {
+  readonly key: string;
+  readonly copies: Record<string, string>;
 }
 
 /** The failures the interface finds itself; the agents send theirs to the channel, and their state carries none. */
@@ -952,14 +1077,24 @@ export interface AuditFilters {
   readonly kind?: AuditKind | undefined;
 }
 
+/** An answer as it leaves: a passkey's never carries its PRF output. */
+function withoutPrf(answer: ConfirmationAnswer): ConfirmationAnswer {
+  return "credential" in answer ? { credential: withoutPrfOutput(answer.credential) } : answer;
+}
+
 export const api = {
   status: () => request<Status>("GET", "/api/status"),
   session: () => request<Session>("GET", "/api/session"),
 
   setupOptions: (setupToken: string, name: string) =>
     request<PublicKeyCredentialCreationOptionsJSON>("POST", "/api/setup/options", { setupToken, name }),
-  setupVerify: (credential: RegistrationResponseJSON) =>
-    request<CreatedAccount>("POST", "/api/setup/verify", { credential: withoutPrfOutput(credential) }),
+  /** With `browserKey`, at the simple level, the session opens bound to this browser. */
+  setupVerify: (credential: RegistrationResponseJSON, browserKey?: string) =>
+    request<CreatedAccount>("POST", "/api/setup/verify", { credential: withoutPrfOutput(credential), browserKey }),
+  setupPasswordOptions: (setupToken: string, name: string, totp: boolean) =>
+    request<PasswordSetup>("POST", "/api/setup/password/options", { setupToken, name, totp }),
+  setupPasswordVerify: (account: NewPasswordAccount) =>
+    request<CreatedAccount>("POST", "/api/setup/password/verify", account),
 
   checkInvitation: (token: string) => request<undefined>("POST", "/api/invitations/check", { token }),
   invitationOptions: (token: string, name: string) =>
@@ -970,23 +1105,38 @@ export const api = {
       credential: withoutPrfOutput(credential),
       browserKey,
     }),
+  invitationPasswordOptions: (token: string, name: string, totp: boolean) =>
+    request<PasswordSetup>("POST", "/api/invitations/password/options", { token, name, totp }),
+  invitationPasswordVerify: (account: NewPasswordAccount) =>
+    request<CreatedAccount>("POST", "/api/invitations/password/verify", account),
   createInvitation: (confirmation: string) =>
     request<{ token: string; expiresAt: string }>("POST", "/api/invitations", {}, confirmation),
 
   signInOptions: () => request<PublicKeyCredentialRequestOptionsJSON>("POST", "/api/sign-in/options", {}),
   signInVerify: (credential: AuthenticationResponseJSON, browserKey?: string) =>
-    request<PasskeySignIn>("POST", "/api/sign-in/verify", { credential: withoutPrfOutput(credential), browserKey }),
-  signInWithRecoveryCode: (code: string) =>
-    request<{ account: AccountRef }>("POST", "/api/sign-in/recovery-code", { code }),
+    request<SignedIn>("POST", "/api/sign-in/verify", { credential: withoutPrfOutput(credential), browserKey }),
+  passwordSignInOptions: (name: string) => request<PasswordOptions>("POST", "/api/sign-in/password/options", { name }),
+  /** Signs in, or says that the TOTP code of the account is still to give. */
+  passwordSignInVerify: (signature: string, browserKey?: string) =>
+    request<SignedIn | { readonly codeAwaited: true }>("POST", "/api/sign-in/password/verify", {
+      signature,
+      browserKey,
+    }),
+  passwordSignInCode: (code: string, browserKey?: string) =>
+    request<SignedIn>("POST", "/api/sign-in/password/code", { code, browserKey }),
+  /** Signs in with the first of these codes still valid, which alone is used up. */
+  signInWithRecoveryCodes: (codes: readonly string[]) =>
+    request<{ account: AccountRef }>("POST", "/api/sign-in/recovery-code", { codes }),
   signOut: () => request<undefined>("POST", "/api/sign-out", {}),
 
   account: () => request<AccountDetails>("GET", "/api/account"),
   passkeyOptions: () => request<PublicKeyCredentialCreationOptionsJSON>("POST", "/api/account/passkeys/options", {}),
-  passkeyVerify: (credential: RegistrationResponseJSON, confirmation: string | undefined) =>
+  /** With `sealed`, the new passkey opens the account key too. */
+  passkeyVerify: (credential: RegistrationResponseJSON, confirmation: string | undefined, sealed?: SealedCopy) =>
     request<undefined>(
       "POST",
       "/api/account/passkeys/verify",
-      { credential: withoutPrfOutput(credential) },
+      { credential: withoutPrfOutput(credential), sealed },
       confirmation,
     ),
   agents: () => request<{ agents: AgentSummary[] }>("GET", "/api/agents"),
@@ -1093,15 +1243,33 @@ export const api = {
     request<RemovedAccount>("DELETE", `/api/accounts/${encodeURIComponent(id)}`, { name }, confirmation),
   removePasskey: (id: string, confirmation: string) =>
     request<undefined>("DELETE", `/api/account/passkeys/${encodeURIComponent(id)}`, undefined, confirmation),
-  replaceRecoveryCodes: (confirmation: string) =>
+  /** A TOTP secret for the password being chosen (docs/adr/0057): kept with it, once a code proves it. */
+  passwordTotp: () => request<NewTotp>("POST", "/api/account/password/totp", {}),
+  /** Sets the password of the account, or changes it, with the copy of the account key it opens. */
+  setPassword: (
+    input: { readonly password: NewPassword; readonly sealed: SealedCopy; readonly code?: string | undefined },
+    confirmation: string | undefined,
+  ) => request<undefined>("PUT", "/api/account/password", input, confirmation),
+  removePassword: (confirmation: string) =>
+    request<undefined>("DELETE", "/api/account/password", undefined, confirmation),
+  totpOptions: (confirmation: string | undefined) =>
+    request<NewTotp>("POST", "/api/account/totp/options", {}, confirmation),
+  totpVerify: (code: string) => request<undefined>("POST", "/api/account/totp", { code }),
+  removeTotp: (confirmation: string) => request<undefined>("DELETE", "/api/account/totp", undefined, confirmation),
+  /** New recovery codes, in place of those the account has: only then do they ask for a confirmation. */
+  makeRecoveryCodes: (confirmation: string | undefined) =>
     request<{ recoveryCodes: string[] }>("POST", "/api/account/recovery-codes", {}, confirmation),
 
   installation: () => request<Installation>("GET", "/api/installation"),
   keys: () => request<KeysOverview>("GET", "/api/keys"),
   createAccountKey: (publicKey: string, copy: NewCopy, confirmation: string) =>
     request<undefined>("POST", "/api/keys/account-key", { publicKey, copy }, confirmation),
-  resetAccountKey: (publicKey: string, copy: NewCopy, confirmation: string) =>
-    request<undefined>("POST", "/api/keys/account-key/reset", { publicKey, copy }, confirmation),
+  /** Without a confirmation, only for whoever has just signed in with a recovery code. */
+  resetAccountKey: (reset: AccountKeyReset, confirmation: string | undefined) =>
+    request<undefined>("POST", "/api/keys/account-key/reset", reset, confirmation),
+  rescueOptions: () => request<RescueOptions>("POST", "/api/keys/rescue/options", {}),
+  rescue: (rescue: Rescue, confirmation: string) =>
+    request<undefined>("POST", "/api/keys/rescue", rescue, confirmation),
   addUnlockMethod: (copy: NewCopy, confirmation: string) =>
     request<undefined>("POST", "/api/keys/unlock-methods", { copy }, confirmation),
   changePassphrase: (sealed: SealedCopy, confirmation: string) =>
@@ -1114,29 +1282,33 @@ export const api = {
       confirmation,
     ),
   unlockOptions: () => request<PublicKeyCredentialRequestOptionsJSON>("POST", "/api/keys/unlock/options", {}),
-  unlockVerify: (credential: AuthenticationResponseJSON, browserKey?: string) =>
-    request<UnlockMaterial>("POST", "/api/keys/unlock/verify", {
-      credential: withoutPrfOutput(credential),
-      browserKey,
-    }),
+  /** The same for the password of the account; `totp`: its code goes with the answer. */
+  unlockPasswordOptions: () =>
+    request<PasswordOptions & { readonly totp: boolean }>("POST", "/api/keys/unlock/password/options", {}),
+  unlockVerify: (answer: ConfirmationAnswer, browserKey?: string) =>
+    request<UnlockMaterial>("POST", "/api/keys/unlock/verify", { ...withoutPrf(answer), browserKey }),
   /** The sealed keys without a passkey, for the browser that remembers them (docs/adr/0054). */
   reopenKeys: () => request<ReopenedKeys>("POST", "/api/keys/reopen", {}),
-  confirm: (credential: AuthenticationResponseJSON) =>
-    request<{ credentialId: string; confirmation: string; expiresAt: string }>("POST", "/api/keys/confirm", {
-      credential: withoutPrfOutput(credential),
-    }),
+  confirm: (answer: ConfirmationAnswer) =>
+    request<{ credentialId: string | null; confirmation: string; expiresAt: string }>(
+      "POST",
+      "/api/keys/confirm",
+      withoutPrf(answer),
+    ),
   createMasterKey: (
     input: { publicKey: string; certificationKey: string; kept: boolean; copies: Record<string, string> },
-    confirmation: string,
+    confirmation: string | undefined,
   ) => request<undefined>("POST", "/api/keys/master-key", input, confirmation),
+  addRescueCopies: (copies: Record<string, SignedRescueCopy>) =>
+    request<undefined>("POST", "/api/keys/rescue-copies", { copies }),
   possessionChallenge: (action: "keep" | "stop_keeping") =>
     request<{ challenge: string; installationId: string }>("POST", "/api/keys/master-key/challenge", { action }),
   keepMasterKey: (proof: PossessionProof, copies: Record<string, string>, confirmation: string) =>
     request<undefined>("POST", "/api/keys/master-key/keep", { proof, copies }, confirmation),
   stopKeepingMasterKey: (proof: PossessionProof, confirmation: string) =>
     request<undefined>("POST", "/api/keys/master-key/stop-keeping", { proof }, confirmation),
-  sealPlatformKey: (copies: Record<string, string>, confirmation: string) =>
-    request<undefined>("POST", "/api/keys/platform-key", { copies }, confirmation),
+  sealPlatformKey: (sealed: SealedPlatformKey, confirmation: string) =>
+    request<undefined>("POST", "/api/keys/platform-key", sealed, confirmation),
   share: (
     input: {
       accountId: string;
@@ -1158,19 +1330,16 @@ export const api = {
   releasePlatformKey: () => request<undefined>("DELETE", "/api/platform-key"),
 
   settings: () => request<Settings>("GET", "/api/settings"),
-  /** With `copies`, the key sealed again, a new address keeps it; without, a new address erases the sealed key. */
+  /** With `sealed`, the key goes with the access; without, a new address erases the key sealed for the former one. */
   setPlatformAccess: (
-    value: { mode: PlatformAccessMode; panelUrl: string | null; copies?: Record<string, string> },
-    confirmation: string,
+    value: { mode: PlatformAccessMode; panelUrl: string | null; sealed?: SealedPlatformKey },
+    confirmation: string | undefined,
   ) => request<undefined>("PUT", "/api/settings/platform-access", value, confirmation),
   setKeyOpening: (value: { keyOpening: KeyOpening; browserKey?: string | undefined }, confirmation: string) =>
     request<{ vaultHalf: string | null }>("PUT", "/api/settings/key-opening", value, confirmation),
-  /** The settings of the first visit, saved all at once, or not at all. */
-  saveFirstSettings: (value: FirstSettings, confirmation: string) =>
-    request<{ vaultHalf: string | null }>("POST", "/api/settings/first", value, confirmation),
   setStorage: (
     value: StorageSettings & { secretAccessKey?: string; deletionConfirmation?: string[] },
-    confirmation: string,
+    confirmation: string | undefined,
   ) => request<undefined>("PUT", "/api/settings/storage", value, confirmation),
   setRetention: (
     value: { retention: RetentionMode; keepDays: number; deletionConfirmation?: string[] },
@@ -1187,10 +1356,13 @@ export const api = {
     bucket?: string;
     prefix?: string;
   }) => request<RetentionPreview>("POST", "/api/retention/preview", proposed),
-  setAlertChannel: (value: { format: AlertFormat; url?: string }, confirmation: string) =>
+  setAlertChannel: (value: { format: AlertFormat; url?: string }, confirmation: string | undefined) =>
     request<undefined>("PUT", "/api/settings/alert-channel", value, confirmation),
+  /** Sends a trial message, to the address typed or to the one saved. */
+  tryAlertChannel: (value: { format: AlertFormat; url?: string }, confirmation: string | undefined) =>
+    request<undefined>("POST", "/api/settings/alert-channel/trial", value, confirmation),
 
-  accounts: () => request<{ accounts: (AccountRef & { createdAt: string })[] }>("GET", "/api/accounts"),
+  accounts: () => request<{ accounts: (AccountRef & { createdAt: string; waysIn: WaysIn })[] }>("GET", "/api/accounts"),
   auditLog: (before?: number) =>
     request<{ entries: AuditEntry[]; next: number | null }>(
       "GET",

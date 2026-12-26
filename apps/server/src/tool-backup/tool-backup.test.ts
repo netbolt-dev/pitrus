@@ -17,6 +17,7 @@ import {
   RepositoryError,
   retireInterface,
   SigningKey,
+  STORAGE_TRIAL_KEY,
   storeInterfaceRetirement,
   toolBackupIdAt,
   toolBackupKeys,
@@ -152,7 +153,7 @@ describe("the certificate of the interface key", () => {
     expect((await status()).missing).toEqual(["storage", "certificate"]);
     await configure();
     await service().look();
-    expect(storage.current.keys()).toEqual([]);
+    expect(storage.current.keys()).toEqual([STORAGE_TRIAL_KEY]);
     expect((await status()).nextAt).toBeNull();
   });
 
@@ -279,7 +280,7 @@ describe("a tool backup", () => {
     clock.advance(minutes(1));
     await service().look();
     expect((await stored()).backups).toHaveLength(1);
-    const signedIn = await post("/api/sign-in/recovery-code", { code: codes[0] });
+    const signedIn = await post("/api/sign-in/recovery-code", { codes: [codes[0]] });
     expect(signedIn.status).toBe(200);
     clock.advance(minutes(1));
     await service().look();

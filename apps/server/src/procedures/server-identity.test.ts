@@ -14,6 +14,7 @@ import {
   createAccountKey,
   createMasterKey,
   firstAdmin,
+  rescueCopyFor,
   sealTo,
 } from "../keys/keys.test-support.js";
 import { app, auditRows, clock, startServerWithPorts, stopServer } from "../server.test-support.js";
@@ -93,6 +94,7 @@ async function install(agent: string, server: string, serverName: string, otherS
       verifyingKey: signingKey.verifyingKey,
       certificate: Buffer.from(certificate).toString("base64"),
       sealedCopies: { [ada.id]: await sealTo(keys.account.publicKey, signingKey.toText().reveal()) },
+      rescueCopy: await rescueCopyFor(ada, agent, signingKey, keys.master.publicKey),
       heartbeatUrl: null,
       ...(otherServer === undefined ? {} : { otherServer }),
     },

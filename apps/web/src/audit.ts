@@ -25,13 +25,25 @@ export function describeEntry(
             key: "audit.actions.signedInRecoveryCode",
             values: { count: typeof details.recoveryCodesLeft === "number" ? details.recoveryCodesLeft : 0 },
           }
-        : { key: "audit.actions.signedInPasskey", values: {} };
+        : {
+            key:
+              details.method === "password_totp"
+                ? "audit.actions.signedInPasswordTotp"
+                : details.method === "password"
+                  ? "audit.actions.signedInPassword"
+                  : "audit.actions.signedInPasskey",
+            values: {},
+          };
     case "sign_in_failed":
       return {
         key:
           details.method === "recovery_code"
             ? "audit.actions.signInFailedRecoveryCode"
-            : "audit.actions.signInFailedPasskey",
+            : details.method === "password_totp"
+              ? "audit.actions.signInFailedTotp"
+              : details.method === "password"
+                ? "audit.actions.signInFailedPassword"
+                : "audit.actions.signInFailedPasskey",
         values: {},
       };
     case "signed_out":
@@ -43,6 +55,10 @@ export function describeEntry(
       };
     case "passkey_added":
       return { key: "audit.actions.passkeyAdded", values: {} };
+    case "account_recovered":
+      return { key: "audit.actions.accountRecovered", values: {} };
+    case "recovery_codes_created":
+      return { key: "audit.actions.recoveryCodesCreated", values: {} };
     case "recovery_codes_replaced":
       return { key: "audit.actions.recoveryCodesReplaced", values: {} };
     case "passkey_removed":
@@ -75,6 +91,25 @@ export function describeEntry(
       return { key: "audit.actions.accountKeyReset", values: {} };
     case "passphrase_changed":
       return { key: "audit.actions.passphraseChanged", values: {} };
+    case "password_set":
+      return { key: "audit.actions.passwordSet", values: {} };
+    case "password_changed":
+      return { key: "audit.actions.passwordChanged", values: {} };
+    case "password_removed":
+      return {
+        key:
+          details.keptForBackups === true
+            ? "audit.actions.passwordRemovedKeptForBackups"
+            : "audit.actions.passwordRemoved",
+        values: {},
+      };
+    case "totp_turned_on":
+      return {
+        key: details.replaced === true ? "audit.actions.totpReplaced" : "audit.actions.totpTurnedOn",
+        values: {},
+      };
+    case "totp_turned_off":
+      return { key: "audit.actions.totpTurnedOff", values: {} };
     case "keys_unlocked":
       return {
         key: details.remembered === true ? "audit.actions.keysReopened" : "audit.actions.keysUnlocked",
@@ -193,6 +228,11 @@ export function describeEntry(
       return { key: "audit.actions.procedureSecretShown", values: {} };
     case "procedure_step_reported":
       return { key: "audit.actions.procedureStepReported", values: {} };
+    case "rescue_copies_added":
+      return {
+        key: "audit.actions.rescueCopiesAdded",
+        values: { agents: typeof details.agents === "number" ? details.agents : 0 },
+      };
     case "signing_key_handed_over":
       return {
         key: "audit.actions.signingKeyHandedOver",

@@ -1,5 +1,5 @@
 ---
-sourceHash: 64ab4dabdf0ebf42
+sourceHash: 54a66bc0c3654c58
 ---
 
 # Conmutar a una base de datos restaurada {#switch-over-to-a-restored-database}
@@ -36,7 +36,7 @@ sigue entonces el avance por sí sola.
 ### 1. Comprobar {#1-check}
 
 **Traspasar** ejecuta primero una comprobación, **Comprobación de un traspaso**: un trabajo lee ambas bases de datos
-y no cambia nada (no pide ninguna llave de acceso). Su página muestra entonces **Lo que encontró la comprobación**:
+y no cambia nada (no pide ninguna confirmación). Su página muestra entonces **Lo que encontró la comprobación**:
 
 - **Bases de datos traspasadas**: cada base de datos de la original, con su tamaño en la base de datos restaurada y en
   la original ahora. El traspaso reemplaza el contenido de todas las bases de datos de la instancia de la original.
@@ -71,7 +71,7 @@ del que la original conserva para el agente, el hueco en la protección hasta qu
 sigue.
 
 Haga clic en **Traspasar a …**, escriba el nombre de la **original** para confirmar, haga clic en **Traspasar** y
-confirme con su llave de acceso.
+confirme que es usted, con su inicio de sesión habitual.
 
 ### 3. Seguir el traspaso {#3-follow-the-copy-back}
 
@@ -134,7 +134,7 @@ pierde, que ya no se hacen copias de la original, los ajustes que la base de dat
 que la base de datos restaurada no se puede restaurar a un minuto hasta que termine su primera copia completa.
 
 Haga clic en **Redirigir las aplicaciones…**, escriba el nombre de la **original** para confirmar, haga clic en
-**Redirigir** y confirme con su llave de acceso.
+**Redirigir** y confirme que es usted, con su inicio de sesión habitual.
 
 ### 3. Seguir la redirección {#3-follow-the-repoint}
 

@@ -126,6 +126,12 @@ export const PAGES = [
   { id: "status", group: "feedback", component: "UiStatus", patterns: ["Vercel", "Linear"] },
   { id: "tag", group: "feedback", component: "UiTag", patterns: ["Geist Badge"] },
   { id: "progress", group: "feedback", component: "UiProgress", patterns: ["NN/g Progress indicators"] },
+  {
+    id: "level",
+    group: "feedback",
+    component: "UiLevel",
+    patterns: ["Apple HIG Level indicators", "Material Password strength"],
+  },
   { id: "spinner", group: "feedback", component: "UiSpinner", patterns: ["NN/g Progress indicators"] },
   { id: "skeleton", group: "feedback", component: "UiSkeleton", patterns: ["NN/g Skeleton screens"] },
   {
@@ -152,6 +158,7 @@ export const PAGES = [
     component: "UiDayBand",
     patterns: ["Atlassian Statuspage", "Grafana state timeline"],
   },
+  { id: "qrCode", group: "data", component: "UiQrCode", patterns: ["Geist", "Apple HIG"] },
   { id: "avatar", group: "data", component: "UiAvatar", patterns: ["Linear", "GitHub"] },
   { id: "text", group: "data", component: "UiText", patterns: ["Vue I18n component interpolation"] },
   { id: "tapList", group: "data", component: "UiTapList", patterns: ["Apple HIG Lists", "Material Lists"] },

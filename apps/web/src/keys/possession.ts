@@ -8,7 +8,7 @@ import { deriveCertificationKey, type PrivateKey } from "@pitrus/core";
 
 import { toBase64url, utf8 } from "./encoding.js";
 
-export type PossessionAction = "keep" | "stop_keeping";
+export type PossessionAction = "keep" | "stop_keeping" | "recover";
 
 export interface PossessionContext {
   readonly action: PossessionAction;

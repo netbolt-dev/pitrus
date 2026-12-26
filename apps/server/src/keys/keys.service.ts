@@ -1,11 +1,19 @@
 import { randomBytes } from "node:crypto";
 
 import { Inject, Injectable } from "@nestjs/common";
-import { parsePublicKey, parseVerifyingKey, verifySignature } from "@pitrus/core";
+import {
+  type AgentId,
+  agentId as readAgentId,
+  parsePublicKey,
+  parseVerifyingKey,
+  verifyRescueCopy,
+  verifySignature,
+} from "@pitrus/core";
 import type { AuthenticationResponseJSON, PublicKeyCredentialRequestOptionsJSON } from "@simplewebauthn/server";
 import { and, asc, eq, isNotNull, isNull, ne } from "drizzle-orm";
 
 import { CeremoniesService, type StartedCeremony } from "../accounts/ceremonies.service.js";
+import { type NewPassword, PasswordsService } from "../accounts/passwords.service.js";
 import { WebAuthnService } from "../accounts/webauthn.service.js";
 import { AuditLogService } from "../audit/audit-log.service.js";
 import { CLOCK, type Clock } from "../clock.js";
@@ -16,15 +24,17 @@ import {
   accountKeys,
   accounts,
   agents,
-  installation,
   masterKey,
   passkeys,
+  passwords,
+  rescuedSigningKeys,
   sealedSecrets,
   sealedSigningKeys,
 } from "../database/schema.js";
 import { ApiError } from "../security/api-error.js";
 import { type NewSession, SessionsService } from "../security/sessions.service.js";
-import { type SealedCopy, sealedCopy } from "./sealed-forms.js";
+import { InstallationIdentity } from "./installation-identity.js";
+import { type SealedCopy, sealedCopy, type SignedRescueCopy } from "./sealed-forms.js";
 
 type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 
@@ -34,8 +44,11 @@ export const PASSPHRASE = "passphrase";
 /** How long a challenge to prove that the browser holds the master key stays usable. */
 export const POSSESSION_CHALLENGE_LIFETIME = 5 * 60 * 1000;
 
-/** What a proof of possession allows: one change of the sealed copies of the master key. */
-export type PossessionAction = "keep" | "stop_keeping";
+/**
+ * What a proof of possession allows: one change of the sealed copies of the master key, or giving an account what the
+ * rescue file opens.
+ */
+export type PossessionAction = "keep" | "stop_keeping" | "recover";
 
 export interface PossessionContext {
   readonly action: PossessionAction;
@@ -88,6 +101,29 @@ export interface PossessionProof {
   readonly signature: string;
 }
 
+/**
+ * What the master key of the rescue file gives back to an account (docs/adr/0057), opened by the browser and sealed to
+ * the account's own key.
+ */
+export interface Rescue {
+  readonly proof: PossessionProof;
+  /** The master key, for Pitrus to keep it; absent where each restore asks for the file. */
+  readonly masterKey?: string | undefined;
+  /** The signing keys of agents, by agent, from their rescue copies. */
+  readonly signingKeys: Readonly<Record<string, string>>;
+}
+
+/** A new account key, in place of one that nothing opens any more. */
+export interface AccountKeyReset {
+  readonly publicKey: string;
+  readonly copy: NewCopy;
+  /** The password that opens the new key and signs in, when the person chose one. */
+  readonly password?: NewPassword | undefined;
+  readonly rescue?: Rescue | undefined;
+  /** What goes with that password, in the same transaction. */
+  readonly withPassword?: (tx: Transaction) => void;
+}
+
 /** What an administrator shares with another, sealed to the account key the sharer checked. */
 export interface Share {
   readonly accountId: string;
@@ -108,12 +144,20 @@ export interface SealedKeys {
   readonly platformKey: string | null;
   /** The signing keys of the agents in service the account holds, by agent. */
   readonly signingKeys: Readonly<Record<string, string>>;
+  /**
+   * The agents among those whose key the rescue file does not give back yet, with the verifying key of each, and the
+   * master key to seal them to (docs/adr/0057). Null when there is nothing to do.
+   */
+  readonly withoutRescueCopy: {
+    readonly masterPublicKey: string;
+    readonly agents: Readonly<Record<string, string>>;
+  } | null;
 }
 
 /** What the browser receives after an unlock: the sealed forms it opens, and nothing it could not seal itself. */
 export interface UnlockMaterial extends SealedKeys {
-  /** The passkey that confirmed. */
-  readonly credentialId: string;
+  /** The passkey that confirmed; null when a password did. */
+  readonly credentialId: string | null;
   /** The copy of the account key sealed for that passkey, if it has one. */
   readonly passkeyCopy: SealedCopy | null;
   readonly passphraseCopy: SealedCopy | null;
@@ -135,19 +179,13 @@ export class KeysService {
     @Inject(CeremoniesService) private readonly ceremonies: CeremoniesService,
     @Inject(AuditLogService) private readonly audit: AuditLogService,
     @Inject(SessionsService) private readonly sessions: SessionsService,
+    @Inject(InstallationIdentity) private readonly identity: InstallationIdentity,
+    @Inject(PasswordsService) private readonly passwords: PasswordsService,
   ) {}
 
   /** The identity of the installation, made the first time it is asked for. */
   installationId(): string {
-    return this.database.transaction((tx) => {
-      const existing = tx.select().from(installation).get();
-      if (existing !== undefined) {
-        return existing.installationId;
-      }
-      const installationId = randomBytes(16).toString("base64url");
-      tx.insert(installation).values({ id: 1, installationId, createdAt: this.now() }).run();
-      return installationId;
-    });
+    return this.identity.id();
   }
 
   /**
@@ -243,6 +281,7 @@ export class KeysService {
               passkeys: copies.filter((copy) => copy.method === "passkey").map((copy) => copy.protectorId),
               passphrase: copies.some((copy) => copy.method === "passphrase"),
             },
+      agentsWithoutRescueCopy: this.agentsWithoutRescueCopy(),
       platformKeySealed: secrets.some((row) => row.secret === "platform_key"),
       masterKeyCopies: secrets.filter((row) => row.secret === "master_key").length,
       administrators,
@@ -253,14 +292,19 @@ export class KeysService {
 
   /** Records the account key of an administrator, with its first sealed copy. */
   createAccountKey(actor: Actor, publicKey: string, copy: NewCopy): void {
-    const key = this.publicKey(publicKey);
     this.database.transaction((tx) => {
-      if (this.accountKeyOf(tx, actor.account.id) !== undefined) {
-        throw new ApiError("account_key_exists");
-      }
-      tx.insert(accountKeys).values({ accountId: actor.account.id, publicKey: key, createdAt: this.now() }).run();
-      this.putCopy(tx, actor.account.id, copy);
+      this.insertAccountKey(tx, actor, publicKey, copy);
     });
+  }
+
+  /** The same, in the transaction that creates the account with a password (docs/adr/0057). */
+  insertAccountKey(tx: Transaction, actor: Actor, publicKey: string, copy: NewCopy): void {
+    const key = this.publicKey(publicKey);
+    if (this.accountKeyOf(tx, actor.account.id) !== undefined) {
+      throw new ApiError("account_key_exists");
+    }
+    tx.insert(accountKeys).values({ accountId: actor.account.id, publicKey: key, createdAt: this.now() }).run();
+    this.putCopy(tx, actor.account.id, copy);
     this.audit.record("account_key_created", actor, { method: copy.method });
   }
 
@@ -268,25 +312,34 @@ export class KeysService {
    * Replaces an account key that its administrator can no longer open: the secrets sealed to the old key go with it,
    * and another administrator, or the master key file, gives them back. The new key waits for a confirmation before
    * anyone seals to it but by a share that checks it; the other sessions of the account close. If nobody holds a
-   * copy of the master key any more, Pitrus no longer counts it as kept.
+   * copy of the master key any more, Pitrus no longer counts it as kept. A password opened the old key: it goes with
+   * it, unless a new one comes with the new key. With what the rescue file opened, the new key gets it at once, and
+   * needs nobody's confirmation.
    */
-  resetAccountKey(actor: Actor, publicKey: string, copy: NewCopy): NewSession {
+  resetAccountKey(actor: Actor, { publicKey, copy, password, rescue, withPassword }: AccountKeyReset): NewSession {
     const key = this.publicKey(publicKey);
-    const masterNoLongerKept = this.database.transaction((tx) => {
+    const installationId = this.installationId();
+    const { recovered, masterNoLongerKept } = this.database.transaction((tx) => {
       tx.delete(accountKeys).where(eq(accountKeys.accountId, actor.account.id)).run();
       tx.insert(accountKeys)
         .values({ accountId: actor.account.id, publicKey: key, createdAt: this.now(), replacedAt: this.now() })
         .run();
       this.putCopy(tx, actor.account.id, copy);
+      this.replacePassword(tx, actor.account, copy, password);
+      withPassword?.(tx);
+      const recovered = rescue === undefined ? undefined : this.putRescue(tx, actor, rescue, installationId);
       const master = tx.select({ kept: masterKey.kept }).from(masterKey).get();
-      if (master?.kept === true && !this.hasAnyCopy(tx, "master_key")) {
+      const masterNoLongerKept = master?.kept === true && !this.hasAnyCopy(tx, "master_key");
+      if (masterNoLongerKept) {
         tx.update(masterKey).set({ kept: false }).run();
-        return true;
       }
-      return false;
+      return { recovered, masterNoLongerKept };
     });
     const renewed = this.renewSessions(actor.account.id);
     this.audit.record("account_key_reset", actor, {});
+    if (recovered !== undefined) {
+      this.recordRescue(actor, recovered);
+    }
     if (masterNoLongerKept) {
       this.audit.record("master_key_kept", actor, { kept: false });
     }
@@ -296,12 +349,70 @@ export class KeysService {
   /**
    * Closes every session of the account, this one included, and opens a new one for the browser that confirmed: a
    * thief who copied the cookie of this very session loses it too. The new session is bound to no browser: the next
-   * unlock binds it, at the simple level (docs/adr/0054).
+   * unlock binds it, at the simple level (docs/adr/0054). Whoever signed in with a recovery code has a way to sign in
+   * again: its grace does not start over.
    */
-  private renewSessions(accountId: string): NewSession {
+  renewSessions(accountId: string): NewSession {
     this.sessions.closeOthers(accountId);
-    // A passkey has just confirmed: the new session is one of a passkey, and a recovery code's grace does not start over.
-    return this.sessions.open(accountId, "passkey");
+    return this.sessions.open(accountId, this.passwords.of(accountId) === undefined ? "passkey" : "password");
+  }
+
+  /** The password of an account whose key is replaced: the new one that comes with it, or none any more. */
+  private replacePassword(tx: Transaction, account: AccountRef, copy: NewCopy, password?: NewPassword): void {
+    if (password !== undefined) {
+      if (copy.method !== "passphrase") {
+        throw new ApiError("invalid_request");
+      }
+      this.passwords.set(tx, account, password, copy.sealed);
+      return;
+    }
+    const removed = tx.delete(passwords).where(eq(passwords.accountId, account.id)).run().changes > 0;
+    const passkey = tx.select({ id: passkeys.id }).from(passkeys).where(eq(passkeys.accountId, account.id)).get();
+    if (removed && passkey === undefined) {
+      throw new ApiError("last_sign_in_method");
+    }
+  }
+
+  /**
+   * Seals the account key under a password that signs in (docs/adr/0057), in the transaction that sets it: in place of
+   * the passphrase, or of the password before.
+   */
+  putPasswordCopy(tx: Transaction, accountId: string, sealed: SealedCopy): void {
+    if (this.accountKeyOf(tx, accountId) === undefined) {
+      throw new ApiError("account_key_missing");
+    }
+    this.putCopy(tx, accountId, { method: "passphrase", sealed });
+  }
+
+  /** Seals the account key for a passkey, in the transaction that adds it. */
+  putPasskeyCopy(tx: Transaction, accountId: string, credentialId: string, sealed: SealedCopy): void {
+    if (this.accountKeyOf(tx, accountId) === undefined) {
+      throw new ApiError("account_key_missing");
+    }
+    this.putCopy(tx, accountId, { method: "passkey", credentialId, sealed });
+  }
+
+  /**
+   * Deletes the copy a password opened, once it no longer signs in, unless nothing else opens the account key: it is
+   * then the passphrase of the keys, and only that. Whether it stays.
+   */
+  dropPasswordCopy(tx: Transaction, accountId: string): boolean {
+    const own = eq(accountKeyCopies.accountId, accountId);
+    const copies = tx.select({ protectorId: accountKeyCopies.protectorId }).from(accountKeyCopies).where(own).all();
+    if (copies.length <= 1) {
+      return copies.length === 1;
+    }
+    tx.delete(accountKeyCopies)
+      .where(and(own, eq(accountKeyCopies.protectorId, PASSPHRASE)))
+      .run();
+    return false;
+  }
+
+  /** @throws {ApiError} `password_signs_in` for a passphrase that is also the password: it changes with the sign-in. */
+  private checkNotPassword(accountId: string): void {
+    if (this.passwords.of(accountId) !== undefined) {
+      throw new ApiError("password_signs_in");
+    }
   }
 
   /** Adds a way to open the account key: a passkey or the passphrase that has no copy yet. */
@@ -323,6 +434,7 @@ export class KeysService {
    * account close.
    */
   changePassphrase(actor: Actor, sealed: SealedCopy): NewSession {
+    this.checkNotPassword(actor.account.id);
     this.database.transaction((tx) => {
       if (!this.copyOf(tx, actor.account.id, PASSPHRASE)) {
         throw new ApiError("unlock_method_missing");
@@ -339,6 +451,9 @@ export class KeysService {
 
   /** Removes a way to open the account key, unless it is the last one. */
   removeUnlockMethod(actor: Actor, protectorId: string): void {
+    if (protectorId === PASSPHRASE) {
+      this.checkNotPassword(actor.account.id);
+    }
     const method = this.database.transaction((tx) => {
       const copies = tx
         .select({ protectorId: accountKeyCopies.protectorId, method: accountKeyCopies.protector })
@@ -383,13 +498,11 @@ export class KeysService {
     return { options, ceremonyToken: this.ceremonies.start("unlock", options.challenge, { accountId: account.id }) };
   }
 
-  /** Checks the passkey's answer, and gives the sealed forms the browser opens. */
-  async finishUnlock(
-    actor: Actor,
-    ceremonyToken: string | undefined,
-    response: AuthenticationResponseJSON,
-  ): Promise<UnlockMaterial> {
-    const credentialId = await this.verifyAssertion(actor.account, ceremonyToken, response);
+  /**
+   * Gives the sealed forms the browser opens, once a passkey of the account confirmed, or its password (without a
+   * credential ID).
+   */
+  unlocked(actor: Actor, credentialId: string | null): UnlockMaterial {
     const material = this.material(actor.account.id, credentialId);
     if (material === undefined) {
       throw new ApiError("account_key_missing");
@@ -399,10 +512,10 @@ export class KeysService {
   }
 
   /**
-   * The sealed forms after a sign-in that opens the keys (docs/adr/0054): its passkey has just confirmed. Null for an
-   * account that has no key yet.
+   * The sealed forms after a sign-in that opens the keys (docs/adr/0054): its passkey has just confirmed, or its
+   * password, without a credential ID then. Null for an account that has no key yet.
    */
-  materialAfterSignIn(actor: Actor, credentialId: string): UnlockMaterial | null {
+  materialAfterSignIn(actor: Actor, credentialId: string | null): UnlockMaterial | null {
     const material = this.material(actor.account.id, credentialId);
     if (material === undefined) {
       return null;
@@ -424,7 +537,7 @@ export class KeysService {
     return sealed;
   }
 
-  private material(accountId: string, credentialId: string): UnlockMaterial | undefined {
+  private material(accountId: string, credentialId: string | null): UnlockMaterial | undefined {
     const sealed = this.sealedKeys(accountId);
     if (sealed === undefined) {
       return undefined;
@@ -438,7 +551,12 @@ export class KeysService {
       const stored = copies.find((row) => row.protectorId === protectorId)?.sealed;
       return stored === undefined ? null : sealedCopy.parse(JSON.parse(stored));
     };
-    return { ...sealed, credentialId, passkeyCopy: copy(credentialId), passphraseCopy: copy(PASSPHRASE) };
+    return {
+      ...sealed,
+      credentialId,
+      passkeyCopy: credentialId === null ? null : copy(credentialId),
+      passphraseCopy: copy(PASSPHRASE),
+    };
   }
 
   private sealedKeys(accountId: string): SealedKeys | undefined {
@@ -452,20 +570,161 @@ export class KeysService {
         .from(sealedSecrets)
         .where(and(eq(sealedSecrets.secret, name), eq(sealedSecrets.accountId, accountId)))
         .get()?.sealed ?? null;
+    const held = this.database
+      .select({
+        agentId: sealedSigningKeys.agentId,
+        sealed: sealedSigningKeys.sealed,
+        verifyingKey: agents.verifyingKey,
+        rescued: rescuedSigningKeys.agentId,
+      })
+      .from(sealedSigningKeys)
+      .innerJoin(agents, eq(agents.id, sealedSigningKeys.agentId))
+      .leftJoin(rescuedSigningKeys, eq(rescuedSigningKeys.agentId, agents.id))
+      .where(and(eq(sealedSigningKeys.accountId, accountId), ne(agents.state, "retired")))
+      .all();
+    const uncovered = held.filter((row) => row.rescued === null);
+    const master =
+      uncovered.length === 0
+        ? undefined
+        : this.database.select({ publicKey: masterKey.publicKey }).from(masterKey).get();
     return {
       publicKey: own.publicKey,
       masterKey: secret("master_key"),
       platformKey: secret("platform_key"),
-      signingKeys: Object.fromEntries(
-        this.database
-          .select({ agentId: sealedSigningKeys.agentId, sealed: sealedSigningKeys.sealed })
-          .from(sealedSigningKeys)
-          .innerJoin(agents, eq(agents.id, sealedSigningKeys.agentId))
-          .where(and(eq(sealedSigningKeys.accountId, accountId), ne(agents.state, "retired")))
-          .all()
-          .map((row) => [row.agentId, row.sealed]),
-      ),
+      signingKeys: Object.fromEntries(held.map((row) => [row.agentId, row.sealed])),
+      withoutRescueCopy:
+        master === undefined
+          ? null
+          : {
+              masterPublicKey: master.publicKey,
+              agents: Object.fromEntries(uncovered.map((row) => [row.agentId, row.verifyingKey])),
+            },
     };
+  }
+
+  // The rescue copies of the agents' signing keys (docs/adr/0057).
+
+  /** The agents in service whose key the rescue file would not give back, for the settings to name them. */
+  agentsWithoutRescueCopy(): { readonly id: string; readonly serverName: string }[] {
+    return this.database
+      .select({ id: agents.id, serverName: agents.serverName })
+      .from(agents)
+      .leftJoin(rescuedSigningKeys, eq(rescuedSigningKeys.agentId, agents.id))
+      .where(and(ne(agents.state, "retired"), isNull(rescuedSigningKeys.agentId)))
+      .orderBy(asc(agents.serverName))
+      .all();
+  }
+
+  /**
+   * Records the rescue copies a browser made of the signing keys it opened. The agent's key signs its copy, which a
+   * session alone cannot do; a copy that exists is kept as it is.
+   */
+  addRescueCopies(actor: Actor, copies: Readonly<Record<string, SignedRescueCopy>>): void {
+    const added = this.database.transaction((tx) =>
+      Object.entries(copies).filter(([agent, copy]) => {
+        const row = tx
+          .select({ verifyingKey: agents.verifyingKey })
+          .from(agents)
+          .where(and(eq(agents.id, agent), ne(agents.state, "retired")))
+          .get();
+        if (row === undefined) throw new ApiError("agent_not_found");
+        return this.addRescueCopy(tx, readAgentId(agent), row.verifyingKey, copy);
+      }),
+    );
+    if (added.length > 0) {
+      this.audit.record("rescue_copies_added", actor, { agents: added.length });
+    }
+  }
+
+  /** Records one, for an agent installed or being installed; whether it was missing. */
+  addRescueCopy(tx: Transaction, agent: AgentId, verifyingKey: string, copy: SignedRescueCopy): boolean {
+    const signed = { installationId: this.identity.idIn(tx), agent, sealed: copy.sealed };
+    if (!verifyRescueCopy(signed, parseVerifyingKey(verifyingKey), Buffer.from(copy.signature, "base64url"))) {
+      throw new ApiError("rescue_copy_refused");
+    }
+    return (
+      tx
+        .insert(rescuedSigningKeys)
+        .values({ agentId: agent, sealed: copy.sealed, createdAt: this.now() })
+        .onConflictDoNothing()
+        .run().changes > 0
+    );
+  }
+
+  // What the rescue file gives back to an account (docs/adr/0057).
+
+  /**
+   * What the browser of someone who holds the rescue file opens with it, and the challenge that proves it: the copies
+   * are sealed to the master key alone, so whoever reads them without it learns nothing.
+   */
+  rescueOptions(actor: Actor) {
+    const master = this.database.select({ publicKey: masterKey.publicKey, kept: masterKey.kept }).from(masterKey).get();
+    if (master === undefined) {
+      throw new ApiError("master_key_missing");
+    }
+    const copies = this.database
+      .select({ id: agents.id, sealed: rescuedSigningKeys.sealed, verifyingKey: agents.verifyingKey })
+      .from(rescuedSigningKeys)
+      .innerJoin(agents, eq(agents.id, rescuedSigningKeys.agentId))
+      .where(ne(agents.state, "retired"))
+      .all();
+    return {
+      ...this.possessionChallenge(actor, "recover"),
+      masterKey: master,
+      signingKeys: Object.fromEntries(copies.map(({ id, ...copy }) => [id, copy])),
+    };
+  }
+
+  /** Gives an account what the rescue file opens, when its key was replaced without the file, or before. */
+  rescue(actor: Actor, rescue: Rescue): void {
+    const installationId = this.installationId();
+    const recovered = this.database.transaction((tx) => this.putRescue(tx, actor, rescue, installationId));
+    this.recordRescue(actor, recovered);
+  }
+
+  /**
+   * Stores for the actor alone what their browser sealed to the actor's own key, once it proved that it holds the
+   * master key. That proof confirms the account key: nobody else has to vouch for it.
+   */
+  private putRescue(
+    tx: Transaction,
+    actor: Actor,
+    { proof, masterKey: sealedMaster, signingKeys }: Rescue,
+    installationId: string,
+  ): { readonly agents: number; readonly keptAgain: boolean } {
+    const master = this.checkPossession(tx, actor, "recover", proof, installationId);
+    if (this.accountKeyOf(tx, actor.account.id) === undefined) {
+      throw new ApiError("account_key_missing");
+    }
+    if (sealedMaster !== undefined) {
+      this.putSecretCopies(tx, actor, "master_key", { [actor.account.id]: sealedMaster });
+      tx.update(masterKey).set({ kept: true }).run();
+    }
+    const entries = Object.entries(signingKeys);
+    for (const [agent, sealed] of entries) {
+      const row = tx
+        .select({ id: agents.id })
+        .from(agents)
+        .where(and(eq(agents.id, agent), ne(agents.state, "retired")))
+        .get();
+      if (row === undefined) {
+        throw new ApiError("agent_not_found");
+      }
+      const values = { sealed, createdAt: this.now() };
+      tx.insert(sealedSigningKeys)
+        .values({ agentId: agent, accountId: actor.account.id, ...values })
+        .onConflictDoUpdate({ target: [sealedSigningKeys.agentId, sealedSigningKeys.accountId], set: values })
+        .run();
+    }
+    this.confirmKey(tx, actor.account.id, actor.account.id);
+    return { agents: entries.length, keptAgain: sealedMaster !== undefined && !master.kept };
+  }
+
+  private recordRescue(actor: Actor, recovered: { readonly agents: number; readonly keptAgain: boolean }): void {
+    this.audit.record("account_recovered", actor, { agents: recovered.agents });
+    if (recovered.keptAgain) {
+      this.audit.record("master_key_kept", actor, { kept: true });
+    }
   }
 
   // The master key.

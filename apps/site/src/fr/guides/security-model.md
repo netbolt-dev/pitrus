@@ -1,5 +1,5 @@
 ---
-sourceHash: 8d4a4dd635efdc7f
+sourceHash: ff4e947ad1e4f40f
 ---
 
 # Modèle de sécurité {#security-model}
@@ -11,42 +11,71 @@ détail, et les [décisions d'architecture](../adr) leurs raisons.
 
 ## Les clés, et qui les détient {#the-keys-and-who-holds-them}
 
-| Clé                                 | Ce qu'elle fait                                                                                                    | Qui la détient                                                                                                                                                                                                         |
-| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Clé maîtresse**                   | Toute copie se lit avec sa clé privée, et avec rien d'autre.                                                       | Vous : le fichier de secours téléchargé à la première visite, gardé loin du serveur. Pitrus la garde scellée pour chaque administrateur (par défaut), ou pas du tout. Les agents détiennent sa clé publique.           |
-| **Clés de chaîne**                  | Une paire de clés par chaîne de copies : les copies et le journal de la chaîne sont chiffrés pour sa clé publique. | L'agent crée la paire, scelle sa clé privée pour la clé maîtresse, la range dans le bucket avec la chaîne, et l'oublie.                                                                                                |
-| **Clé de signature de l'agent**     | L'agent signe avec elle l'index de chaque chaîne.                                                                  | L'agent. Créée dans votre navigateur, certifiée avec la clé maîtresse, scellée pour chaque administrateur.                                                                                                             |
-| **Clé de compte**                   | La clé de chaque administrateur, qui ouvre les clés scellées à son intention.                                      | Scellée par une passkey qui prend en charge PRF, ou par une phrase de passe. Ni le secret de la passkey ni la phrase de passe n'atteignent le serveur. Au niveau simple, votre navigateur s'en souvient aussi, fermée. |
-| **Clé d'API de Dokploy**            | Permet à Pitrus de mener des gestes sur Dokploy : protéger, installer un agent, restaurer, ranger.                 | Scellée pour les administrateurs, ou jetable, ou aucune en mode à la main. Le serveur ne la garde qu'en mémoire, 15 minutes au plus, pour une seule session.                                                           |
-| **Clé de signature de l'interface** | Signe les sauvegardes de l'outil.                                                                                  | L'interface, certifiée une fois par la clé maîtresse.                                                                                                                                                                  |
-| **Clé du stockage**                 | Écrit les copies dans le bucket.                                                                                   | L'interface, dans ses données de l'outil, et les agents. Un agent peut avoir sa propre clé, limitée à son dossier (**Agents**, **Clé du stockage**).                                                                   |
+| Clé                                 | Ce qu'elle fait                                                                                                    | Qui la détient                                                                                                                                                                                                              |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Clé maîtresse**                   | Toute copie se lit avec sa clé privée, et avec rien d'autre.                                                       | Vous : le fichier de secours téléchargé à la première visite, gardé loin du serveur. Pitrus la garde scellée pour chaque administrateur (par défaut), ou pas du tout. Les agents détiennent sa clé publique.                |
+| **Clés de chaîne**                  | Une paire de clés par chaîne de copies : les copies et le journal de la chaîne sont chiffrés pour sa clé publique. | L'agent crée la paire, scelle sa clé privée pour la clé maîtresse, la range dans le bucket avec la chaîne, et l'oublie.                                                                                                     |
+| **Clé de signature de l'agent**     | L'agent signe avec elle l'index de chaque chaîne.                                                                  | L'agent. Créée dans votre navigateur, certifiée avec la clé maîtresse, scellée pour chaque administrateur et pour la clé maîtresse.                                                                                         |
+| **Clé de compte**                   | La clé de chaque administrateur, qui ouvre les clés scellées à son intention.                                      | Scellée par une passkey qui prend en charge PRF, par votre mot de passe, ou par le mot de passe des sauvegardes. Aucun de ces secrets n'atteint le serveur. Au niveau simple, votre navigateur s'en souvient aussi, fermée. |
+| **Clé d'API de Dokploy**            | Permet à Pitrus de mener des gestes sur Dokploy : protéger, installer un agent, restaurer, ranger.                 | Scellée pour les administrateurs, ou jetable, ou aucune en mode à la main. Le serveur ne la garde qu'en mémoire, 15 minutes au plus, pour une seule session.                                                                |
+| **Clé de signature de l'interface** | Signe les sauvegardes de l'outil.                                                                                  | L'interface, certifiée une fois par la clé maîtresse.                                                                                                                                                                       |
+| **Clé du stockage**                 | Écrit les copies dans le bucket.                                                                                   | L'interface, dans ses données de l'outil, et les agents. Un agent peut avoir sa propre clé, limitée à son dossier (**Agents**, **Clé du stockage**).                                                                        |
 
 La clé maîtresse ne s'ouvre que dans votre navigateur, au niveau simple comme au niveau strict. Elle n'atteint jamais le
 serveur, un agent ni un travail : le navigateur la crée, la descelle, certifie les agents avec elle, et n'ouvre que les
 clés de chaîne dont une restauration a besoin.
 
+## Votre façon de vous connecter {#the-way-you-sign-in}
+
+Chaque administrateur choisit comment il se connecte, et peut garder plusieurs moyens d'entrer : des passkeys, et un mot
+de passe.
+
+| Ce qui arrive                         | Passkey                        | Mot de passe + TOTP                                       | Mot de passe seul |
+| ------------------------------------- | ------------------------------ | --------------------------------------------------------- | ----------------- |
+| Votre mot de passe est volé ou deviné | Il n'y en a pas                | Le code l'arrête                                          | Le compte s'ouvre |
+| Un faux site imite Pitrus             | Il n'obtient rien              | Il se connecte, s'il se sert du code aussitôt             | Il obtient tout   |
+| Le disque du serveur est copié        | Aucune clé                     | Le mot de passe peut y être deviné, puis ouvre les copies | Pareil            |
+| L'adresse de Pitrus change            | Les passkeys ne répondent plus | Rien                                                      | Rien              |
+| Le serveur de l'interface est pris    | Les clés, quand vous revenez   | Pareil, et le mot de passe                                | Pareil            |
+
+- **Un compte vaut le moins protégé de ses moyens d'entrer**, et comme chaque administrateur peut tout faire, Pitrus
+  vaut le moins protégé de ses comptes. **Administrateurs** montre la protection de chacun.
+- **Votre mot de passe ne quitte jamais votre navigateur.** Il y ouvre vos clés, et signe un défi du serveur : ni le
+  serveur, ni un proxy, ni un journal ne le voit. Pitrus ne peut pas le réinitialiser.
+- **Le TOTP protège la connexion, pas les copies** : aucun code ne prend part au chiffrement. Face à une copie du disque
+  du serveur, le mot de passe est seul. Argon2id ralentit chaque essai, et la longueur de votre mot de passe fait le
+  reste.
+- **Les mots de passe faux sont ralentis.** Après cinq échecs de suite sur un nom, l'essai suivant attend 30 secondes,
+  puis deux fois plus à chaque échec, 15 minutes au plus. Une passkey et le fichier de secours marchent toujours pendant
+  ce temps.
+- **Une passkey qui ne sait pas ouvrir de clés** (sans l'extension PRF) s'accompagne d'un mot de passe des sauvegardes,
+  qui les ouvre et ne connecte personne. Une copie du disque du serveur permet aussi de deviner ce mot de passe.
+
 ## Simple ou strict {#simple-or-strict}
 
-Vous choisissez à quelle fréquence Pitrus demande vos clés, dans **Réglages**, **Ouverture des clés**, pour tous les
-administrateurs. Au niveau **strict**, vos clés se referment après chaque geste, et une passkey les ouvre à chaque fois.
-Au niveau **simple**, se connecter les ouvre, et votre navigateur s'en souvient pendant la durée choisie, 30 jours au plus.
+Vous choisissez à quelle fréquence Pitrus redemande votre connexion, dans la **Sécurité** de votre compte, sous **Quand
+redemander votre connexion ?**, pour tous les administrateurs. Au niveau **strict** (**À chaque restauration et à chaque
+protection**), vos clés se referment après chaque geste, et votre connexion les ouvre à chaque fois. Au niveau
+**simple** (**Une fois, en ouvrant Pitrus**), se connecter les ouvre, et votre navigateur s'en souvient pendant la durée
+choisie, 30 jours au plus.
 
 Ce qu'un voleur peut faire avec ce qu'il a pris :
 
-| Ce que le voleur a                            | Au niveau strict                                | Au niveau simple                                               |
-| --------------------------------------------- | ----------------------------------------------- | -------------------------------------------------------------- |
-| Une copie du disque du serveur                | Aucune clé                                      | Aucune clé                                                     |
-| Le cookie de votre session, chez lui          | Lit les listes, pendant des heures              | Lit les listes, pendant la durée choisie. Ne lance rien        |
-| Le contrôle du serveur de l'interface         | Les clés, à votre prochain geste                | Les clés, la prochaine fois que vous ouvrez une page de Pitrus |
-| Votre ordinateur, déverrouillé, Pitrus ouvert | Lit les listes ; un geste est refusé            | Restaure et protège des bases, et peut copier vos clés         |
-| Votre fichier de secours                      | Se connecte avec un code, lit toutes les copies | Se connecte avec un code, lit toutes les copies                |
+| Ce que le voleur a                            | Au niveau strict                                  | Au niveau simple                                               |
+| --------------------------------------------- | ------------------------------------------------- | -------------------------------------------------------------- |
+| Une copie du disque du serveur                | Aucune clé, mais un mot de passe peut être deviné | Pareil                                                         |
+| Le cookie de votre session, chez lui          | Lit les listes, pendant des heures                | Lit les listes, pendant la durée choisie. Ne lance rien        |
+| Le contrôle du serveur de l'interface         | Les clés, à votre prochain geste                  | Les clés, la prochaine fois que vous ouvrez une page de Pitrus |
+| Votre ordinateur, déverrouillé, Pitrus ouvert | Lit les listes ; un geste est refusé              | Restaure et protège des bases, et peut copier vos clés         |
+| Votre fichier de secours                      | Se connecte avec un code, lit toutes les copies   | Se connecte avec un code, lit toutes les copies                |
 
 La quatrième ligne est le prix du niveau simple. Une durée courte le réduit, comme verrouiller votre écran et
 **Verrouiller et se déconnecter**, qui oublie les clés aussitôt.
 
-**Votre passkey est demandée aux deux niveaux** pour ce qui est irréversible ou change qui détient les clés : ranger une
-base restaurée, confirmer une bascule, désactiver une base, chaque réglage, chaque changement d'une clé, d'une phrase de
-passe ou des codes de secours, les administrateurs, et le niveau lui-même.
+**Votre connexion est redemandée aux deux niveaux** avant ce qui est irréversible ou change qui détient les clés :
+ranger une base restaurée, confirmer une bascule, désactiver une base, chaque réglage, chaque changement d'une clé, d'un
+moyen d'entrer ou du fichier de secours, les administrateurs, et le niveau lui-même. Seule la première visite enregistre
+ses étapes sans la redemander, tant qu'elle remplit ce qui était vide.
 
 **Ce dont le navigateur se souvient.** Il garde votre clé de compte chiffrée, avec une clé qu'aucun script ne peut
 exporter et avec une moitié que seul le serveur détient. Une copie des fichiers du navigateur n'ouvre rien sans votre
@@ -55,14 +84,15 @@ le navigateur : le cookie d'une session copié ailleurs ne change rien.
 
 Deux limites du niveau simple :
 
-- Un geste qui dure plus de 15 minutes reçoit de nouveau les clés du navigateur : il ne continue donc de lui-même que tant
-  qu'une de ses pages est ouverte. Sinon il attend, et continue quand vous revenez ; un geste
-  qui supprime ou remplace des données attend que vous cliquiez sur **Reprendre**.
+- Un geste qui dure plus de 15 minutes reçoit de nouveau les clés du navigateur : il ne continue donc de lui-même que
+  tant qu'une de ses pages est ouverte. Sinon il attend, et continue quand vous revenez ; un geste qui supprime ou
+  remplace des données attend que vous cliquiez sur **Reprendre**.
 - Safari efface ce qu'un site garde après sept jours sans visite : vous vous reconnectez alors. Dans une fenêtre privée,
-  ou quand le navigateur refuse de garder quoi que ce soit, Pitrus demande votre passkey à chaque fois, comme au niveau
-  strict.
+  ou quand le navigateur refuse de garder quoi que ce soit, Pitrus redemande votre connexion à chaque fois, comme au
+  niveau strict.
 
-Une installation faite avant que Pitrus propose ce choix est stricte, et le reste tant que personne ne le change.
+Une installation mise à jour depuis une version où personne n'a fait ce choix est stricte, et le reste tant que personne
+ne le change.
 
 ## Ce que l'agent ne détient jamais {#what-the-agent-never-holds}
 
@@ -94,13 +124,16 @@ clés de chaîne qu'il a oubliées.
   quiconque peut lire ce service dans Dokploy à ce moment-là, ou une sauvegarde de la base de Dokploy faite à ce
   moment-là, peut les voir.
 
-## Passkeys et sessions {#passkeys-and-sessions}
+## Le fichier de secours et les sessions {#the-rescue-file-and-sessions}
 
-- Connexion par passkey seulement, en HTTPS, à l'adresse de `PITRUS_ORIGIN`. Chaque administrateur reçoit des codes de
-  secours, chacun utilisable une fois, pour une passkey perdue ou un changement d'adresse. Ceux du premier administrateur
-  sont dans le fichier de secours, avec la clé maîtresse : qui trouve ce fichier peut se connecter et lire les copies.
+- **Le fichier de secours rend tout** : ses codes de secours vous connectent, chacun une fois, et sa clé maîtresse
+  rouvre les copies et les clés de signature des agents. Qui le trouve peut en faire autant : gardez-le loin du serveur
+  et du stockage. Un administrateur invité ne reçoit que des codes de secours, qui ouvrent son compte et pas les copies.
+  La clé d'API de Dokploy n'est pas dans le fichier : vous en créez une autre.
+- **Un nouveau fichier de secours** rend inutiles les codes de l'ancien, mais l'ancien fichier lit toujours les copies,
+  pour qui atteint le stockage : détruisez-le.
 - **Une session volée ne change pas les clés.** Chaque changement des clés ou d'un réglage secret, le remplacement des
-  codes de secours et la création d'une invitation demandent de nouveau votre passkey, même en cours de session.
+  codes de secours et la création d'une invitation redemandent votre connexion, même en cours de session.
 - **Les nouvelles clés de compte sont vérifiées.** Une clé de compte créée ou remplacée reste à confirmer jusqu'à ce
   qu'un autre administrateur vérifie son empreinte avec la personne à qui elle appartient, de vive voix ou en
   personne, avant de lui partager les clés.
@@ -136,7 +169,8 @@ enregistré sous sa propre adresse. Gardez ce réglage tel que le modèle l'écr
   d'objets. Si c'est Pitrus qui supprime, sa clé peut supprimer, et chaque page prévient que l'historique n'est pas
   protégé. Activez le versioning dans le bucket : sans lui, une clé qui ne peut qu'écrire efface une copie en écrivant
   par-dessus. **Protection de l'historique**, dans **Réglages**, montre ce que peut faire la clé du stockage.
-- **À quelle fréquence Pitrus demande vos clés** : voir [simple ou strict](#simple-or-strict).
+- **Votre façon de vous connecter** : voir [plus haut](#the-way-you-sign-in). Préférez une passkey.
+- **À quelle fréquence Pitrus redemande votre connexion** : voir [simple ou strict](#simple-or-strict).
 - **Qui garde la clé maîtresse.** Si Pitrus la garde scellée, une restauration ne demande aucun fichier. S'il ne la
   garde pas, rien sur le serveur ne peut ouvrir les copies, mais chaque restauration et chaque nouvel agent demandent
   le fichier.
@@ -150,9 +184,9 @@ enregistré sous sa propre adresse. Gardez ce réglage tel que le modèle l'écr
 
 ## Gestes destructeurs {#destructive-procedures}
 
-Ranger une base restaurée, basculer et retirer un administrateur vous demandent de taper un nom et de confirmer avec une
-passkey. Une restauration se fait toujours à côté de l'originale. Pitrus ne supprime jamais de copies par effet de bord
-d'un changement de réglages, et ne supprime jamais un bucket ni ne désactive son versioning.
+Ranger une base restaurée, basculer et retirer un administrateur vous demandent de taper un nom, puis redemandent votre
+connexion. Une restauration se fait toujours à côté de l'originale. Pitrus ne supprime jamais de copies par effet de
+bord d'un changement de réglages, et ne supprime jamais un bucket ni ne désactive son versioning.
 
 ## Ce contre quoi Pitrus ne protège pas {#what-pitrus-does-not-protect-against}
 

@@ -1,7 +1,14 @@
-import { getTableConfig, type SQLiteTable } from "drizzle-orm/sqlite-core";
-import { describe, expect, it } from "vitest";
+import { cpSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
-import { openDatabase } from "./database.js";
+import { drizzle } from "drizzle-orm/node-sqlite";
+import { migrate } from "drizzle-orm/node-sqlite/migrator";
+import { getTableConfig, type SQLiteTable } from "drizzle-orm/sqlite-core";
+import { describe, expect, it, onTestFinished } from "vitest";
+
+import { MIGRATIONS_FOLDER, openDatabase } from "./database.js";
 import * as schema from "./schema.js";
 
 describe("the database", () => {
@@ -24,6 +31,43 @@ describe("the database", () => {
       .map((row) => row.name);
     expect(actualTables.sort()).toEqual(tables.map((table) => getTableConfig(table).name).sort());
     database.$client.close();
+  });
+
+  it("leaves an account made before the passwords as it was, with its passkey and its session", () => {
+    // The tool data of the version before (docs/adr/0057): the migrations that came before the passwords, alone.
+    const folder = mkdtempSync(join(tmpdir(), "pitrus-database-"));
+    onTestFinished(() => {
+      rmSync(folder, { recursive: true });
+    });
+    const earlier = readdirSync(MIGRATIONS_FOLDER).filter((name) => name < "20261226121534_passwords");
+    for (const name of earlier)
+      cpSync(join(MIGRATIONS_FOLDER, name), join(folder, "drizzle", name), { recursive: true });
+    const file = join(folder, "tool.db");
+    const before = new DatabaseSync(file);
+    migrate(drizzle({ client: before }), { migrationsFolder: join(folder, "drizzle") });
+    before.exec(`
+      INSERT INTO accounts (id, name, role, user_handle, created_at) VALUES ('ada', 'Ada', 'administrator', 'h', 'then');
+      INSERT INTO accounts (id, name, role, user_handle, created_at) VALUES ('ada-2', 'ADA', 'administrator', 'i', 'then');
+      INSERT INTO passkeys (id, account_id, public_key, counter, transports, created_at) VALUES ('p', 'ada', x'00', 0, '[]', 'then');
+      INSERT INTO sessions (token_hash, account_id, method, created_at, last_seen_at, expires_at) VALUES ('s', 'ada', 'passkey', 'then', 'then', 'later');
+      INSERT INTO installation (id, installation_id, created_at) VALUES (1, 'installation-one', 'then');
+    `);
+    const all = (client: DatabaseSync) =>
+      ["accounts", "passkeys", "sessions"].map((table) => client.prepare(`SELECT * FROM ${table}`).all());
+    const kept = all(before);
+    before.close();
+
+    const after = openDatabase(file);
+    // Where a passkey was made is noted since the lost access (docs/adr/0057): unknown for those made before.
+    const [accounts, passkeys = [], sessions] = kept;
+    expect(all(after.$client)).toEqual([accounts, passkeys.map((row) => ({ ...row, device: null })), sessions]);
+    // Two accounts of the same name stay: only a password asks for a name of its own.
+    expect(after.$client.prepare("SELECT count(*) AS count FROM passwords").get()).toEqual({ count: 0 });
+    expect(after.$client.prepare("SELECT installation_id, name_secret FROM installation").get()).toEqual({
+      installation_id: "installation-one",
+      name_secret: null,
+    });
+    after.$client.close();
   });
 
   it("enforces foreign keys", () => {

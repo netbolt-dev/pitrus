@@ -38,6 +38,7 @@ test("the API answers nothing but the status", async ({ request }) => {
   expect(await status.json()).toEqual({
     setupRequired: false,
     setupTokenConfigured: false,
+    platform: "Dokploy",
     refused: { problem: "origin_http", setting: "PITRUS_ORIGIN", origin: ORIGIN },
   });
   const session = await request.get("/api/session");

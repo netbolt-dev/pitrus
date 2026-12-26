@@ -123,3 +123,16 @@ request that changes the address, under the same passkey. Without that answer, t
 - **Make the simple level the default of every installation.** An update would lower the protection of people who chose
   nothing.
 - **A single level, simpler than today's strict.** People who hold the databases of others need the strict one.
+
+## Amendment of 2026-12-26: a password opens the keys too, and the first visit saves each step
+
+[ADR 0057](0057-let-each-person-choose-how-they-sign-in.md) changes this record in four places:
+
+- wherever it says a passkey, an account with a password may answer with it, and with its TOTP code when it has one, at
+  both levels;
+- a new installation starts at the simple level, until the sign-out, and the level moves from the first visit to the
+  security settings. An installation updated without the setting stays strict;
+- `POST /api/settings/first` goes away: each step of the first visit is saved when it ends;
+- the browser's signature also confirms what fills an empty place: the first storage, the first access to the platform,
+  the first alert channel, the master key when there is none, and the first recovery codes of an account. Replacing any
+  of them still wants a passkey or a password. The test that holds the list of routes closed holds these too.

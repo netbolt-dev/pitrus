@@ -35,7 +35,7 @@ test.beforeAll(async ({ browser }, testInfo) => {
   });
   page = await context.newPage();
   await addAuthenticator(page, { prf: true });
-  await firstVisit(page, m);
+  await firstVisit(page, m, "manual");
 });
 
 test.afterAll(async () => {

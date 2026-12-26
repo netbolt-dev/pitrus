@@ -1,5 +1,5 @@
 ---
-sourceHash: c0e630f51e1e2f1d
+sourceHash: 4e00fba9a65d4b70
 ---
 
 # Proteger una base de datos {#protect-a-database}
@@ -76,7 +76,7 @@ cuando las llamadas se detienen, aunque todo el servidor haya caído junto con P
 vuelve a mostrar. Puede configurarla más adelante en **Agentes**.
 
 La clave de firma del agente se crea en su navegador, se certifica con la clave maestra y se sella para cada
-administrador: el servidor nunca la ve en claro.
+administrador, y para la clave maestra, para que el archivo de rescate la devuelva: el servidor nunca la ve en claro.
 
 ## 4. Proteger la base de datos {#4-protect-the-database}
 
@@ -93,10 +93,10 @@ Ese clic lo inicia todo. La página **Instalación de un agente** sigue sus paso
 los suyos: **Base de datos comprobada**, **Ajustes de arranque escritos**, **Base de datos reiniciada**, **Ajustes
 comprobados tras el reinicio**, **Cuenta de replicación creada**, **Ajustes del agente actualizados**, **El agente sigue
 la base de datos**. En el nivel simple, una sigue a la otra por sí sola. En el nivel estricto (consulte
-[con qué frecuencia pide Pitrus sus claves](install.md#7-choose-how-often-pitrus-asks-for-your-keys)), haga clic en
-**Proteger la base de datos** entre las dos, y su llave de acceso lo confirma. El reinicio que usted aceptó no se vuelve
-a pedir, salvo que haya salido de la página: la operación espera entonces, en **Esperando su conformidad**, a que usted
-marque **Acepto** y haga clic en **Reanudar**.
+[con qué frecuencia pide Pitrus su inicio de sesión](install.md#choose-how-often-pitrus-asks-for-your-sign-in)), haga
+clic en **Proteger la base de datos** entre las dos, y su inicio de sesión lo confirma. El reinicio que usted aceptó no
+se vuelve a pedir, salvo que haya salido de la página: la operación espera entonces, en **Esperando su conformidad**, a
+que usted marque **Acepto** y haga clic en **Reanudar**.
 
 Mientras el agente arranca, o la base de datos se reinicia, la página indica **Esperando al agente**. El agente da
 noticias una vez por minuto: cuente entre uno y dos minutos. La página se actualiza sola, y no hace falta tocar

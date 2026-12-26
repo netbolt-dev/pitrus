@@ -16,6 +16,8 @@
 //   database, restored to a minute from its own chain once its first full backup ends. The phases after it play on
 //   the working database;
 // One switchover at a time, the agent's (the server refuses a second); restores and checks run beside them.
+// - come-back: the password and the phone, or the passkey, lost: the person comes back with the rescue file alone
+//   (docs/adr/0057), makes a new passkey, gives Dokploy's key again, and restores a database to a minute;
 // - alert: an object of the repository deleted, a complete segment an index lists; the monitoring of the deployed
 //   server (MonitoringService) posts `repository-damaged` to the receiver by itself, without a relay;
 // - deactivate: each database deactivated, its start-up settings removed, as they were before the protection; a
@@ -28,6 +30,7 @@
 // settings, the protection) are played first as its set-up, not counted, since nothing of a run outlives it. A failed
 // run names the phases that failed and the command that replays them. PITRUS_LIVE_MODES tries other access modes
 // (`disposable`, `manual`), each with a Pitrus of its own; PITRUS_LIVE_VERSIONS some versions only, such as `15,18`.
+// PITRUS_LIVE_SIGN_IN=totp has the person sign in with a password and a TOTP instead of a passkey (src/sign-in.ts).
 // PITRUS_LIVE_SERVER puts the databases, their agent and the jobs on a remote server of the test Dokploy; Pitrus and the
 // receiver stay on the panel, which the person reaches.
 // No secret the trial knows shows in the logs of Pitrus's service, and the page logs no error. Afterwards, the
@@ -51,6 +54,7 @@ import { type Json, record, servicesOf, sleep, testEnvironment, text, waitFor } 
 import { AGENT_IMAGE, buildImage, onRemoteServer, serverImage } from "../src/image.js";
 import { installFromTemplate, type TemplateInstallation } from "../src/installation.js";
 import {
+  comeBack,
   createDisposableKey,
   finishProcedure,
   firstVisit,
@@ -104,6 +108,7 @@ import {
   writeRow,
 } from "../src/restore-gestures.js";
 import { liveServer } from "../src/server.js";
+import { chosenSignIn, PasswordHolder } from "../src/sign-in.js";
 import { stepPrefix, stepWord } from "../src/step.js";
 import { copyBack, repoint } from "../src/switchover-gestures.js";
 import { runEveryStep, type TeardownStep } from "../src/teardown.js";
@@ -237,6 +242,10 @@ async function playJourneys(mode: Mode, phases: Phases<JourneyPhase>): Promise<v
     agentInstalled: false,
   };
   let succeeded = false;
+  // How the person signs in, and what the way back needs: the rescue file they kept.
+  const signIn = chosenSignIn();
+  const holder = signIn === "totp" ? new PasswordHolder() : undefined;
+  let rescueFile: Secret | undefined;
 
   /** Plays a phase if selected, else as the set-up of a later one if it needs it; the run stops if it failed. */
   const stage = async (phase: JourneyPhase, body: () => Promise<void>): Promise<void> => {
@@ -325,12 +334,13 @@ async function playJourneys(mode: Mode, phases: Phases<JourneyPhase>): Promise<v
       );
       expect.soft(installed.unexpectedProblems, "errors of the page before Pitrus starts over HTTPS").toEqual([]);
       page = installed.person.page;
-      await firstVisit(page, installed.setupToken);
-      measured(`Installation from the template, to the first visit: ${String(secondsSince(started))} s`);
+      await firstVisit(page, installed.setupToken, holder);
+      measured(`Installation from the template, signed in by ${signIn}: ${String(secondsSince(started))} s`);
     });
 
     await stage("settle", async () => {
-      await settle(thePage(), mode, { ...testBucket(access), prefix: storagePrefix }, PANEL, access.member);
+      const bucket = { ...testBucket(access), prefix: storagePrefix };
+      rescueFile = await settle(thePage(), mode, bucket, PANEL, access.member);
       if (receiver === undefined) throw new Error("The receiver is not deployed.");
       await setAlertChannel(thePage(), receiver.url("alert", alertToken));
     });
@@ -682,6 +692,22 @@ async function playJourneys(mode: Mode, phases: Phases<JourneyPhase>): Promise<v
     await stage("copy-back", () => onEach(databases, copyBackFlow));
     await stage("repoint", () => onEach(databases, repointFlow));
 
+    // Everything lost but the rescue file: the backups open again to the person, as a restore shows, and so do the keys
+    // of the agents, which the deactivations that follow need.
+    await stage("come-back", async () => {
+      const [database] = databases;
+      if (rescueFile === undefined || made.person === undefined || database === undefined) {
+        throw new Error("No rescue file, no person or no database to come back to.");
+      }
+      const started = Date.now();
+      holder?.lose();
+      await made.person.losePasskeys();
+      await comeBack(thePage(), mode, rescueFile, access.member);
+      measured(`Back with the rescue file: ${String(secondsSince(started))} s`);
+      const { target, rows } = await aMinuteToRestore(thePage(), database, 31);
+      await restoreAndCount(database, target, rows, { what: `${labelOf(database)}, once back` });
+    });
+
     await stage("alert", async () => {
       if (receiver === undefined) throw new Error("The receiver is not deployed.");
       const alerts = async (): Promise<{ kind: string; time: Date }[]> =>
@@ -818,7 +844,15 @@ async function playJourneys(mode: Mode, phases: Phases<JourneyPhase>): Promise<v
         ...databases.map((database) => database.mainPassword),
         ...(state.large === undefined ? [] : [state.large.mainPassword]),
         ...(disposable === undefined ? [] : [disposable.key.reveal()]),
+        ...(holder?.secrets() ?? []),
       ];
+      expect
+        .soft(
+          made.person.sent.filter(({ body }) => (holder?.secrets() ?? []).some((secret) => body.includes(secret)))
+            .length,
+          "requests that carry the password, or the key of its TOTP",
+        )
+        .toBe(0);
       const container = (await containers(owner, made.pitrus)).get(TEMPLATE_ID);
       if (container === undefined) throw new Error("The container of Pitrus is not found.");
       const logs = await containerLogs(owner, made.pitrus, container, 10_000);
@@ -850,6 +884,7 @@ async function playJourneys(mode: Mode, phases: Phases<JourneyPhase>): Promise<v
     const secretMasks = (): Mask[] => [
       ...accessMasks(access),
       { value: alertToken, label: "[alert-token]" },
+      ...(holder?.secrets() ?? []).map((value) => ({ value, label: "[sign-in]" })),
       ...databases.map((database) => ({ value: database.mainPassword, label: "[main-password]" })),
       ...(state.large === undefined ? [] : [{ value: state.large.mainPassword, label: "[main-password]" }]),
       ...(disposable === undefined ? [] : [{ value: disposable.key.reveal(), label: "[disposable-key]" }]),

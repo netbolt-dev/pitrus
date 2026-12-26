@@ -10,6 +10,8 @@ export interface Person {
   readonly sent: { readonly path: string; readonly body: string }[];
   /** The errors the page logged or threw. */
   readonly problems: string[];
+  /** The device is lost: its passkeys are gone, and it makes others. */
+  readonly losePasskeys: () => Promise<void>;
 }
 
 /** How the browser of a person differs from the default one. */
@@ -74,7 +76,7 @@ export async function openPerson(
   page.on("pageerror", (error) => problems.push(error.message));
   const cdp = await context.newCDPSession(page);
   await cdp.send("WebAuthn.enable");
-  await cdp.send("WebAuthn.addVirtualAuthenticator", {
+  const { authenticatorId } = await cdp.send("WebAuthn.addVirtualAuthenticator", {
     options: {
       protocol: "ctap2",
       transport: "internal",
@@ -85,5 +87,8 @@ export async function openPerson(
       hasPrf: true,
     },
   });
-  return { browser, context, page, sent, problems };
+  const losePasskeys = async (): Promise<void> => {
+    await cdp.send("WebAuthn.clearCredentials", { authenticatorId });
+  };
+  return { browser, context, page, sent, problems, losePasskeys };
 }

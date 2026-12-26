@@ -32,8 +32,6 @@ const SAME_EVERYWHERE = [
   "settings.formatDiscord",
   "settings.formatSlack",
   "settings.formatJson",
-  // The name of the simple level, the same word in the three languages (docs/glossary.md, key opening).
-  "keyOpening.simple",
   // Only a format: two minutes and the arrow between them, as the boards write a range.
   "settings.retentionConfirmRange",
 ];
@@ -82,7 +80,6 @@ const TRANSLATIONS: readonly Translation[] = [
       // The format of a time, written as in English.
       "kit.timeFormat",
       // Passkey, which French keeps (docs/glossary.md).
-      "account.passkeysTitle",
       "databases.actions",
       "protect.image",
       "instruction.valueArguments",
@@ -95,6 +92,8 @@ const TRANSLATIONS: readonly Translation[] = [
       "administrators.toAgents",
       // Actions, the same word in both languages: the column of the actions of each administrator, read only.
       "administrators.actions",
+      // The same word in both languages.
+      "administrators.protection",
       // The same word, or a format of the values, in both languages.
       "kit.minutes",
       "kit.reka.dateFieldMinute",
@@ -120,8 +119,10 @@ const TRANSLATIONS: readonly Translation[] = [
       "retention.versioning",
       "retention.placeBasis",
       "retention.placeSegment",
-      // The name of the strict level, the same word in French (docs/glossary.md, key opening).
-      "keyOpening.strict",
+      // The same words in French: a passkey, and the protection it gives.
+      "visit.account.passkey",
+      "security.ways.passkey",
+      "visit.account.protection",
     ],
     chainKey: /clés? de chaîne/iu,
   },
@@ -131,6 +132,8 @@ const TRANSLATIONS: readonly Translation[] = [
     kept: [
       // The original database, the same word.
       "databases.original",
+      // No, the same word.
+      "compare.no",
       ...FORMATS,
       // The same words in Spanish: the original database, and the plural of base (docs/glossary.md).
       "procedure.original",
@@ -221,7 +224,7 @@ describe.each(TRANSLATIONS)("the $name texts", ({ texts, kept, chainKey }) => {
   });
 
   it("give a word to type that can be typed: the screen compares it with what is typed, in lower case", () => {
-    const word = translated.get("account.resetWord") ?? "";
+    const word = translated.get("security.resetWord") ?? "";
     expect(word).toMatch(/^\p{Ll}+$/u);
   });
 

@@ -11,6 +11,14 @@ export interface RadioOption<V> {
   hint?: string;
   /** A short word after the label, such as "recommended". */
   note?: string;
+  /** In cards: a word at the right that compares the options, such as "Strong"; `err` for the one to avoid. */
+  aside?: { readonly text: string; readonly tone?: "err" };
+}
+
+/** A page of UiJourney; `note` says a word of it, such as "optional". */
+export interface JourneyStep {
+  label: string;
+  note?: string;
 }
 
 /** An option of UiSelect or UiCombobox. */

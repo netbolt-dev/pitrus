@@ -1,7 +1,7 @@
 # Respond to an alert
 
 Pitrus alerts on failures only: never with a message when all is well, and never with a message that a failure is
-over. Its alerts go to the alert channel of **Settings** ([install, step 6](install.md#6-enter-an-alert-channel)).
+over. Its alerts go to the alert channel of **Settings** ([install, step 7](install.md#7-enter-an-alert-channel)).
 
 Two sides send them, each on what it sees. Each agent alerts on its databases: their log, their backups and their
 uploads. The interface alerts on the agents it no longer hears, on the bucket, on how Dokploy runs the protected

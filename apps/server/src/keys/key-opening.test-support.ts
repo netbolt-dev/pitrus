@@ -1,10 +1,13 @@
 import { generateKeyPairSync, type KeyObject, sign } from "node:crypto";
 
-import type { PublicKeyCredentialRequestOptionsJSON } from "@simplewebauthn/server";
+import type {
+  PublicKeyCredentialCreationOptionsJSON,
+  PublicKeyCredentialRequestOptionsJSON,
+} from "@simplewebauthn/server";
 
 import type { FakePasskey } from "../fake-passkey.test-support.js";
 import { BROWSER_PROOF_HEADER, browserProofMessage } from "../security/browser-proof.js";
-import { Browser } from "../server.test-support.js";
+import { Browser, SETUP_TOKEN } from "../server.test-support.js";
 import { type Admin, confirmed } from "./keys.test-support.js";
 
 // A browser that remembers the keys, for the tests (docs/adr/0054): it holds a signing key of its own and signs each
@@ -46,6 +49,22 @@ export class RememberingBrowser extends Browser {
     });
     this.#signs = response.ok;
     return response;
+  }
+
+  /** Creates the first account, giving the browser's public key: what the first visit does from its first step. */
+  async startVisit(passkey: FakePasskey): Promise<{ readonly id: string; readonly confirmation: string }> {
+    const setup = { setupToken: SETUP_TOKEN, name: "Ada" };
+    const options = (await (
+      await this.post("/api/setup/options", setup)
+    ).json()) as PublicKeyCredentialCreationOptionsJSON;
+    const response = await this.post("/api/setup/verify", {
+      credential: passkey.register(options),
+      browserKey: this.key.publicKey,
+    });
+    if (response.status !== 200) throw new Error(`Creating the first account answered ${String(response.status)}.`);
+    this.#signs = true;
+    const { account, confirmation } = (await response.json()) as { account: { id: string }; confirmation: string };
+    return { id: account.id, confirmation };
   }
 
   /** From now on, signs each request that writes. */

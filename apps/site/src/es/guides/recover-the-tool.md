@@ -1,5 +1,5 @@
 ---
-sourceHash: ebfea3c85f6d5d79
+sourceHash: 55692485585ea3c1
 ---
 
 # Recuperar Pitrus desde sus copias de seguridad de la herramienta {#recover-pitrus-from-its-tool-backups}
@@ -10,15 +10,42 @@ cambio y antes de cada actualización
 ([ADR 0032](../adr/0032-back-up-the-tool-data-signed-by-a-certified-interface-key.md)). Una nueva instalación lo
 recupera todo con solo dos cosas: el archivo de rescate y el bucket.
 
-Lo que contiene una copia de seguridad de la herramienta: las cuentas, sus llaves de acceso y sus códigos de
-recuperación, las claves de cuenta y sus copias selladas, la clave maestra, la clave de la plataforma y las claves de
-firma de los agentes selladas para los administradores, los ajustes (almacenamiento, canal de alertas, acceso a la
-plataforma), el inventario de agentes y de bases de datos protegidas con la dirección de señal de vida de cada agente,
-las operaciones y el punto en que está cada una, lo que la supervisión conserva entre dos rondas, y el registro de
-auditoría.
+Lo que contiene una copia de seguridad de la herramienta: las cuentas, sus llaves de acceso, sus contraseñas (nunca en
+claro) y sus códigos de recuperación, las claves de cuenta y sus copias selladas, la clave maestra, la clave de la
+plataforma y las claves de firma de los agentes selladas para los administradores, los ajustes (almacenamiento, canal de
+alertas, acceso a la plataforma), el inventario de agentes y de bases de datos protegidas con la dirección de señal de
+vida de cada agente, las operaciones y el punto en que está cada una, lo que la supervisión conserva entre dos rondas, y
+el registro de auditoría.
 
 Esta página cubre tres casos: un servidor perdido sin que nadie lo haya leído (un disco averiado, un servidor
-eliminado), un servidor que otra persona puede haber leído (una intrusión), y la reversión de una actualización.
+eliminado), un servidor que otra persona puede haber leído (una intrusión), y la reversión de una actualización. Si el
+servidor funciona y solo usted se ha quedado fuera, empiece por la sección siguiente: no hay que restaurar nada.
+
+## Ya no puede iniciar sesión {#you-cannot-sign-in-any-more}
+
+En la página de inicio de sesión, haga clic en **No consigo iniciar sesión**. Indica lo que pide cada pérdida:
+
+| Ha perdido                                  | Necesita                                                               |
+| ------------------------------------------- | ---------------------------------------------------------------------- |
+| Su teléfono o su ordenador                  | Otro dispositivo que tenga su llave de acceso, o el archivo de rescate |
+| Su contraseña                               | El archivo de rescate                                                  |
+| El archivo de rescate                       | Su inicio de sesión habitual: cree un nuevo archivo en **Seguridad**   |
+| Su inicio de sesión y el archivo de rescate | Otro administrador, que elimina su cuenta y vuelve a invitarle         |
+
+Con el archivo de rescate:
+
+1. Haga clic en **Usar mi archivo de rescate** y entregue el archivo. Se lee en su navegador: solo sus códigos van a
+   Pitrus, nunca su clave. El primer código aún válido inicia su sesión, y queda usado.
+2. **Elija su nuevo inicio de sesión**, en un plazo de 15 minutos: una llave de acceso o una contraseña. Mientras tanto,
+   Pitrus no vuelve a pedir nada. La clave del archivo vuelve a abrir sus copias con él, y devuelve las claves de firma
+   de los agentes.
+3. **Ha recuperado el acceso** enumera lo que queda por hacer: quite la forma de entrar que perdió, ya que una llave de
+   acceso sigue abriendo Pitrus a quien desbloquee el dispositivo; vuelva a crear la clave de API de Dokploy, que no
+   está en el archivo; y cree un nuevo archivo de rescate si alguien pudo ver este.
+
+Las copias nunca se detuvieron mientras tanto. Si solo tiene códigos, o un archivo impreso, haga clic en **Solo tengo
+mis códigos, o un archivo impreso**: inician su sesión, y otro administrador, o la clave del archivo, vuelve a abrir las
+copias.
 
 ## Antes de empezar: ¿alguien leyó el servidor perdido? {#before-you-start-was-the-lost-server-read}
 
@@ -69,7 +96,8 @@ ofrece entonces certificar la nueva clave con la clave maestra, lo que reanuda s
   más antigua.
 - **La misma dirección para la interfaz, si es posible**: el mismo `PITRUS_ORIGIN` (la dirección que abre el
   navegador) y el mismo `PITRUS_RP_ID` (el dominio al que están ligadas las llaves de acceso). Con la misma dirección,
-  todos inician sesión como antes; con otra, hay que volver a registrar cada llave de acceso (consulte más abajo).
+  todos inician sesión como antes; con otra, las contraseñas siguen funcionando, y hay que volver a registrar cada llave
+  de acceso (consulte más abajo).
 
 ## Los pasos {#the-steps}
 
@@ -79,8 +107,8 @@ ofrece entonces certificar la nueva clave con la clave maestra, lo que reanuda s
    perdido si es posible, y el nuevo token de instalación que genera la plantilla (`PITRUS_SETUP_TOKEN`). Las
    [variables de entorno](install.md#environment-variables-of-the-service) describen cada una. No cree la primera
    cuenta.
-2. **Ábralo.** En una instalación sin cuenta, la primera visita ofrece crear la primera cuenta, o restaurar Pitrus desde
-   sus copias de seguridad de la herramienta: haga clic en **Restaure Pitrus desde sus copias de seguridad**.
+2. **Ábralo.** En una instalación sin cuenta, la primera página de la visita también ofrece recuperar un Pitrus que ya
+   tenía: haga clic en **Ya tenía Pitrus, quiero recuperarlo**.
 3. **Indique el token de instalación, el almacenamiento y la clave maestra.** La página deriva la clave de
    certificación de la clave maestra y envía al servidor solo esa clave pública; el servidor enumera las copias de
    seguridad de la herramienta que certificó la clave maestra. La clave maestra nunca sale de la página.
@@ -105,6 +133,8 @@ ofrece entonces certificar la nueva clave con la clave maestra, lo que reanuda s
 - **Tras una intrusión, indique los nuevos secretos** de inmediato, en los ajustes: la nueva clave de acceso al
   almacenamiento y la nueva dirección del canal de alertas. Los ajustes volvieron con los antiguos, que ya no
   funcionan, o ya no deberían funcionar.
+- **Tras una intrusión, cambie las contraseñas** y vuelva a configurar cada TOTP, en **Seguridad**: el disco perdido
+  contiene lo que permite adivinar una contraseña, y la clave de cada TOTP. Las llaves de acceso no necesitan nada.
 - **Ajustes.** El almacenamiento, el canal de alertas y el acceso a la plataforma vienen de la copia de seguridad, no
   de lo que usted escribió para encontrarla. Si el nuevo servidor llega al almacenamiento por otra dirección, cámbiela
   en los ajustes.
@@ -152,21 +182,26 @@ la versión anterior:
 Lo que se hizo entre la actualización y la reversión no está en esa copia de seguridad, como tras cualquier
 restauración.
 
+> [!WARNING]
+> Las versiones hasta la 1.1.0 solo conocen las llaves de acceso. Tras una reversión a una de ellas, las cuentas y las
+> contraseñas creadas desde la actualización ya no están, porque la copia de seguridad es anterior a ellas: cada
+> administrador inicia sesión con la llave de acceso que tenía antes. Antes de actualizar desde una de esas versiones,
+> conserve esa llave de acceso hasta que sepa que no va a volver atrás.
+
 ## Lo que no vuelve tal como estaba {#what-does-not-come-back-as-it-was}
 
 - **Sesiones**: todas cerradas. Todos vuelven a iniciar sesión.
 - **Llaves de acceso, en otra dirección.** Una llave de acceso solo responde en el dominio para el que se registró
   (`PITRUS_RP_ID`). Si la interfaz responde ahora en otro, cada administrador:
-  1. inicia sesión con uno de sus códigos de recuperación, que para el primer administrador están en el archivo de
-     rescate;
-  2. registra una nueva llave de acceso en los 15 minutos siguientes;
-  3. desbloquea sus claves con su frase de contraseña. Un administrador sin frase de contraseña reemplaza su clave de
-     cuenta, y luego otro administrador vuelve a compartir las claves con esa persona, o esa persona vuelve a
-     proporcionar el archivo de rescate.
+  1. inicia sesión con su contraseña si tiene una, o recupera el acceso con el archivo de rescate o con sus códigos de
+     recuperación, como se indica [más arriba](#you-cannot-sign-in-any-more);
+  2. registra una nueva llave de acceso, y quita la anterior;
+  3. si solo tiene códigos de recuperación, pide a otro administrador que vuelva a abrirle las copias, o entrega el
+     archivo de rescate.
 - **Lo que cambió después de la copia de seguridad.** Cada cambio va seguido de una copia de seguridad en un minuto
   aproximadamente, así que se pierde poco, pero lo que se hizo después de la copia de seguridad elegida no está: una
-  frase de contraseña cambiada desde entonces no abre nada (la anterior sí), un administrador invitado desde entonces
-  tiene que ser invitado de nuevo, y un código de recuperación usado desde entonces vuelve a funcionar una vez.
+  contraseña cambiada desde entonces no abre nada (la anterior sí), un administrador invitado desde entonces tiene que
+  ser invitado de nuevo, y un código de recuperación usado desde entonces vuelve a funcionar una vez.
 - **Agentes instalados y bases de datos protegidas después de la copia de seguridad.** El inventario no los conoce, y la
   clave de firma de un agente así, sellada después de la copia de seguridad, se ha perdido: ningún administrador puede
   volver a desplegarlo. Sigue en marcha y escribiendo sus cadenas, que se quedan en el bucket, pero la interfaz ni lo
@@ -175,7 +210,7 @@ restauración.
 - **Una operación que terminó después de la copia de seguridad** vuelve tal como estaba en la copia de seguridad:
   interrumpida, o aún sin ejecutar. Reanúdela: cada paso encuentra su trabajo hecho y pasa al siguiente.
 - **Lo que solo existía en memoria**: la clave de API de la plataforma y las claves de firma entregadas para una
-  operación, el paso del modo manual que esperaba su acción, y las confirmaciones de llaves de acceso. Vuelva a
+  operación, el paso del modo manual que esperaba su acción, y las confirmaciones de su inicio de sesión. Vuelva a
   entregar las claves para reanudar una operación.
 
 ## Leer una copia de seguridad de la herramienta a mano {#reading-a-tool-backup-by-hand}

@@ -3,6 +3,7 @@ import type { AddressInfo } from "node:net";
 import type { NestExpressApplication } from "@nestjs/platform-express";
 
 import { SILENT_AFTER, UPLOAD_LAG_WARNING_SECONDS } from "@pitrus/core";
+import { FakePlatform, MemoryObjectStorage } from "@pitrus/core/testing";
 
 import type {
   PublicKeyCredentialCreationOptionsJSON,
@@ -17,9 +18,10 @@ import type { Database } from "./database/database.js";
 import { DATABASE } from "./database/database.module.js";
 import { accounts, auditLog, recoveryCodes } from "./database/schema.js";
 import { FakePasskey } from "./fake-passkey.test-support.js";
+import { CONFIRMATION_HEADER } from "./keys/confirmations.js";
 import type { Resolver } from "./outbound/outbound-addresses.js";
-import type { ProcedurePorts } from "./procedures/ports.js";
-import type { MonitoringPorts } from "./monitoring/monitoring.ports.js";
+import { type ProcedurePorts, productionPorts } from "./procedures/ports.js";
+import { defaultMonitoringPorts, type MonitoringPorts } from "./monitoring/monitoring.ports.js";
 
 // A server for the tests of its HTTP behaviour, through a real listening socket, on an empty tool data in memory and a
 // clock the tests move. A test file runs startServer before each test and stopServer after: `app`, `base` and `clock`
@@ -93,6 +95,31 @@ export function startServerWithPorts(ports: ProcedurePorts, databasePath?: strin
   return launch({ ports, monitoring, ...(databasePath === undefined ? {} : { databasePath }) });
 }
 
+/** Starts a server on the ports the test gives, for the trials of the settings: each part of the outside by itself. */
+export function startServerWithTrials(options: {
+  readonly ports: ProcedurePorts;
+  readonly monitoring: MonitoringPorts;
+}): Promise<void> {
+  return launch(options);
+}
+
+/** The ports of production, but for what a setting is tried with before it is saved: it always works, off the network. */
+export function portsWithTrials(): { readonly ports: ProcedurePorts; readonly monitoring: MonitoringPorts } {
+  const ports = productionPorts();
+  const monitoring = defaultMonitoringPorts();
+  return {
+    ports: {
+      ...ports,
+      platform: (url, rule, patience) => (patience === "trial" ? new FakePlatform() : ports.platform(url, rule)),
+    },
+    monitoring: {
+      ...monitoring,
+      storage: (access, rule, patience) =>
+        patience === "trial" ? new MemoryObjectStorage() : monitoring.storage(access, rule),
+    },
+  };
+}
+
 async function launch(options: {
   readonly ports?: ProcedurePorts;
   readonly monitoring?: MonitoringPorts;
@@ -101,14 +128,15 @@ async function launch(options: {
 }): Promise<void> {
   clock = new TestClock();
   const changed = { ...config, ...options.changes };
+  const working = portsWithTrials();
   app = await createApp(
     { ...changed, databasePath: options.databasePath ?? changed.databasePath },
     {
       clock,
       logger: false,
       resolver: testResolver,
-      ...(options.ports === undefined ? {} : { ports: options.ports }),
-      ...(options.monitoring === undefined ? {} : { monitoring: options.monitoring }),
+      ports: options.ports ?? working.ports,
+      monitoring: options.monitoring ?? working.monitoring,
     },
   );
   await app.listen(0, "127.0.0.1");
@@ -250,6 +278,16 @@ export async function setUp(browser: Browser, passkey: FakePasskey): Promise<str
   const response = await browser.register("/api/setup", { setupToken: SETUP_TOKEN, name: "Ada" }, passkey);
   if (response.status !== 200) {
     throw new Error(`Creating the first account answered ${String(response.status)}.`);
+  }
+  const { confirmation } = (await response.json()) as { confirmation: string };
+  return recoveryCodesOf(browser, confirmation);
+}
+
+/** Makes the recovery codes of the account signed in, as the first visit does for its rescue file. */
+export async function recoveryCodesOf(browser: Browser, confirmation: string): Promise<string[]> {
+  const response = await browser.post("/api/account/recovery-codes", {}, { [CONFIRMATION_HEADER]: confirmation });
+  if (response.status !== 200) {
+    throw new Error(`Making the recovery codes answered ${String(response.status)}.`);
   }
   return ((await response.json()) as { recoveryCodes: string[] }).recoveryCodes;
 }
