@@ -139,7 +139,7 @@ async function remove(account: AccountRef, typed: string): Promise<void> {
   error.value = undefined;
   removed.value = undefined;
   try {
-    const result = await api.removeAccount(account.id, typed, await confirmation());
+    const result = await api.removeAccount(account.id, typed, await confirmation("administratorRemoval"));
     removing.value = undefined;
     removed.value = { name: account.name, result };
     await load();
@@ -194,7 +194,7 @@ async function invite(): Promise<void> {
   busy.value = true;
   error.value = undefined;
   try {
-    const created = await api.createInvitation(await confirmation());
+    const created = await api.createInvitation(await confirmation("invitation"));
     invitation.value = {
       link: `${window.location.origin}/invitation#${created.token}`,
       expiresAt: created.expiresAt,

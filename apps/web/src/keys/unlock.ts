@@ -1,8 +1,8 @@
-// Unlocking the keys in the browser (docs/adr/0011): a passkey of the account confirms to the server, which then gives
-// the sealed forms; the browser opens the account key with the passkey's PRF output, or with the passphrase, and with
-// it the secrets it needs. Nothing that opens them is sent, and what is opened lives as long as one action. At the
+// Unlocking the keys in the browser (docs/adr/0011): a passkey of the account, or its password (docs/adr/0057),
+// confirms to the server, which then gives the sealed forms; the browser opens the account key with the passkey's PRF
+// output, with the password just typed, or with the passphrase, and with it the secrets it needs. Nothing that opens them is sent, and what is opened lives as long as one action. At the
 // simple level (docs/adr/0054), the sign-in opens the account key and the browser remembers it, encrypted
-// (browser-vault.ts): an action then opens it without a passkey.
+// (browser-vault.ts): an action then opens it without a gesture.
 
 import {
   agentId,
@@ -20,8 +20,10 @@ import { startAuthentication } from "@simplewebauthn/browser";
 import {
   api,
   ApiFailure,
+  type ConfirmationAnswer,
   type ErrorCode,
   type NewCopy,
+  type NewPassword,
   type PasskeyInfo,
   type SealedAccount,
   type SealedKeys,
@@ -38,10 +40,11 @@ import {
   type VaultContext,
   vaultState,
 } from "./browser-vault.js";
+import { askConfirmation, closeConfirmation, type ConfirmSubject } from "./confirm-prompt.js";
 import { randomBytes, toBase64url, utf8 } from "./encoding.js";
 import { MasterKeyRefused } from "./master-key-file.js";
 import { askPassphrase, closePassphrasePrompt } from "./passphrase-prompt.js";
-import { answerWithPassword } from "./password.js";
+import { answerWithPassword, makePassword } from "./password.js";
 import { takePrfOutput, withPrfInput } from "./prf.js";
 import { coverAgents } from "./rescue-copies.js";
 import { open, type Opener, type SealContext, seal, type Stretched, WrongOpenerError } from "./sealing.js";
@@ -95,16 +98,16 @@ export class UnlockedKeys {
   }
 
   /**
-   * The confirmation the passkey gave with the unlock. None when the browser remembered the keys: its signature is
-   * enough for the actions that destroy nothing, and the others ask for a passkey, by `confirmed`.
+   * The confirmation the person gave with the unlock. None when the browser remembered the keys: its signature is
+   * enough for the actions that destroy nothing, and the others ask the person, by `confirmed`.
    */
   get confirmation(): string | undefined {
     return this.#confirmation;
   }
 
-  /** The same, asked of a passkey now when the unlock gave none: for a change the browser may not confirm alone. */
-  async confirmed(): Promise<string> {
-    return this.#confirmation ?? (await confirmation());
+  /** The same, asked of the person now when the unlock gave none: for a change the browser may not confirm alone. */
+  async confirmed(subject?: ConfirmSubject): Promise<string> {
+    return this.#confirmation ?? (await confirmation(subject));
   }
 
   /** Has this browser remember the account key, once a change bound the session to it anew. */
@@ -117,6 +120,16 @@ export class UnlockedKeys {
     const text = utf8(this.#accountKey.reveal());
     try {
       return await seal(text, opener, copyContext(protectorId));
+    } finally {
+      text.fill(0);
+    }
+  }
+
+  /** A new password, and the account key sealed with it: one run of Argon2id for both. */
+  async sealUnderPassword(password: string): Promise<{ password: NewPassword; sealed: NewCopy["sealed"] }> {
+    const text = utf8(this.#accountKey.reveal());
+    try {
+      return await makePassword(password, text, keyContext());
     } finally {
       text.fill(0);
     }
@@ -211,6 +224,78 @@ async function askPasskey() {
   return takePrfOutput(raw);
 }
 
+/** What the person's gesture gave to open the account key: the passkey's PRF output, or the password they typed. */
+type Gesture = { readonly prfOutput: Uint8Array | undefined } | { readonly stretched: Stretched };
+
+function wipe(gesture: Gesture): void {
+  if ("stretched" in gesture) gesture.stretched.root.fill(0);
+  else gesture.prfOutput?.fill(0);
+}
+
+/** The refusals after which the window asks again; any other ends the action. */
+const ASKED_AGAIN = new Set<ErrorCode>([
+  "password_refused",
+  "totp_refused",
+  "sign_in_held",
+  "passkey_cancelled",
+  "passkey_refused",
+  "ceremony_expired",
+]);
+
+/** Sends the answer of a passkey, or of the password typed, and keeps what the gesture gives to open the keys. */
+async function answering<T>(
+  gesture: Gesture,
+  answer: ConfirmationAnswer,
+  send: (answer: ConfirmationAnswer) => Promise<T>,
+): Promise<{ given: T; gesture: Gesture }> {
+  try {
+    return { given: await send(answer), gesture };
+  } catch (failure) {
+    wipe(gesture);
+    throw failure;
+  }
+}
+
+/**
+ * Asks who is there: a passkey at once, for an account with passkeys only; in a window, for one with a password
+ * (docs/adr/0057), its password and its code, or a passkey when it has both. A wrong answer is asked again there.
+ * `send` takes the answer to the server. The caller wipes the gesture.
+ */
+async function askPerson<T>(
+  send: (answer: ConfirmationAnswer) => Promise<T>,
+  subject: ConfirmSubject | undefined,
+  withCode = false,
+): Promise<{ given: T; gesture: Gesture }> {
+  const byPasskey = async () => {
+    const { answer, prfOutput } = await askPasskey();
+    return answering({ prfOutput }, { credential: answer }, send);
+  };
+  const ways = state.installation?.waysIn;
+  if (ways?.password !== true) {
+    return byPasskey();
+  }
+  const passkey = ways.passkeys > 0 && !(withCode && ways.totp);
+  const first = passkey && state.session?.method === "passkey" ? "passkey" : "password";
+  let error: ErrorCode | undefined;
+  try {
+    for (;;) {
+      const choice = await askConfirmation({ subject, passkey, totp: ways.totp, first }, error);
+      try {
+        if (choice.way === "passkey") return await byPasskey();
+        const options = await api.unlockPasswordOptions();
+        const { signature, stretched } = await answerWithPassword(choice.password, "confirmation", options);
+        return await answering({ stretched }, { password: { signature, code: choice.code } }, send);
+      } catch (failure) {
+        if (!(failure instanceof ApiFailure && ASKED_AGAIN.has(failure.code))) throw failure;
+        // The name was not typed: only the password is wrong.
+        error = failure.code === "password_refused" ? "wrong_password" : failure.code;
+      }
+    }
+  } finally {
+    closeConfirmation();
+  }
+}
+
 /** A fresh confirmation by a passkey of the account, and that passkey's PRF output if it has one here. */
 export interface Confirmation {
   readonly confirmation: string;
@@ -225,8 +310,8 @@ export interface Confirmation {
 export async function confirmWithPasskey(): Promise<Confirmation> {
   const { answer, prfOutput } = await askPasskey();
   try {
-    const { confirmation, credentialId } = await api.confirm(answer);
-    return { confirmation, credentialId, prfOutput };
+    const { confirmation } = await api.confirm({ credential: answer });
+    return { confirmation, credentialId: answer.id, prfOutput };
   } catch (failure) {
     prfOutput?.fill(0);
     throw failure;
@@ -235,20 +320,25 @@ export async function confirmWithPasskey(): Promise<Confirmation> {
 
 /**
  * What an action that destroys nothing sends: nothing when this browser remembers the keys, since its signature is
- * enough; else a token of a passkey, whose gesture also has the browser remember them at the simple level.
+ * enough; else a token the person gives, whose gesture also has the browser remember them at the simple level.
  */
-export async function lightConfirmation(): Promise<string | undefined> {
+export async function lightConfirmation(subject?: ConfirmSubject): Promise<string | undefined> {
   if ((await vaultState()) !== undefined) {
     return undefined;
   }
-  return state.installation?.keyOpening.level === "simple" ? (await unlockKeys()).confirmation : confirmation();
+  return state.installation?.keyOpening.level === "simple"
+    ? (await unlockKeys(subject)).confirmation
+    : confirmation(subject);
 }
 
-/** A token for one change, when the PRF output is not needed. */
-export async function confirmation(): Promise<string> {
-  const confirmed = await confirmWithPasskey();
-  confirmed.prfOutput?.fill(0);
-  return confirmed.confirmation;
+/**
+ * A token for one change, from a passkey or the password of the account. `withCode`: what changes is the TOTP itself,
+ * which only its current code may replace or turn off.
+ */
+export async function confirmation(subject?: ConfirmSubject, { withCode = false } = {}): Promise<string> {
+  const { given, gesture } = await askPerson(api.confirm, subject, withCode);
+  wipe(gesture);
+  return given.confirmation;
 }
 
 async function openWithPassphrase(copy: NewCopy["sealed"], context: SealContext): Promise<Uint8Array> {
@@ -266,9 +356,6 @@ async function openWithPassphrase(copy: NewCopy["sealed"], context: SealContext)
   }
   throw new ApiFailure("wrong_passphrase");
 }
-
-/** What the person's gesture gave to open the account key: the passkey's PRF output, or the password they typed. */
-type Gesture = { readonly prfOutput: Uint8Array | undefined } | { readonly stretched: Stretched };
 
 async function openWithGesture(
   sealed: SealedAccount,
@@ -355,28 +442,30 @@ export async function reopenKeys(): Promise<UnlockedKeys | undefined> {
 /**
  * Unlocks the keys of one action. At the simple level, the browser that remembers them opens them alone. Otherwise a
  * passkey of the account confirms, then its PRF output opens the account key, or else the passphrase does, asked in
- * the dialog; at the simple level, the browser then remembers it.
+ * the dialog; or the password confirms and opens it at once. At the simple level, the browser then remembers it.
  *
- * @throws {ApiFailure} `cannot_unlock` if neither opens it, `unlock_cancelled` if the person closes the dialog.
+ * @throws {ApiFailure} `cannot_unlock` if nothing opens it, `unlock_cancelled` if the person closes a window.
  */
-export async function unlockKeys(): Promise<UnlockedKeys> {
+export async function unlockKeys(subject?: ConfirmSubject): Promise<UnlockedKeys> {
   const remembered = await reopenKeys();
   if (remembered !== undefined) {
     return remembered;
   }
   const preparing = state.installation?.keyOpening.level === "simple" ? prepareBrowser() : undefined;
-  const { answer, prfOutput } = await askPasskey();
+  const { given: material, gesture } = await askPerson(
+    async (answer) => api.unlockVerify(answer, (await preparing)?.publicKey),
+    subject,
+  );
   try {
     const browser = await preparing;
-    const material = await api.unlockVerify(answer, browser?.publicKey);
     if (browser !== undefined && material.vaultHalf !== null) {
       await browser.adopt();
     }
-    const key = await openAccountKey(material, { prfOutput }, keyContext());
+    const key = await openAccountKey(material, gesture, keyContext());
     await rememberAccountKey(key, material.vaultHalf);
     return opened(key, material, keyContext(), material.confirmation);
   } finally {
-    prfOutput?.fill(0);
+    wipe(gesture);
   }
 }
 
@@ -495,7 +584,8 @@ export async function evaluatePrf(
 
 /**
  * Replaces an account key that cannot be opened any more: a passkey confirms to the server; the new key is sealed with
- * its PRF output if it gives one, or else with the passphrase given.
+ * its PRF output if it gives one, or else with the passphrase given. An account that signs in with a password takes a
+ * new one, which seals the new key: the former password opened the former key.
  */
 export async function resetAccountKey(
   generate: () => Promise<{ publicKey: PublicKey; privateKey: PrivateKey }>,
@@ -507,7 +597,16 @@ export async function resetAccountKey(
   const text = utf8(pair.privateKey.reveal());
   try {
     let copy: NewCopy;
-    if (prfOutput !== undefined) {
+    let password: NewPassword | undefined;
+    if (state.installation?.waysIn.password === true) {
+      const typed = passphrase();
+      if (typed === undefined) {
+        throw new ApiFailure("new_password_needed");
+      }
+      const made = await makePassword(typed, text, keyContext());
+      ({ password } = made);
+      copy = { method: "passphrase", sealed: made.sealed };
+    } else if (prfOutput !== undefined) {
       const sealed = await seal(text, { prfOutput }, copyContext(confirmed.credentialId));
       copy = { method: "passkey", credentialId: confirmed.credentialId, sealed };
     } else {
@@ -517,7 +616,7 @@ export async function resetAccountKey(
       }
       copy = { method: "passphrase", sealed: await seal(text, { passphrase: typed }, copyContext("passphrase")) };
     }
-    await api.resetAccountKey(pair.publicKey, copy, confirmed.confirmation);
+    await api.resetAccountKey(pair.publicKey, copy, password, confirmed.confirmation);
     // The session goes on, bound to no browser: the next unlock has this one remember the new key.
     await forgetVault();
   } finally {

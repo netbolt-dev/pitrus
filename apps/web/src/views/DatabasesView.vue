@@ -420,7 +420,7 @@ async function discard(typed: string): Promise<void> {
   busy.value = true;
   dialogError.value = undefined;
   try {
-    const { procedureId } = await api.discard(copy.id, typed, await confirmation());
+    const { procedureId } = await api.discard(copy.id, typed, await confirmation("discard"));
     startOnArrival(procedureId);
     discarding.value = undefined;
     await router.push({ name: "procedure", params: { id: procedureId } });
@@ -439,7 +439,7 @@ async function deactivate(): Promise<void> {
   busy.value = true;
   dialogError.value = undefined;
   try {
-    const { procedureId } = await api.deactivate(database.id, removeSettings.value, await confirmation());
+    const { procedureId } = await api.deactivate(database.id, removeSettings.value, await confirmation("deactivation"));
     startOnArrival(procedureId);
     deactivating.value = undefined;
     await router.push({ name: "procedure", params: { id: procedureId } });

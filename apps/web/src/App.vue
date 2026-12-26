@@ -11,6 +11,7 @@ import logo from "../../../docs/logo/pitrus-horizontal.svg";
 import slice from "../../../docs/logo/pitrus.svg";
 import type { Installation } from "./api.js";
 import LanguageSelect from "./components/LanguageSelect.vue";
+import ConfirmWindow from "./components/ConfirmWindow.vue";
 import PassphraseDialog from "./components/PassphraseDialog.vue";
 import { useTexts } from "./i18n/index.js";
 import {
@@ -275,6 +276,7 @@ async function leave(): Promise<void> {
           <RouterView />
         </main>
       </div>
+      <ConfirmWindow />
       <PassphraseDialog />
     </template>
   </UiProvider>

@@ -13,6 +13,7 @@ import type { AuthenticationResponseJSON, PublicKeyCredentialRequestOptionsJSON 
 import { and, asc, eq, isNotNull, isNull, ne } from "drizzle-orm";
 
 import { CeremoniesService, type StartedCeremony } from "../accounts/ceremonies.service.js";
+import { type NewPassword, PasswordsService } from "../accounts/passwords.service.js";
 import { WebAuthnService } from "../accounts/webauthn.service.js";
 import { AuditLogService } from "../audit/audit-log.service.js";
 import { CLOCK, type Clock } from "../clock.js";
@@ -23,15 +24,16 @@ import {
   accountKeys,
   accounts,
   agents,
-  installation,
   masterKey,
   passkeys,
+  passwords,
   rescuedSigningKeys,
   sealedSecrets,
   sealedSigningKeys,
 } from "../database/schema.js";
 import { ApiError } from "../security/api-error.js";
 import { type NewSession, SessionsService } from "../security/sessions.service.js";
+import { InstallationIdentity } from "./installation-identity.js";
 import { type SealedCopy, sealedCopy, type SignedRescueCopy } from "./sealed-forms.js";
 
 type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
@@ -151,21 +153,13 @@ export class KeysService {
     @Inject(CeremoniesService) private readonly ceremonies: CeremoniesService,
     @Inject(AuditLogService) private readonly audit: AuditLogService,
     @Inject(SessionsService) private readonly sessions: SessionsService,
+    @Inject(InstallationIdentity) private readonly identity: InstallationIdentity,
+    @Inject(PasswordsService) private readonly passwords: PasswordsService,
   ) {}
 
   /** The identity of the installation, made the first time it is asked for. */
   installationId(): string {
-    return this.database.transaction((tx) => this.installationIdOf(tx));
-  }
-
-  private installationIdOf(tx: Transaction): string {
-    const existing = tx.select().from(installation).get();
-    if (existing !== undefined) {
-      return existing.installationId;
-    }
-    const installationId = randomBytes(16).toString("base64url");
-    tx.insert(installation).values({ id: 1, installationId, createdAt: this.now() }).run();
-    return installationId;
+    return this.identity.id();
   }
 
   /**
@@ -292,9 +286,10 @@ export class KeysService {
    * Replaces an account key that its administrator can no longer open: the secrets sealed to the old key go with it,
    * and another administrator, or the master key file, gives them back. The new key waits for a confirmation before
    * anyone seals to it but by a share that checks it; the other sessions of the account close. If nobody holds a
-   * copy of the master key any more, Pitrus no longer counts it as kept.
+   * copy of the master key any more, Pitrus no longer counts it as kept. A password opened the old key: it goes with
+   * it, unless a new one comes with the new key.
    */
-  resetAccountKey(actor: Actor, publicKey: string, copy: NewCopy): NewSession {
+  resetAccountKey(actor: Actor, publicKey: string, copy: NewCopy, password?: NewPassword): NewSession {
     const key = this.publicKey(publicKey);
     const masterNoLongerKept = this.database.transaction((tx) => {
       tx.delete(accountKeys).where(eq(accountKeys.accountId, actor.account.id)).run();
@@ -302,6 +297,7 @@ export class KeysService {
         .values({ accountId: actor.account.id, publicKey: key, createdAt: this.now(), replacedAt: this.now() })
         .run();
       this.putCopy(tx, actor.account.id, copy);
+      this.replacePassword(tx, actor.account, copy, password);
       const master = tx.select({ kept: masterKey.kept }).from(masterKey).get();
       if (master?.kept === true && !this.hasAnyCopy(tx, "master_key")) {
         tx.update(masterKey).set({ kept: false }).run();
@@ -320,12 +316,62 @@ export class KeysService {
   /**
    * Closes every session of the account, this one included, and opens a new one for the browser that confirmed: a
    * thief who copied the cookie of this very session loses it too. The new session is bound to no browser: the next
-   * unlock binds it, at the simple level (docs/adr/0054).
+   * unlock binds it, at the simple level (docs/adr/0054). Whoever signed in with a recovery code has a way to sign in
+   * again: its grace does not start over.
    */
-  private renewSessions(accountId: string): NewSession {
+  renewSessions(accountId: string): NewSession {
     this.sessions.closeOthers(accountId);
-    // A passkey has just confirmed: the new session is one of a passkey, and a recovery code's grace does not start over.
-    return this.sessions.open(accountId, "passkey");
+    return this.sessions.open(accountId, this.passwords.of(accountId) === undefined ? "passkey" : "password");
+  }
+
+  /** The password of an account whose key is replaced: the new one that comes with it, or none any more. */
+  private replacePassword(tx: Transaction, account: AccountRef, copy: NewCopy, password?: NewPassword): void {
+    if (password !== undefined) {
+      if (copy.method !== "passphrase") {
+        throw new ApiError("invalid_request");
+      }
+      this.passwords.set(tx, account, password, copy.sealed);
+      return;
+    }
+    const removed = tx.delete(passwords).where(eq(passwords.accountId, account.id)).run().changes > 0;
+    const passkey = tx.select({ id: passkeys.id }).from(passkeys).where(eq(passkeys.accountId, account.id)).get();
+    if (removed && passkey === undefined) {
+      throw new ApiError("last_sign_in_method");
+    }
+  }
+
+  /**
+   * Seals the account key under a password that signs in (docs/adr/0057), in the transaction that sets it: in place of
+   * the passphrase, or of the password before.
+   */
+  putPasswordCopy(tx: Transaction, accountId: string, sealed: SealedCopy): void {
+    if (this.accountKeyOf(tx, accountId) === undefined) {
+      throw new ApiError("account_key_missing");
+    }
+    this.putCopy(tx, accountId, { method: "passphrase", sealed });
+  }
+
+  /**
+   * Deletes the copy a password opened, once it no longer signs in, unless nothing else opens the account key: it is
+   * then the passphrase of the keys, and only that. Whether it stays.
+   */
+  dropPasswordCopy(tx: Transaction, accountId: string): boolean {
+    const own = eq(accountKeyCopies.accountId, accountId);
+    const copies = tx.select({ protectorId: accountKeyCopies.protectorId }).from(accountKeyCopies).where(own).all();
+    if (copies.length <= 1) {
+      return copies.length === 1;
+    }
+    tx.delete(accountKeyCopies)
+      .where(and(own, eq(accountKeyCopies.protectorId, PASSPHRASE)))
+      .run();
+    return false;
+  }
+
+  /** @throws {ApiError} `password_signs_in` for a passphrase that is also the password: it changes with the sign-in. */
+  private checkNotPassword(accountId: string): void {
+    if (this.passwords.of(accountId) !== undefined) {
+      throw new ApiError("password_signs_in");
+    }
   }
 
   /** Adds a way to open the account key: a passkey or the passphrase that has no copy yet. */
@@ -347,6 +393,7 @@ export class KeysService {
    * account close.
    */
   changePassphrase(actor: Actor, sealed: SealedCopy): NewSession {
+    this.checkNotPassword(actor.account.id);
     this.database.transaction((tx) => {
       if (!this.copyOf(tx, actor.account.id, PASSPHRASE)) {
         throw new ApiError("unlock_method_missing");
@@ -363,6 +410,9 @@ export class KeysService {
 
   /** Removes a way to open the account key, unless it is the last one. */
   removeUnlockMethod(actor: Actor, protectorId: string): void {
+    if (protectorId === PASSPHRASE) {
+      this.checkNotPassword(actor.account.id);
+    }
     const method = this.database.transaction((tx) => {
       const copies = tx
         .select({ protectorId: accountKeyCopies.protectorId, method: accountKeyCopies.protector })
@@ -407,13 +457,11 @@ export class KeysService {
     return { options, ceremonyToken: this.ceremonies.start("unlock", options.challenge, { accountId: account.id }) };
   }
 
-  /** Checks the passkey's answer, and gives the sealed forms the browser opens. */
-  async finishUnlock(
-    actor: Actor,
-    ceremonyToken: string | undefined,
-    response: AuthenticationResponseJSON,
-  ): Promise<UnlockMaterial> {
-    const credentialId = await this.verifyAssertion(actor.account, ceremonyToken, response);
+  /**
+   * Gives the sealed forms the browser opens, once a passkey of the account confirmed, or its password (without a
+   * credential ID).
+   */
+  unlocked(actor: Actor, credentialId: string | null): UnlockMaterial {
     const material = this.material(actor.account.id, credentialId);
     if (material === undefined) {
       throw new ApiError("account_key_missing");
@@ -549,7 +597,7 @@ export class KeysService {
 
   /** Records one, for an agent installed or being installed; whether it was missing. */
   addRescueCopy(tx: Transaction, agent: AgentId, verifyingKey: string, copy: SignedRescueCopy): boolean {
-    const signed = { installationId: this.installationIdOf(tx), agent, sealed: copy.sealed };
+    const signed = { installationId: this.identity.idIn(tx), agent, sealed: copy.sealed };
     if (!verifyRescueCopy(signed, parseVerifyingKey(verifyingKey), Buffer.from(copy.signature, "base64url"))) {
       throw new ApiError("rescue_copy_refused");
     }

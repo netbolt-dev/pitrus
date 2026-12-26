@@ -1,6 +1,6 @@
 // The actions of the interface on the keys (docs/adr/0011), from what the person does to what the server stores. Each
 // one holds the keys it opens in local variables, for its own duration, and wipes the bytes it can. Every change goes
-// with a fresh confirmation by a passkey of the account: a session alone does not change the keys.
+// with a fresh confirmation, by a passkey or the password of the account: a session alone does not change the keys.
 
 import {
   agentId,
@@ -28,6 +28,7 @@ import {
   type KeysOverview,
   type NewCopy,
   type NewPasswordAccount,
+  type NewTotp,
   type PasskeyInfo,
   type PasswordSetup,
   type PlatformAccessMode,
@@ -241,13 +242,13 @@ async function proof(masterKey: PrivateKey, publicKey: PublicKey, action: Posses
 /** Has Pitrus keep the master key sealed for every administrator, from the key the person provided. */
 export async function keepMasterKey(masterKey: PrivateKey, publicKey: PublicKey): Promise<void> {
   const copies = await sealForEveryone(masterKey.reveal(), "master-key");
-  const token = await confirmation();
+  const token = await confirmation("masterKey");
   await api.keepMasterKey(await proof(masterKey, publicKey, "keep"), copies, token);
 }
 
 /** Has Pitrus stop keeping the master key, proving with the key the person provided that someone holds it. */
 export async function stopKeepingMasterKey(masterKey: PrivateKey, publicKey: PublicKey): Promise<void> {
-  const token = await confirmation();
+  const token = await confirmation("masterKey");
   await api.stopKeepingMasterKey(await proof(masterKey, publicKey, "stop_keeping"), token);
 }
 
@@ -262,7 +263,7 @@ export function checkPlatformKey(key: string): string {
 /** Seals the platform API key for every administrator, in place of the one sealed before. */
 export async function sealPlatformKey(key: string): Promise<void> {
   const copies = await sealForEveryone(checkPlatformKey(key), "platform-key");
-  await api.sealPlatformKey(copies, await confirmation());
+  await api.sealPlatformKey(copies, await confirmation("platformAccess"));
 }
 
 /**
@@ -275,16 +276,16 @@ export async function changePlatformAccess(
   keepKey: boolean,
 ): Promise<void> {
   if (!keepKey) {
-    await api.setPlatformAccess(access, await confirmation());
+    await api.setPlatformAccess(access, await confirmation("platformAccess"));
     return;
   }
-  const keys = await unlockKeys();
+  const keys = await unlockKeys("platformAccess");
   const key = await keys.platformKey();
   if (key === undefined) {
     throw new ApiFailure("platform_key_missing");
   }
   const copies = await sealForEveryone(key, "platform-key");
-  await api.setPlatformAccess({ ...access, copies }, await keys.confirmed());
+  await api.setPlatformAccess({ ...access, copies }, await keys.confirmed("platformAccess"));
 }
 
 /** Unlocks the sealed platform API key and hands it to the server for the time of a procedure. */
@@ -312,11 +313,11 @@ export async function shareWith(
     // Nothing is sealed at all: vouching for the key is all there is to do, with a confirmation.
     await api.share(
       { accountId: administrator.id, publicKey: administrator.publicKey, confirmKey },
-      await confirmation(),
+      await confirmation("sharing"),
     );
     return;
   }
-  const keys = await unlockKeys();
+  const keys = await unlockKeys("sharing");
   const masterKey =
     masterPublicKey === undefined || !own.masterKey || administrator.masterKey
       ? undefined
@@ -337,14 +338,14 @@ export async function shareWith(
         : { platformKey: await sealSecret(platformKey, recipient, secretLabel("platform-key")) }),
       ...(Object.keys(signingKeys).length === 0 ? {} : { signingKeys }),
     },
-    await keys.confirmed(),
+    await keys.confirmed("sharing"),
   );
 }
 
 /** Lets one more passkey of the account unlock its account key: unlocks it, then seals it with that passkey's PRF. */
 export async function letPasskeyUnlock(rpId: string, passkey: PasskeyInfo): Promise<void> {
-  const keys = await unlockKeys();
-  const token = await keys.confirmed();
+  const keys = await unlockKeys("passkeyUnlock");
+  const token = await keys.confirmed("passkeyUnlock");
   const { credentialId, prfOutput } = await evaluatePrf(rpId, [passkey]);
   if (prfOutput === undefined) {
     throw new ApiFailure("prf_unavailable");
@@ -359,9 +360,9 @@ export async function letPasskeyUnlock(rpId: string, passkey: PasskeyInfo): Prom
 
 /** Sets the passphrase that unlocks the account key, or changes it. */
 export async function setPassphrase(passphrase: string, existing: boolean): Promise<void> {
-  const keys = await unlockKeys();
+  const keys = await unlockKeys("passphrase");
   const sealed = await keys.sealAccountKey({ passphrase }, "passphrase");
-  const token = await keys.confirmed();
+  const token = await keys.confirmed("passphrase");
   if (existing) {
     await api.changePassphrase(sealed, token);
     // The session goes on, bound to no browser: the next unlock has this one remember the key, with the new passphrase.
@@ -372,17 +373,44 @@ export async function setPassphrase(passphrase: string, existing: boolean): Prom
 }
 
 /**
- * Changes how often Pitrus asks for the keys (docs/adr/0054), always with a passkey. At the simple level, this browser
+ * Lets the account sign in with a password, or changes it (docs/adr/0057): the account key is opened, then sealed under
+ * it. `code`: the first one of the TOTP that comes with it, when the person chose one. Every other session closes, and
+ * this one goes on, bound to no browser until the next unlock.
+ */
+export async function setPassword(password: string, code?: string): Promise<void> {
+  const keys = await unlockKeys("password");
+  const made = await keys.sealUnderPassword(password);
+  await api.setPassword({ ...made, code }, await keys.confirmed("password"));
+  await forgetVault();
+}
+
+/** Stops signing in with the password: a passkey does from then on. */
+export async function removePassword(): Promise<void> {
+  await api.removePassword(await confirmation("passwordRemoval"));
+}
+
+/** Starts a TOTP for the password, or its move to another phone, which the current code confirms. */
+export async function startTotp(): Promise<NewTotp> {
+  return api.totpOptions(await confirmation("totp", { withCode: true }));
+}
+
+/** Turns the TOTP off: the password signs in alone. */
+export async function removeTotp(): Promise<void> {
+  await api.removeTotp(await confirmation("totpRemoval", { withCode: true }));
+}
+
+/**
+ * Changes how often Pitrus asks for the keys (docs/adr/0054), always confirmed by the person. At the simple level, this browser
  * remembers them from then on; at the strict one, no browser does any more.
  */
 export async function changeKeyOpening(keyOpening: KeyOpening): Promise<void> {
   if (keyOpening.level === "strict") {
-    await api.setKeyOpening({ keyOpening }, await confirmation());
+    await api.setKeyOpening({ keyOpening }, await confirmation("keyOpening"));
     await forgetVault();
     return;
   }
-  const keys = await unlockKeys();
-  const token = await keys.confirmed();
+  const keys = await unlockKeys("keyOpening");
+  const token = await keys.confirmed("keyOpening");
   const browser = await prepareBrowser();
   const { vaultHalf } = await api.setKeyOpening({ keyOpening, browserKey: browser?.publicKey }, token);
   if (browser !== undefined && vaultHalf !== null) {

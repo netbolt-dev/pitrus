@@ -121,6 +121,10 @@ export const ceremonies = sqliteTable("ceremonies", {
       "invitation_password",
       "password_sign_in",
       "totp_sign_in",
+      // A confirmation by the password, a TOTP that comes with a new password, and one turned on or replaced.
+      "unlock_password",
+      "password",
+      "totp",
     ],
   }).notNull(),
   challenge: text("challenge").notNull(),

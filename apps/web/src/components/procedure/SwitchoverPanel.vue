@@ -127,7 +127,7 @@ async function confirmSwitchover(typed: string): Promise<void> {
   error.value = undefined;
   let close: boolean;
   try {
-    await api.confirmProcedure(id.value, typed, await confirmation());
+    await api.confirmProcedure(id.value, typed, await confirmation("switchover"));
     close = true;
   } catch (failure) {
     error.value = errorCode(failure);

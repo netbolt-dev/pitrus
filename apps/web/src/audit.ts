@@ -87,6 +87,25 @@ export function describeEntry(
       return { key: "audit.actions.accountKeyReset", values: {} };
     case "passphrase_changed":
       return { key: "audit.actions.passphraseChanged", values: {} };
+    case "password_set":
+      return { key: "audit.actions.passwordSet", values: {} };
+    case "password_changed":
+      return { key: "audit.actions.passwordChanged", values: {} };
+    case "password_removed":
+      return {
+        key:
+          details.keptForBackups === true
+            ? "audit.actions.passwordRemovedKeptForBackups"
+            : "audit.actions.passwordRemoved",
+        values: {},
+      };
+    case "totp_turned_on":
+      return {
+        key: details.replaced === true ? "audit.actions.totpReplaced" : "audit.actions.totpTurnedOn",
+        values: {},
+      };
+    case "totp_turned_off":
+      return { key: "audit.actions.totpTurnedOff", values: {} };
     case "keys_unlocked":
       return {
         key: details.remembered === true ? "audit.actions.keysReopened" : "audit.actions.keysUnlocked",

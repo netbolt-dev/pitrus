@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Post, Req, Res, UseGuards } from "@nestjs/common";
+import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Post, Put, Req, Res, UseGuards } from "@nestjs/common";
 import { Throttle } from "@nestjs/throttler";
 import type { Request, Response } from "express";
 import { z } from "zod";
@@ -6,8 +6,14 @@ import { z } from "zod";
 import { Confirmations, Confirmed, WithoutConfirmation } from "../keys/confirmations.js";
 import { sealedCopy } from "../keys/sealed-forms.js";
 import { browserKey, BrowserProofs, WithoutBrowserProof } from "../security/browser-proof.js";
-import { CEREMONY_COOKIE, clearedCookieOptions, cookieOptions, SESSION_COOKIE } from "../security/cookies.js";
-import { cookie, type SignedInRequest } from "../security/request.js";
+import {
+  CEREMONY_COOKIE,
+  CHOICE_COOKIE,
+  clearedCookieOptions,
+  cookieOptions,
+  SESSION_COOKIE,
+} from "../security/cookies.js";
+import { type ConfirmedBy, cookie, type SignedInRequest } from "../security/request.js";
 import type { NewSession } from "../security/sessions.service.js";
 import { SignedInGuard } from "../security/signed-in.guard.js";
 import { accountName, authenticationResponse, parse, registrationResponse, secret } from "../security/validation.js";
@@ -26,12 +32,8 @@ import { newPassword, passwordSignature, totpCodeText } from "./passwords.servic
 /** The routes that try a secret: ten attempts a minute from one address. */
 export const ATTEMPTS = { default: { limit: 10, ttl: 60_000 } };
 
-export function startCeremony<Options>(
-  response: Response,
-  started: StartedCeremony<Options>,
-  lifetime = CEREMONY_LIFETIME,
-): Options {
-  response.cookie(CEREMONY_COOKIE, started.ceremonyToken, cookieOptions(lifetime));
+export function startCeremony<Options>(response: Response, started: StartedCeremony<Options>): Options {
+  response.cookie(CEREMONY_COOKIE, started.ceremonyToken, cookieOptions(CEREMONY_LIFETIME));
   return started.options;
 }
 
@@ -52,14 +54,20 @@ function openSession(response: Response, opened: OpenedSession): { account: { id
 
 /**
  * The answer to an account just created. Its passkey has just been made, with user verification: it confirms the account
- * key the browser creates next, without a second gesture (docs/adr/0054).
+ * key the browser creates next, without a second gesture (docs/adr/0054). So does a password just chosen, for what the
+ * first visit does next.
  */
-function openCreated(response: Response, created: CreatedAccount, confirmations: Confirmations) {
+function openCreated(
+  response: Response,
+  created: CreatedAccount,
+  confirmations: Confirmations,
+  by: ConfirmedBy = "passkey",
+) {
   return {
     ...openSession(response, created),
     recoveryCodes: created.recoveryCodes,
     vaultHalf: created.session.vaultHalf,
-    ...confirmations.issue(created.account.id, created.session.token),
+    ...confirmations.issue(created.account.id, created.session.token, by),
   };
 }
 
@@ -76,13 +84,26 @@ const newPasswordAccount = z.strictObject({
   browserKey: browserKey.optional(),
 });
 
-/** The cookie of a ceremony under way, left in the browser: a TOTP code typed wrong is typed again. */
-function keptCeremony(request: Request): string | undefined {
-  return cookie(request, CEREMONY_COOKIE);
+function confirmedBy({ code }: { readonly code?: string | undefined }): ConfirmedBy {
+  return code === undefined ? "password" : "password_totp";
 }
 
-function endCeremony(response: Response): void {
-  response.clearCookie(CEREMONY_COOKIE, clearedCookieOptions());
+/**
+ * Starts the choice of a password or of a TOTP, in a cookie of its own: it lasts longer than a ceremony, and the person
+ * confirms before it ends, by a ceremony that would take its place.
+ */
+function startChoice<Options>(response: Response, started: StartedCeremony<Options>): Options {
+  response.cookie(CHOICE_COOKIE, started.ceremonyToken, cookieOptions(PASSWORD_SETUP_LIFETIME));
+  return started.options;
+}
+
+/** The choice under way, which stays in the browser until it ends: a TOTP code typed wrong is typed again. */
+function choice(request: Request): string | undefined {
+  return cookie(request, CHOICE_COOKIE);
+}
+
+function endChoice(response: Response): void {
+  response.clearCookie(CHOICE_COOKIE, clearedCookieOptions());
 }
 
 @Controller("api")
@@ -128,7 +149,7 @@ export class SetupController {
   passwordOptions(@Body() body: unknown, @Req() request: Request, @Res({ passthrough: true }) response: Response) {
     const input = parse(z.strictObject({ setupToken: secret, name: accountName, totp: z.boolean() }), body);
     const started = this.accounts.startPasswordSetup(input.setupToken, input.name, input.totp, request.ip);
-    return startCeremony(response, started, PASSWORD_SETUP_LIFETIME);
+    return startChoice(response, started);
   }
 
   @Post("password/verify")
@@ -136,9 +157,9 @@ export class SetupController {
   @WithoutConfirmation("creates the first account: there is no session yet")
   passwordVerify(@Body() body: unknown, @Req() request: Request, @Res({ passthrough: true }) response: Response) {
     const input = parse(newPasswordAccount, body);
-    const created = this.accounts.finishPasswordSetup(keptCeremony(request), input, request.ip);
-    endCeremony(response);
-    return openCreated(response, created, this.confirmations);
+    const created = this.accounts.finishPasswordSetup(choice(request), input, request.ip);
+    endChoice(response);
+    return openCreated(response, created, this.confirmations, confirmedBy(input));
   }
 }
 
@@ -198,7 +219,7 @@ export class InvitationsController {
   passwordOptions(@Body() body: unknown, @Res({ passthrough: true }) response: Response) {
     const input = parse(z.strictObject({ token: secret, name: accountName, totp: z.boolean() }), body);
     const started = this.accounts.startPasswordInvitation(input.token, input.name, input.totp);
-    return startCeremony(response, started, PASSWORD_SETUP_LIFETIME);
+    return startChoice(response, started);
   }
 
   @Post("password/verify")
@@ -207,9 +228,9 @@ export class InvitationsController {
   @WithoutConfirmation("accepts an invitation: there is no session yet")
   passwordVerify(@Body() body: unknown, @Req() request: Request, @Res({ passthrough: true }) response: Response) {
     const input = parse(newPasswordAccount, body);
-    const created = this.accounts.finishPasswordInvitation(keptCeremony(request), input, request.ip);
-    endCeremony(response);
-    return openCreated(response, created, this.confirmations);
+    const created = this.accounts.finishPasswordInvitation(choice(request), input, request.ip);
+    endChoice(response);
+    return openCreated(response, created, this.confirmations, confirmedBy(input));
   }
 }
 
@@ -290,8 +311,13 @@ export class SessionController {
   @WithoutConfirmation("signs in: there is no session yet")
   signInWithCode(@Body() body: unknown, @Req() request: Request, @Res({ passthrough: true }) response: Response) {
     const input = parse(z.strictObject({ code: totpCodeText, browserKey: browserKey.optional() }), body);
-    const opened = this.accounts.finishTotpSignIn(keptCeremony(request), input.code, request.ip, input.browserKey);
-    endCeremony(response);
+    const opened = this.accounts.finishTotpSignIn(
+      cookie(request, CEREMONY_COOKIE),
+      input.code,
+      request.ip,
+      input.browserKey,
+    );
+    response.clearCookie(CEREMONY_COOKIE, clearedCookieOptions());
     return openSignedIn(response, opened);
   }
 
@@ -369,6 +395,69 @@ export class AccountController {
     this.accounts.removePasskey(request.account, request.sessionToken, passkeyId, request.ip);
   }
 
+  /** A TOTP secret for the password being chosen; the password it comes with needs the confirmation. */
+  @Post("password/totp")
+  @HttpCode(200)
+  @WithoutConfirmation("shows a TOTP secret, kept only with a password that needs a confirmation")
+  passwordTotp(@Req() request: SignedInRequest, @Res({ passthrough: true }) response: Response) {
+    return startChoice(response, this.accounts.startPasswordTotp(request.account));
+  }
+
+  /** Lets the account sign in with a password, or changes it (docs/adr/0057). */
+  @Put("password")
+  @HttpCode(204)
+  @Confirmed({ unlessRecovering: true })
+  setPassword(
+    @Body() body: unknown,
+    @Req() request: SignedInRequest,
+    @Res({ passthrough: true }) response: Response,
+  ): void {
+    const input = parse(
+      z.strictObject({ password: newPassword, sealed: sealedCopy, code: totpCodeText.optional() }),
+      body,
+    );
+    const session = this.accounts.setPassword(request.account, request.confirmedBy, input, choice(request), request.ip);
+    endChoice(response);
+    giveSession(response, session);
+  }
+
+  @Delete("password")
+  @HttpCode(204)
+  @Confirmed()
+  removePassword(@Req() request: SignedInRequest): void {
+    this.accounts.removePassword(request.account, request.sessionToken, request.ip);
+  }
+
+  /** Starts a TOTP for the account's password, or its move to another phone: the current code confirms the latter. */
+  @Post("totp/options")
+  @HttpCode(200)
+  @Confirmed({ unlessRecovering: true })
+  totpOptions(@Req() request: SignedInRequest, @Res({ passthrough: true }) response: Response) {
+    const started = this.accounts.beginTotp(request.account, request.confirmedBy);
+    return startChoice(response, started);
+  }
+
+  @Post("totp")
+  @HttpCode(204)
+  @Throttle(ATTEMPTS)
+  @WithoutConfirmation("ends what a confirmation started, with a code of the secret it showed")
+  finishTotp(
+    @Body() body: unknown,
+    @Req() request: SignedInRequest,
+    @Res({ passthrough: true }) response: Response,
+  ): void {
+    const { code } = parse(z.strictObject({ code: totpCodeText }), body);
+    this.accounts.finishTotp(request.account, request.sessionToken, choice(request), code, request.ip);
+    endChoice(response);
+  }
+
+  @Delete("totp")
+  @HttpCode(204)
+  @Confirmed()
+  removeTotp(@Req() request: SignedInRequest): void {
+    this.accounts.removeTotp(request.account, request.confirmedBy, request.ip);
+  }
+
   @Post("recovery-codes")
   @HttpCode(200)
   @Confirmed()
@@ -383,7 +472,7 @@ export class AccountsController {
   constructor(@Inject(AccountsService) private readonly accounts: AccountsService) {}
 
   @Get()
-  list(): { accounts: { id: string; name: string; createdAt: string }[] } {
+  list() {
     return { accounts: this.accounts.list() };
   }
 

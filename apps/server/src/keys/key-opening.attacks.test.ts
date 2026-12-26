@@ -36,6 +36,7 @@ const BY_BROWSER = [
 const WITHOUT_PROOF = [
   "POST /api/keys/confirm",
   "POST /api/keys/unlock/options",
+  "POST /api/keys/unlock/password/options",
   "POST /api/keys/unlock/verify",
   "POST /api/session/challenge",
   "POST /api/sign-out",

@@ -94,7 +94,7 @@ async function run(action: () => Promise<void>): Promise<void> {
 function addPasskey(): Promise<void> {
   return run(async () => {
     // Who signed in with a recovery code has lost their passkeys: the server lets them add one for a short while.
-    const token = state.session?.method === "recovery_code" ? undefined : await confirmation();
+    const token = state.session?.method === "recovery_code" ? undefined : await confirmation("passkeyAdded");
     await api.passkeyVerify(await createPasskey(api.passkeyOptions), token);
     added.value = true;
   });
@@ -102,7 +102,7 @@ function addPasskey(): Promise<void> {
 
 function replaceRecoveryCodes(): Promise<void> {
   return run(async () => {
-    recoveryCodes.value = (await api.replaceRecoveryCodes(await confirmation())).recoveryCodes;
+    recoveryCodes.value = (await api.replaceRecoveryCodes(await confirmation("recoveryCodes"))).recoveryCodes;
     codesKept.value = false;
     replaced.value = true;
   });
@@ -110,7 +110,7 @@ function replaceRecoveryCodes(): Promise<void> {
 
 function removePasskey(passkey: PasskeyInfo): Promise<void> {
   return run(async () => {
-    await api.removePasskey(passkey.id, await confirmation());
+    await api.removePasskey(passkey.id, await confirmation("passkeyRemoval"));
     notice.value = "passkeyRemoved";
   });
 }
@@ -133,7 +133,7 @@ function savePassphrase(): Promise<void> {
 
 function removePassphrase(): Promise<void> {
   return run(async () => {
-    await api.removeUnlockMethod("passphrase", await confirmation());
+    await api.removeUnlockMethod("passphrase", await confirmation("passphrase"));
     notice.value = "passphraseRemoved";
   });
 }
@@ -154,7 +154,10 @@ function reset(typed: string): Promise<void> {
         },
       );
     } catch (failure) {
-      if (failure instanceof ApiFailure && failure.code === "prf_unavailable") {
+      if (
+        failure instanceof ApiFailure &&
+        (failure.code === "prf_unavailable" || failure.code === "new_password_needed")
+      ) {
         resetWithPassphrase.value = true;
       }
       throw failure;

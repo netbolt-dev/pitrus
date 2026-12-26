@@ -2,6 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 
 import { ageStreamEncryption, passwordMessage, type PasswordUse, SigningKey } from "@pitrus/core";
 
+import { CONFIRMATION_HEADER } from "../keys/confirmations.js";
 import { passphraseCopy } from "../keys/keys.test-support.js";
 import { type Browser, clock, ORIGIN, SETUP_TOKEN } from "../server.test-support.js";
 import type { PasswordSetup } from "./accounts.service.js";
@@ -92,4 +93,26 @@ export async function signInWith(
 
 export function giveCode(browser: Browser, code: string): Promise<Response> {
   return browser.post("/api/sign-in/password/code", { code }, fromElsewhere());
+}
+
+/** The answer of the password to a confirmation, with a code when given. */
+export async function confirmWith(browser: Browser, password: string, code?: string): Promise<Response> {
+  const started = await browser.post("/api/keys/unlock/password/options", {}, fromElsewhere());
+  if (started.status !== 200) return started;
+  const signature = answerFor(password, (await started.json()) as PasswordOptions, { use: "confirmation" });
+  return browser.post("/api/keys/confirm", { password: { signature, code } }, fromElsewhere());
+}
+
+/** The header of a fresh confirmation by the password, for one change. */
+export async function confirmedWith(
+  browser: Browser,
+  password: string,
+  code?: string,
+): Promise<Record<string, string>> {
+  const response = await confirmWith(browser, password, code);
+  if (response.status !== 200) {
+    throw new Error(`The confirmation answered ${String(response.status)}: ${await response.text()}`);
+  }
+  const { confirmation } = (await response.json()) as { confirmation: string };
+  return { [CONFIRMATION_HEADER]: confirmation };
 }

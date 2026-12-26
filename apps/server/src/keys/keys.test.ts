@@ -373,7 +373,7 @@ describe("passkeys", () => {
     expect(account.passkeys.map((passkey) => passkey.id)).toEqual([firstId]);
 
     const last = await ada.browser.delete(`/api/account/passkeys/${firstId}`, await confirmed(ada));
-    expect(await code(last)).toBe("last_passkey");
+    expect(await code(last)).toBe("last_sign_in_method");
     expect(auditRows().map((row) => row.action)).toContain("passkey_removed");
   });
 });

@@ -37,7 +37,11 @@ const SERVER_CODES = new Set<string>([
   "sign_in_held",
   "name_taken",
   "passkey_not_found",
-  "last_passkey",
+  "last_sign_in_method",
+  "password_missing",
+  "password_signs_in",
+  "totp_needed",
+  "totp_missing",
   "last_unlock_method",
   "account_key_missing",
   "account_key_exists",
@@ -148,7 +152,7 @@ const CONFIRMATION_HEADER = "pitrus-confirmation";
 /** The header of the signature of a browser that remembers the keys (docs/adr/0054). */
 const BROWSER_PROOF_HEADER = "pitrus-browser-proof";
 
-/** The requests that do without that signature: a passkey answers them, or they only take away. */
+/** The requests that do without that signature: a passkey or the password answers them, or they only take away. */
 const UNSIGNED = /^\/api\/(?:keys\/(?:unlock\/|confirm$)|session\/challenge$|sign-|setup|invitations\/)/u;
 
 interface SignedRequest {
@@ -683,11 +687,29 @@ export interface NewPassword {
   readonly verifyingKey: string;
 }
 
+/** A TOTP secret, shown once: as text, and as the address an application reads in a QR code. */
+export interface NewTotp {
+  readonly secret: string;
+  readonly address: string;
+}
+
+/** The ways an account signs in, and confirms (docs/adr/0057): how many passkeys, and a password with its TOTP. */
+export interface WaysIn {
+  readonly passkeys: number;
+  readonly password: boolean;
+  readonly totp: boolean;
+}
+
+/** What a person confirms with: the answer of a passkey, or that of the password, with its code when it has one. */
+export type ConfirmationAnswer =
+  | { readonly credential: AuthenticationResponseJSON }
+  | { readonly password: { readonly signature: string; readonly code?: string | undefined } };
+
 /** What an account created with a password starts from (docs/adr/0057); the TOTP secret is shown once. */
 export interface PasswordSetup {
   readonly accountId: string;
   readonly installationId: string;
-  readonly totp: { readonly secret: string; readonly address: string } | null;
+  readonly totp: NewTotp | null;
 }
 
 /** An account created with a password: with its key, sealed for it, and the code of its TOTP when it has one. */
@@ -719,6 +741,7 @@ export interface PasskeyInfo {
 }
 
 export interface AccountDetails extends AccountRef {
+  readonly waysIn: WaysIn;
   readonly passkeys: PasskeyInfo[];
   readonly recoveryCodesLeft: number;
 }
@@ -753,6 +776,8 @@ export interface Installation {
   readonly keyOpening: KeyOpening;
   /** Whether the session is bound to the browser that remembers the keys. */
   readonly remembered: boolean;
+  /** What this account may confirm with. */
+  readonly waysIn: WaysIn;
   /** The platform Pitrus drives, named on the screens of the platform access only. */
   readonly platform: string;
   readonly rpId: string;
@@ -1007,6 +1032,11 @@ export interface AuditFilters {
   readonly kind?: AuditKind | undefined;
 }
 
+/** An answer as it leaves: a passkey's never carries its PRF output. */
+function withoutPrf(answer: ConfirmationAnswer): ConfirmationAnswer {
+  return "credential" in answer ? { credential: withoutPrfOutput(answer.credential) } : answer;
+}
+
 export const api = {
   status: () => request<Status>("GET", "/api/status"),
   session: () => request<Session>("GET", "/api/session"),
@@ -1165,6 +1195,19 @@ export const api = {
     request<RemovedAccount>("DELETE", `/api/accounts/${encodeURIComponent(id)}`, { name }, confirmation),
   removePasskey: (id: string, confirmation: string) =>
     request<undefined>("DELETE", `/api/account/passkeys/${encodeURIComponent(id)}`, undefined, confirmation),
+  /** A TOTP secret for the password being chosen (docs/adr/0057): kept with it, once a code proves it. */
+  passwordTotp: () => request<NewTotp>("POST", "/api/account/password/totp", {}),
+  /** Sets the password of the account, or changes it, with the copy of the account key it opens. */
+  setPassword: (
+    input: { readonly password: NewPassword; readonly sealed: SealedCopy; readonly code?: string | undefined },
+    confirmation: string | undefined,
+  ) => request<undefined>("PUT", "/api/account/password", input, confirmation),
+  removePassword: (confirmation: string) =>
+    request<undefined>("DELETE", "/api/account/password", undefined, confirmation),
+  totpOptions: (confirmation: string | undefined) =>
+    request<NewTotp>("POST", "/api/account/totp/options", {}, confirmation),
+  totpVerify: (code: string) => request<undefined>("POST", "/api/account/totp", { code }),
+  removeTotp: (confirmation: string) => request<undefined>("DELETE", "/api/account/totp", undefined, confirmation),
   replaceRecoveryCodes: (confirmation: string) =>
     request<{ recoveryCodes: string[] }>("POST", "/api/account/recovery-codes", {}, confirmation),
 
@@ -1172,8 +1215,9 @@ export const api = {
   keys: () => request<KeysOverview>("GET", "/api/keys"),
   createAccountKey: (publicKey: string, copy: NewCopy, confirmation: string) =>
     request<undefined>("POST", "/api/keys/account-key", { publicKey, copy }, confirmation),
-  resetAccountKey: (publicKey: string, copy: NewCopy, confirmation: string) =>
-    request<undefined>("POST", "/api/keys/account-key/reset", { publicKey, copy }, confirmation),
+  /** With `password`, the new key's copy is the one this new password opens. */
+  resetAccountKey: (publicKey: string, copy: NewCopy, password: NewPassword | undefined, confirmation: string) =>
+    request<undefined>("POST", "/api/keys/account-key/reset", { publicKey, copy, password }, confirmation),
   addUnlockMethod: (copy: NewCopy, confirmation: string) =>
     request<undefined>("POST", "/api/keys/unlock-methods", { copy }, confirmation),
   changePassphrase: (sealed: SealedCopy, confirmation: string) =>
@@ -1186,17 +1230,19 @@ export const api = {
       confirmation,
     ),
   unlockOptions: () => request<PublicKeyCredentialRequestOptionsJSON>("POST", "/api/keys/unlock/options", {}),
-  unlockVerify: (credential: AuthenticationResponseJSON, browserKey?: string) =>
-    request<UnlockMaterial>("POST", "/api/keys/unlock/verify", {
-      credential: withoutPrfOutput(credential),
-      browserKey,
-    }),
+  /** The same for the password of the account; `totp`: its code goes with the answer. */
+  unlockPasswordOptions: () =>
+    request<PasswordOptions & { readonly totp: boolean }>("POST", "/api/keys/unlock/password/options", {}),
+  unlockVerify: (answer: ConfirmationAnswer, browserKey?: string) =>
+    request<UnlockMaterial>("POST", "/api/keys/unlock/verify", { ...withoutPrf(answer), browserKey }),
   /** The sealed keys without a passkey, for the browser that remembers them (docs/adr/0054). */
   reopenKeys: () => request<ReopenedKeys>("POST", "/api/keys/reopen", {}),
-  confirm: (credential: AuthenticationResponseJSON) =>
-    request<{ credentialId: string; confirmation: string; expiresAt: string }>("POST", "/api/keys/confirm", {
-      credential: withoutPrfOutput(credential),
-    }),
+  confirm: (answer: ConfirmationAnswer) =>
+    request<{ credentialId: string | null; confirmation: string; expiresAt: string }>(
+      "POST",
+      "/api/keys/confirm",
+      withoutPrf(answer),
+    ),
   createMasterKey: (
     input: { publicKey: string; certificationKey: string; kept: boolean; copies: Record<string, string> },
     confirmation: string,
@@ -1264,7 +1310,7 @@ export const api = {
   setAlertChannel: (value: { format: AlertFormat; url?: string }, confirmation: string) =>
     request<undefined>("PUT", "/api/settings/alert-channel", value, confirmation),
 
-  accounts: () => request<{ accounts: (AccountRef & { createdAt: string })[] }>("GET", "/api/accounts"),
+  accounts: () => request<{ accounts: (AccountRef & { createdAt: string; waysIn: WaysIn })[] }>("GET", "/api/accounts"),
   auditLog: (before?: number) =>
     request<{ entries: AuditEntry[]; next: number | null }>(
       "GET",

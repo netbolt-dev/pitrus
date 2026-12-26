@@ -24,6 +24,7 @@ import { DatabaseModule } from "./database/database.module.js";
 import { InstallationController, KeysController, PlatformKeyController } from "./keys/keys.controller.js";
 import { Confirmations } from "./keys/confirmations.js";
 import { KeyOpeningPolicy } from "./keys/key-opening-policy.js";
+import { InstallationIdentity } from "./keys/installation-identity.js";
 import { KeysService } from "./keys/keys.service.js";
 import { MonitoringController } from "./monitoring/monitoring.controller.js";
 import { defaultMonitoringPorts, MONITORING_PORTS, type MonitoringPorts } from "./monitoring/monitoring.ports.js";
@@ -96,6 +97,7 @@ export class AppModule {
         SignedInGuard,
         AuditLogService,
         Confirmations,
+        InstallationIdentity,
         KeysService,
         PlatformKeyHolder,
         SettingsService,

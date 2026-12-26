@@ -86,7 +86,7 @@ onMounted(async () => {
 async function fileText(): Promise<string> {
   if (text !== undefined) return text;
   const { pair, created } = await keyPair();
-  const codes = visitCodes() ?? (await api.replaceRecoveryCodes(await confirmation())).recoveryCodes;
+  const codes = visitCodes() ?? (await api.replaceRecoveryCodes(await confirmation("recoveryCodes"))).recoveryCodes;
   text = rescueFile(pair, codes, created, {
     intro: t("rescueFile.fileIntro", { address: location.origin }),
     codes: t("rescueFile.fileCodes"),

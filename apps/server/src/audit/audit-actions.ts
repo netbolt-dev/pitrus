@@ -31,6 +31,14 @@ export interface AuditDetailsByAction {
   /** An administrator replaced an account key they could no longer open, and lost their copies of the secrets. */
   account_key_reset: Record<string, never>;
   passphrase_changed: Record<string, never>;
+  /** An administrator may now sign in with a password (docs/adr/0057). */
+  password_set: Record<string, never>;
+  password_changed: Record<string, never>;
+  /** Their password no longer signs in; `keptForBackups`: it stays the passphrase of their keys, which only it opens. */
+  password_removed: { readonly keptForBackups: boolean };
+  /** `replaced`: the application of another phone took over. */
+  totp_turned_on: { readonly replaced: boolean };
+  totp_turned_off: Record<string, never>;
   /**
    * An administrator received the sealed keys, to open them in the browser: after a passkey confirmed, or `remembered`,
    * on the signature of a browser that remembers the account key (docs/adr/0054).
@@ -153,6 +161,11 @@ export const AUDIT_ACTIONS = [
   "unlock_method_removed",
   "account_key_reset",
   "passphrase_changed",
+  "password_set",
+  "password_changed",
+  "password_removed",
+  "totp_turned_on",
+  "totp_turned_off",
   "keys_unlocked",
   "master_key_created",
   "master_key_kept",
@@ -210,6 +223,11 @@ export const AUDIT_KIND_OF = {
   unlock_method_removed: "keys",
   account_key_reset: "keys",
   passphrase_changed: "keys",
+  password_set: "accounts",
+  password_changed: "accounts",
+  password_removed: "accounts",
+  totp_turned_on: "accounts",
+  totp_turned_off: "accounts",
   keys_unlocked: "keys",
   master_key_created: "keys",
   master_key_kept: "keys",

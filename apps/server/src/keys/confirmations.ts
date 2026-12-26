@@ -11,7 +11,7 @@ import { Reflector } from "@nestjs/core";
 
 import { CLOCK, type Clock } from "../clock.js";
 import { ApiError } from "../security/api-error.js";
-import type { SignedInRequest } from "../security/request.js";
+import type { ConfirmedBy, SignedInRequest } from "../security/request.js";
 import { hashToken, newToken } from "../tokens.js";
 
 /** How long a confirmation stays usable: long enough for a passkey prompt or a passphrase, then one request. */
@@ -20,10 +20,11 @@ export const CONFIRMATION_LIFETIME = 5 * 60 * 1000;
 /** The header that carries a confirmation, on every request that changes a key or a setting with a secret. */
 export const CONFIRMATION_HEADER = "pitrus-confirmation";
 
-/** A session opened by a recovery code may add a passkey without a confirmation for this long. */
+/** A session opened by a recovery code may set a new way to sign in without a confirmation for this long. */
 export const RECOVERY_GRACE = 15 * 60 * 1000;
 
 interface Pending {
+  readonly by: ConfirmedBy;
   readonly accountId: string;
   readonly sessionHash: string;
   readonly expiresAt: number;
@@ -31,8 +32,8 @@ interface Pending {
 
 /**
  * Fresh confirmations (docs/adr/0011): a session alone does not change the keys. A passkey of the account answers an
- * account-bound ceremony with user verification, and the server gives back a token that one request may use, from
- * the same session, within a few minutes. Kept in memory: a restart only asks for the passkey again.
+ * account-bound ceremony with user verification, or its password does (docs/adr/0057), and the server gives back a token
+ * that one request may use, from the same session, within a few minutes. Kept in memory: a restart only asks again.
  */
 @Injectable()
 export class Confirmations {
@@ -40,22 +41,22 @@ export class Confirmations {
 
   constructor(@Inject(CLOCK) private readonly clock: Clock) {}
 
-  /** A token for one change, after a passkey of the account confirmed in this session. */
-  issue(accountId: string, sessionToken: string): { confirmation: string; expiresAt: string } {
+  /** A token for one change, after a passkey or the password of the account confirmed in this session. */
+  issue(accountId: string, sessionToken: string, by: ConfirmedBy): { confirmation: string; expiresAt: string } {
     this.prune();
     const token = newToken();
     const expiresAt = this.clock.now().getTime() + CONFIRMATION_LIFETIME;
-    this.#pending.set(hashToken(token), { accountId, sessionHash: hashToken(sessionToken), expiresAt });
+    this.#pending.set(hashToken(token), { by, accountId, sessionHash: hashToken(sessionToken), expiresAt });
     return { confirmation: token, expiresAt: new Date(expiresAt).toISOString() };
   }
 
   /**
-   * Uses up the confirmation the request carries.
+   * Uses up the confirmation the request carries, and says what gave it.
    *
    * @throws {ApiError} `confirmation_required` if it carries none, or one that is unknown, used, expired, or of another
    *   account or session.
    */
-  take(request: SignedInRequest): void {
+  take(request: SignedInRequest): ConfirmedBy {
     const header = request.headers[CONFIRMATION_HEADER];
     const token = typeof header === "string" ? header : undefined;
     const pending = token === undefined ? undefined : this.#pending.get(hashToken(token));
@@ -70,19 +71,18 @@ export class Confirmations {
     ) {
       throw new ApiError("confirmation_required");
     }
+    return pending.by;
   }
 
   /**
    * As {@link take}, but a session opened by a recovery code a short while ago passes without one: the person lost
-   * their passkeys, and adds one.
+   * their ways to sign in, and sets one.
    */
-  takeUnlessRecovering(request: SignedInRequest): void {
+  takeUnlessRecovering(request: SignedInRequest): ConfirmedBy | "recovery_code" {
     const recovering =
       request.account.method === "recovery_code" &&
       this.clock.now().getTime() - Date.parse(request.account.signedInAt) < RECOVERY_GRACE;
-    if (!recovering) {
-      this.take(request);
-    }
+    return recovering ? "recovery_code" : this.take(request);
   }
 
   private prune(): void {
@@ -121,12 +121,11 @@ export class ConfirmationGuard implements CanActivate {
     }
     const carried = request.headers?.[CONFIRMATION_HEADER] !== undefined;
     if (rule?.kind === "confirmed" && rule.byBrowser && request.provenByBrowser === true && !carried) {
-      return true;
-    }
-    if (rule?.kind === "confirmed" && rule.unlessRecovering) {
-      this.confirmations.takeUnlessRecovering(request as SignedInRequest);
+      request.confirmedBy = "browser";
+    } else if (rule?.kind === "confirmed" && rule.unlessRecovering) {
+      request.confirmedBy = this.confirmations.takeUnlessRecovering(request as SignedInRequest);
     } else {
-      this.confirmations.take(request as SignedInRequest);
+      request.confirmedBy = this.confirmations.take(request as SignedInRequest);
     }
     return true;
   }
@@ -136,7 +135,7 @@ export class ConfirmationGuard implements CanActivate {
  * The route changes a key, a sealed copy, a setting with a secret, or who may do so: it needs a fresh confirmation
  * (docs/adr/0011), taken before anything else. With `unlessRecovering`, a session opened by a recovery code a short
  * while ago passes without one. With `byBrowser`, the signature of a browser that remembers the keys confirms in place
- * of the passkey, at the simple level only (docs/adr/0054): for a gesture that deletes nothing and changes neither a key
+ * of the person, at the simple level only (docs/adr/0054): for a gesture that deletes nothing and changes neither a key
  * nor who administers.
  */
 export function Confirmed({ unlessRecovering = false, byBrowser = false } = {}) {

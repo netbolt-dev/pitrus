@@ -1087,8 +1087,9 @@ The tool can read all the data of the databases and replace it: it is treated as
   the account key, creating, keeping or no longer keeping the master key, sealing the platform API key, sharing,
   changing the platform access, the storage or the alert channel), and anything that gives the means to make one
   (replacing the recovery codes, inviting an administrator), requires a confirmation: an assertion with user
-  verification by a passkey of the account, verified by the server, which returns a single-use token valid five minutes
-  for this session. The only exception: adding a passkey within the 15 minutes after a sign-in by recovery code. An
+  verification by a passkey of the account, or the answer of its password with its code (below), verified by the server,
+  which returns a single-use token valid five minutes for this session. The only exception: setting a new way to sign in
+  within the 15 minutes after a sign-in by recovery code. An
   account key created or replaced stays "to be confirmed": nobody else seals a secret to it until an administrator has
   checked its fingerprint with its owner, by voice or in person, and vouches for it by sharing a secret with it. When
   Pitrus keeps the master key, only an administrator who holds it can vouch; otherwise, one who holds the sealed
@@ -1128,8 +1129,11 @@ The tool can read all the data of the databases and replace it: it is treated as
     not the backups, which the password alone protects from a copy of the disk.
   - The code is asked once the password is right, serves once, and the sealed keys leave the server after both. An
     account made with a password comes with its code and its account key in one request.
-  - A password, with its code, confirms wherever a passkey does. Attempts are limited per name as well as per address:
-    after five failures in a row, a wait of 30 seconds that doubles up to 15 minutes, which only a complete sign-in
+  - A password, with its code, confirms wherever a passkey does, in a window that lets the person switch to a passkey
+    when the account has both. Replacing the TOTP or turning it off wants its current code: a passkey does not show that
+    the person still holds the phone. Setting, changing or removing the password closes the other sessions, and a
+    password that no longer signs in stays the passphrase of the keys when nothing else opens them.
+  - Attempts are limited per name as well as per address, sign-ins and confirmations together: after five failures in a row, a wait of 30 seconds that doubles up to 15 minutes, which only a complete sign-in
     clears. A name the server does not know gets the same answers as the others, waits included.
   - The rescue file gives back everything but the platform API key, thanks to the copy of each agent's signing key
     sealed to the master key (below, already built).

@@ -1243,7 +1243,8 @@ export, and a half the server keeps with the session. Neither opens it alone; th
 
 French: _confirmation_. Spanish: _confirmación_.
 
-A fresh assertion by a passkey of the account, verified by the server, which allows one change of the keys or of a
+A fresh assertion by a passkey of the account, or a fresh answer of its password with its code, verified by the server,
+which allows one change of the keys or of a
 setting that carries a secret, for five minutes and in the session that asked. A session alone changes no key. Not to
 be confused with a typed confirmation, which guards a destructive procedure.
 

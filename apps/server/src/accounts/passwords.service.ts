@@ -18,11 +18,14 @@ import { CONFIG } from "../config.module.js";
 import type { Config } from "../config.js";
 import type { Database } from "../database/database.js";
 import { DATABASE } from "../database/database.module.js";
-import { accounts, installation, passwords, totpSecrets } from "../database/schema.js";
-import { KeysService } from "../keys/keys.service.js";
+import { accounts, passwords, totpSecrets } from "../database/schema.js";
+import { InstallationIdentity } from "../keys/installation-identity.js";
 import type { SealedCopy } from "../keys/sealed-forms.js";
 import { ApiError } from "../security/api-error.js";
+import type { ConfirmedBy } from "../security/request.js";
 import { newToken } from "../tokens.js";
+import { CeremoniesService, type StartedCeremony } from "./ceremonies.service.js";
+import { PasswordAttempts } from "./password-attempts.js";
 import { matchingStep } from "./totp.js";
 
 type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
@@ -85,13 +88,15 @@ export class PasswordsService {
     @Inject(DATABASE) private readonly database: Database,
     @Inject(CONFIG) private readonly config: Config,
     @Inject(CLOCK) private readonly clock: Clock,
-    @Inject(KeysService) private readonly keys: KeysService,
+    @Inject(InstallationIdentity) private readonly identity: InstallationIdentity,
+    @Inject(CeremoniesService) private readonly ceremonies: CeremoniesService,
+    @Inject(PasswordAttempts) private readonly attempts: PasswordAttempts,
   ) {}
 
   /** What to answer with, for a name: that of an account or not. */
   options(name: string): PasswordOptions {
     const compared = comparedName(name);
-    const invented = createHmac("sha256", this.nameSecret())
+    const invented = createHmac("sha256", this.identity.nameSecret())
       .update(`pitrus unknown name v1\n${compared}`, "utf8")
       .digest()
       .subarray(0, 16)
@@ -100,7 +105,7 @@ export class PasswordsService {
     const { salt, t, m, p } = known ?? { salt: invented, ...PASSWORD_COSTS };
     return {
       kdf: { name: "argon2id", salt, t, m, p },
-      installationId: this.keys.installationId(),
+      installationId: this.identity.id(),
       challenge: newToken(),
     };
   }
@@ -121,7 +126,7 @@ export class PasswordsService {
     const message = passwordMessage({
       use,
       origin: this.config.origin,
-      installationId: this.keys.installationId(),
+      installationId: this.identity.id(),
       challenge,
     });
     const key = known === undefined ? this.#nobody : parseVerifyingKey(known.verifyingKey);
@@ -138,6 +143,54 @@ export class PasswordsService {
       .where(eq(passwords.accountId, accountId))
       .get();
     return row === undefined ? undefined : { comparedName: row.comparedName, totp: row.totp !== null };
+  }
+
+  // Confirming with the password (docs/adr/0057), wherever a passkey does.
+
+  /** What the browser of a signed-in administrator answers with their password, and whether a code goes with it. */
+  startConfirmation(account: { readonly id: string }): StartedCeremony<PasswordOptions & { readonly totp: boolean }> {
+    const own = this.required(account.id);
+    this.attempts.check(own.comparedName);
+    const options = this.options(own.comparedName);
+    const ceremonyToken = this.ceremonies.start("unlock_password", options.challenge, { accountId: account.id });
+    return { options: { ...options, totp: own.totp }, ceremonyToken };
+  }
+
+  /**
+   * Checks the password, and the code of an account that has a TOTP, given together. A refusal uses the ceremony up,
+   * and counts with the sign-ins of this name; a success clears nothing.
+   */
+  confirm(
+    account: { readonly id: string },
+    ceremonyToken: string | undefined,
+    answer: { readonly signature: string; readonly code?: string | undefined },
+  ): ConfirmedBy {
+    const ceremony = this.ceremonies.take(ceremonyToken, "unlock_password");
+    if (ceremony?.accountId !== account.id) {
+      throw new ApiError("ceremony_expired");
+    }
+    const { comparedName: name, totp } = this.required(account.id);
+    this.attempts.check(name);
+    if (this.verify(name, "confirmation", ceremony.challenge, answer.signature)?.id !== account.id) {
+      this.attempts.fail(name);
+      throw new ApiError("password_refused");
+    }
+    if (!totp) {
+      return "password";
+    }
+    if (answer.code === undefined || !this.acceptCode(account.id, answer.code)) {
+      this.attempts.fail(name);
+      throw new ApiError("totp_refused");
+    }
+    return "password_totp";
+  }
+
+  private required(accountId: string): { readonly comparedName: string; readonly totp: boolean } {
+    const own = this.of(accountId);
+    if (own === undefined) {
+      throw new ApiError("password_missing");
+    }
+    return own;
   }
 
   /** Whether another account signs in with this name: a password needs a name of its own. */
@@ -199,6 +252,11 @@ export class PasswordsService {
       .run();
   }
 
+  /** Forgets the TOTP of an account: its password then signs in alone. */
+  removeTotp(accountId: string): void {
+    this.database.delete(totpSecrets).where(eq(totpSecrets.accountId, accountId)).run();
+  }
+
   /** Whether a code is right and new for this account; a code accepted never is again, nor an earlier one. */
   acceptCode(accountId: string, code: string): boolean {
     return this.database.transaction((tx) => {
@@ -209,19 +267,6 @@ export class PasswordsService {
       }
       tx.update(totpSecrets).set({ lastStep: step }).where(eq(totpSecrets.accountId, accountId)).run();
       return true;
-    });
-  }
-
-  private nameSecret(): string {
-    this.keys.installationId();
-    return this.database.transaction((tx) => {
-      const existing = tx.select({ secret: installation.nameSecret }).from(installation).get()?.secret;
-      if (typeof existing === "string") {
-        return existing;
-      }
-      const secret = newToken();
-      tx.update(installation).set({ nameSecret: secret }).run();
-      return secret;
     });
   }
 }

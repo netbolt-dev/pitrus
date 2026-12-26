@@ -24,7 +24,11 @@ export type ErrorCode =
   | "sign_in_held"
   | "name_taken"
   | "passkey_not_found"
-  | "last_passkey"
+  | "last_sign_in_method"
+  | "password_missing"
+  | "password_signs_in"
+  | "totp_needed"
+  | "totp_missing"
   | "last_unlock_method"
   | "account_key_missing"
   | "account_key_exists"
@@ -143,7 +147,11 @@ const STATUS: Record<ErrorCode, HttpStatus> = {
   sign_in_held: HttpStatus.TOO_MANY_REQUESTS,
   name_taken: HttpStatus.CONFLICT,
   passkey_not_found: HttpStatus.NOT_FOUND,
-  last_passkey: HttpStatus.CONFLICT,
+  last_sign_in_method: HttpStatus.CONFLICT,
+  password_missing: HttpStatus.CONFLICT,
+  password_signs_in: HttpStatus.CONFLICT,
+  totp_needed: HttpStatus.FORBIDDEN,
+  totp_missing: HttpStatus.CONFLICT,
   last_unlock_method: HttpStatus.CONFLICT,
   account_key_missing: HttpStatus.CONFLICT,
   account_key_exists: HttpStatus.CONFLICT,

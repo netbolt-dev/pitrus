@@ -72,7 +72,7 @@ export class SettingsController {
   }
 
   /**
-   * How often Pitrus asks for the keys (docs/adr/0054). Always confirmed by a passkey, so that a stolen session cannot
+   * How often Pitrus asks for the keys (docs/adr/0054). Always confirmed by the person, so that a stolen session cannot
    * lower it. At the strict level, no browser remembers the keys any more: every session bound to one closes, but this
    * one, which goes on as a short one. A shorter duration ends the open ones sooner; a longer one prolongs only this one.
    */
@@ -93,7 +93,8 @@ export class SettingsController {
 
   /** Opens a new session for this browser, bound to it at the simple level when it gave its public key. */
   private bind(request: SignedInRequest, response: Response, browserKey: string | undefined) {
-    const session = this.sessions.renew(request.sessionToken, request.account.id, browserKey);
+    const method = request.confirmedBy === "passkey" ? "passkey" : "password";
+    const session = this.sessions.renew(request.sessionToken, request.account.id, method, browserKey);
     giveSession(response, session);
     return { vaultHalf: session.vaultHalf };
   }

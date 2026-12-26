@@ -160,7 +160,11 @@ async function saveKey(clear: boolean): Promise<void> {
   busy.value = true;
   dialogError.value = undefined;
   try {
-    await api.setAgentStorageKey(agent.id, clear ? null : { accessKeyId, secretAccessKey }, await confirmation());
+    await api.setAgentStorageKey(
+      agent.id,
+      clear ? null : { accessKeyId, secretAccessKey },
+      await confirmation("agent"),
+    );
     keySecret.value?.clear();
     keying.value = undefined;
     confirmWithToast(clear ? t("agents.storageKeyGiven") : t("agents.storageKeySaved"));
@@ -190,7 +194,7 @@ async function save(clear: boolean): Promise<void> {
   busy.value = true;
   dialogError.value = undefined;
   try {
-    await api.setHeartbeat(agent.id, url, await confirmation());
+    await api.setHeartbeat(agent.id, url, await confirmation("agent"));
     address.value?.clear();
     editing.value = undefined;
     confirmWithToast(clear ? t("agents.heartbeatCleared") : t("agents.heartbeatSaved"));

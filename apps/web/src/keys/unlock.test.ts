@@ -2,15 +2,16 @@ import { ageStreamEncryption, type KeyPair } from "@pitrus/core";
 import { startAuthentication } from "@simplewebauthn/browser";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { api, ApiFailure, type Installation, type SealedAccount } from "../api.js";
+import { api, ApiFailure, type Installation, type SealedAccount, type WaysIn } from "../api.js";
 import { state } from "../session.js";
 import { closeInVault, prepareBrowser, setBound, useVaultStore, vaultState } from "./browser-vault.js";
 import { MemoryStore } from "./browser-vault.test-support.js";
+import { answerConfirmation, cancelConfirmation, type ConfirmChoice, confirmPrompt } from "./confirm-prompt.js";
 import { randomBytes, toBase64url, utf8 } from "./encoding.js";
 import { answerPassphrase, cancelPassphrase, passphrasePrompt } from "./passphrase-prompt.js";
 import { makePassword } from "./password.js";
 import { seal } from "./sealing.js";
-import { lightConfirmation, signInWithPasskey, signInWithPassword, unlockKeys } from "./unlock.js";
+import { confirmation, lightConfirmation, signInWithPasskey, signInWithPassword, unlockKeys } from "./unlock.js";
 
 vi.mock("@simplewebauthn/browser", async (load) => ({
   ...(await load<typeof import("@simplewebauthn/browser")>()),
@@ -34,6 +35,7 @@ vi.mock("../api.js", async (load) => ({
     passwordSignInCode: vi.fn(),
     unlockOptions: vi.fn(),
     unlockVerify: vi.fn(),
+    unlockPasswordOptions: vi.fn(),
     confirm: vi.fn(),
     reopenKeys: vi.fn(),
     installation: vi.fn(),
@@ -60,9 +62,11 @@ function passkeyAnswers(output: Uint8Array | undefined): void {
   );
 }
 
-function installation(level: "simple" | "strict"): Installation {
+const PASSKEY_ONLY: WaysIn = { passkeys: 1, password: false, totp: false };
+
+function installation(level: "simple" | "strict", waysIn = PASSKEY_ONLY): Installation {
   const keyOpening = level === "strict" ? { level } : { level, duration: "until_sign_out" as const };
-  return { ...ACCOUNT, keyOpening, remembered: false } as unknown as Installation;
+  return { ...ACCOUNT, keyOpening, remembered: false, waysIn } as unknown as Installation;
 }
 
 /** What a sign-in answers at the simple level, bound to the browser that gave its key. */
@@ -259,5 +263,113 @@ describe("unlocking the keys", () => {
     vi.mocked(api.reopenKeys).mockRejectedValueOnce(new ApiFailure("network"));
     await expect(unlockKeys()).rejects.toEqual(new ApiFailure("network"));
     expect(startAuthentication).not.toHaveBeenCalled();
+  });
+});
+
+describe("confirming, for an account that has a password", () => {
+  const PASSWORD = "seven lanterns over the quay";
+  const BOTH: WaysIn = { passkeys: 1, password: true, totp: true };
+  let withPassword: SealedAccount;
+
+  /** Waits for the window to ask, then answers; `error` is what it says of the answer before. */
+  async function answer(choice: ConfirmChoice, error?: string): Promise<void> {
+    await vi.waitFor(() => {
+      expect(confirmPrompt).toMatchObject({ busy: false, error });
+      expect(confirmPrompt.question).toBeDefined();
+    });
+    answerConfirmation(choice);
+  }
+
+  beforeEach(async () => {
+    vi.stubGlobal("location", { origin: "https://pitrus.example.test" });
+    state.session = { account: { id: "ada", name: "Ada" }, method: "password" };
+    state.installation = installation("strict", BOTH);
+    const made = await makePassword(PASSWORD, utf8(pair.privateKey.reveal()), ACCOUNT);
+    const { salt, t, m, p } = made.password;
+    vi.mocked(api.unlockPasswordOptions).mockImplementation(() =>
+      Promise.resolve({
+        kdf: { name: "argon2id" as const, salt, t, m, p },
+        installationId: ACCOUNT.installationId,
+        challenge: toBase64url(randomBytes(32)),
+        totp: true,
+      }),
+    );
+    withPassword = { ...sealed, credentialId: null, passkeyCopy: null, passphraseCopy: made.sealed };
+  });
+
+  it("opens the keys with the password typed once, after a wrong code and a wrong password", async () => {
+    vi.mocked(api.unlockVerify)
+      .mockRejectedValueOnce(new ApiFailure("password_refused"))
+      .mockRejectedValueOnce(new ApiFailure("totp_refused"))
+      .mockResolvedValue({ ...withPassword, confirmation: "token", vaultHalf: null });
+    const unlocking = unlockKeys("password");
+    await answer({ way: "password", password: "another one entirely", code: "111111" });
+    expect(confirmPrompt.question).toEqual({ subject: "password", passkey: true, totp: true, first: "password" });
+    await answer({ way: "password", password: PASSWORD, code: "222222" }, "wrong_password");
+    await answer({ way: "password", password: PASSWORD, code: "333333" }, "totp_refused");
+    expect((await unlocking).confirmation).toBe("token");
+    expect(confirmPrompt.question).toBeUndefined();
+    expect(passphrasePrompt.open).toBe(false);
+    expect(startAuthentication).not.toHaveBeenCalled();
+    // Each attempt answers a challenge of its own, and none carries the password.
+    expect(api.unlockPasswordOptions).toHaveBeenCalledTimes(3);
+    const sent = vi.mocked(api.unlockVerify).mock.calls.map(([given]) => given);
+    expect(sent.map((given) => ("password" in given ? given.password.code : undefined))).toEqual([
+      "111111",
+      "222222",
+      "333333",
+    ]);
+    expect(JSON.stringify(sent)).not.toContain("lanterns");
+  });
+
+  it("takes a passkey instead, asked again in the window when the person closes the browser's request", async () => {
+    vi.mocked(startAuthentication).mockRejectedValueOnce(
+      Object.assign(new Error("closed"), { name: "NotAllowedError" }),
+    );
+    const confirming = confirmation("storage");
+    await answer({ way: "passkey" });
+    await answer({ way: "passkey" }, "passkey_cancelled");
+    expect(await confirming).toBe("token");
+    expect(api.unlockPasswordOptions).not.toHaveBeenCalled();
+  });
+
+  it("shows first the way that opened the session", async () => {
+    state.session = { account: { id: "ada", name: "Ada" }, method: "passkey" };
+    const confirming = confirmation();
+    await answer({ way: "passkey" });
+    expect(confirmPrompt.question).toMatchObject({ first: "passkey" });
+    await confirming;
+  });
+
+  it("offers no passkey to change the TOTP, which only its code may, nor to an account without one", async () => {
+    const changing = confirmation("totp", { withCode: true });
+    await vi.waitFor(() => {
+      expect(confirmPrompt.question).toMatchObject({ passkey: false, totp: true, first: "password" });
+    });
+    cancelConfirmation();
+    await expect(changing).rejects.toMatchObject({ code: "unlock_cancelled" });
+
+    state.installation = installation("strict", { passkeys: 0, password: true, totp: false });
+    const confirming = confirmation();
+    await vi.waitFor(() => {
+      expect(confirmPrompt.question).toMatchObject({ passkey: false, totp: false });
+    });
+    cancelConfirmation();
+    await expect(confirming).rejects.toMatchObject({ code: "unlock_cancelled" });
+  });
+
+  it("closes the window on a failure another answer would not mend", async () => {
+    vi.mocked(api.confirm).mockRejectedValue(new ApiFailure("session_ended"));
+    const confirming = confirmation();
+    await answer({ way: "password", password: PASSWORD, code: "111111" });
+    await expect(confirming).rejects.toMatchObject({ code: "session_ended" });
+    expect(confirmPrompt.question).toBeUndefined();
+  });
+
+  it("never opens the window for an account with passkeys only", async () => {
+    state.installation = installation("strict");
+    expect(await confirmation("storage")).toBe("token");
+    expect(confirmPrompt.question).toBeUndefined();
+    expect(startAuthentication).toHaveBeenCalledOnce();
   });
 });
