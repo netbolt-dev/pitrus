@@ -120,6 +120,14 @@ export class TestEngine extends FakeEngine {
   /** Whether the reading of the log held never answers, as a database that hangs. */
   retainedLogHangs = false;
 
+  /** How many times the agent asked whether the database answers. */
+  readyAsked = 0;
+
+  override ready(access: DatabaseAccess): Promise<boolean> {
+    this.readyAsked++;
+    return super.ready(access);
+  }
+
   override async clearLostLog(access: DatabaseAccess): Promise<void> {
     if (this.clearFails) throw new Error("The database does not answer.");
     await super.clearLostLog(access);

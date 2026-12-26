@@ -1,6 +1,5 @@
 import { readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { setTimeout as sleep } from "node:timers/promises";
 
 import { afterEach, describe, expect, it, onTestFailed } from "vitest";
 
@@ -94,6 +93,15 @@ async function backedUp(test: Installation, chains = 1): Promise<void> {
     },
     `${String(chains)} chains with a full backup`,
   );
+}
+
+/**
+ * Waits until the agent has asked twice more whether the database, which is down, answers: by the second question, it
+ * has acted on the answer to the first, asked after this call.
+ */
+async function askedAgain(test: Installation): Promise<void> {
+  const asked = test.engine.readyAsked;
+  await eventually(() => test.engine.readyAsked >= asked + 2, "the agent to ask again whether the database answers");
 }
 
 function secretsIn(lines: readonly string[]): string[] {
@@ -231,13 +239,13 @@ describe("the agent", { timeout: 20_000 }, () => {
     const test = await setUp();
     test.database.up = false;
     test.start();
-    await new Promise((resolve) => setTimeout(resolve, 150));
+    await askedAgain(test);
     test.database.up = true;
     await backedUp(test);
     await restorable(test, await test.write(6));
     test.database.up = false;
     test.database.wake();
-    await new Promise((resolve) => setTimeout(resolve, 150));
+    await askedAgain(test);
     test.database.up = true;
     await restorable(test, await test.write(9));
     expect(test.calls.alerts).toEqual([]);
@@ -259,9 +267,10 @@ describe("the agent", { timeout: 20_000 }, () => {
     // A database out of reach from the start alerts once the startup grace is over: 30 seconds by its settings.
     const settings = test.settings({}, { PITRUS_DELAY_STARTUP_GRACE: "30s" });
     test.start(settings, {}, () => new Date(at), ["startupGrace"]);
-    await sleep(200);
+    // The grace counts from the first question: the clock moves only after it, however late the agent starts.
+    await askedAgain(test);
     at += 29_000;
-    await sleep(200);
+    await askedAgain(test);
     expect(test.calls.alerts).toEqual([]);
     at += 2_000;
     await eventually(() => test.calls.alerts.length > 0, "an alert");
@@ -510,6 +519,9 @@ describe("the agent", { timeout: 20_000 }, () => {
     test.storage.failingKeys = /\/backup-0$/u;
     test.start(undefined, { uploadLagWarning: 100, failureAlertAfter: 60_000 });
     await test.write(3);
+    // The log waits from when the agent holds it, however late it starts: six times the delay pass from there.
+    const outbox = join(test.dataPath, "databases", "db-1", "outbox");
+    await eventually(async () => (await readdir(outbox)).length > 0, "log kept in the outbox");
     await new Promise((resolve) => setTimeout(resolve, 600));
     expect(test.calls.alerts.filter((alert) => alert.kind === "upload-lag")).toEqual([]);
     test.storage.failingKeys = undefined;
