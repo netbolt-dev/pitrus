@@ -96,6 +96,13 @@ The address of the panel, the storage endpoint and the address of the alert chan
 and at each connection the server opens to them
 ([ADR 0028](adr/0028-check-every-outbound-address-of-the-server.md)).
 
+**Decided on 2026-12-26, not built yet** ([ADR 0057](adr/0057-let-each-person-choose-how-they-sign-in.md)): the first
+visit becomes five steps, each saved when it ends and each saying what it is for, when it serves and whether it is
+mandatory: your account, the storage, the platform, the rescue file, and the alerts, the only optional one. The account
+step asks how the person wants to sign in (section 6). How often Pitrus asks for the keys, and whether it keeps the
+master key, move to the settings, with the advised choice until then. Until it ships, points 2 to 5 above say what
+Pitrus does.
+
 ### 3.2 Protecting a database
 
 1. The tool lists the PostgreSQL databases its key can see (project, environment, server). A database the dedicated
@@ -1106,6 +1113,19 @@ The tool can read all the data of the databases and replace it: it is treated as
   - The price, which the screens say: whoever uses the computer left open can restore, and copy the keys if they know
     how; whoever controls the server of the interface takes the keys at the next visit of a page rather than at the next
     gesture.
+- **The way to sign in, at each person's choice** ([ADR 0057](adr/0057-let-each-person-choose-how-they-sign-in.md),
+  decided on 2026-12-26, **not built yet**: until it ships, a passkey is the only way in):
+  - A passkey, advised; a password and a TOTP code; or a password alone, shown as weak. Each administrator chooses for
+    their own account, whose protection is that of its weakest way in. An account keeps at least one.
+  - The password is the passphrase of the account: it signs in and opens the keys. It never leaves the browser, which
+    derives from it (Argon2id, then HKDF) the key that opens the sealed copy and an Ed25519 key that answers the
+    server's challenge. The server keeps the salt, the costs and the verifying key, and cannot reset the password.
+  - The TOTP secret stays readable in the tool data, since the server checks the codes: the code protects the sign-in,
+    not the backups, which the password alone protects from a copy of the disk.
+  - A password, with its code, confirms wherever a passkey does. Attempts are limited per name as well as per address,
+    and a name the server does not know gets the same answers as the others.
+  - The rescue file gives back everything but the platform API key: each agent's signing key is also sealed to the
+    master key, a copy that serves only to recover an account.
 - **An administrator's departure**: another administrator removes their account, with a confirmation and the account's
   name typed; the last administrator is never removed. The removal deletes their sealed copies and passkeys, closes
   their sessions and is recorded in the audit log. What they could see stays seen, and the screen then says what to do:
@@ -1530,8 +1550,11 @@ The tool can read all the data of the databases and replace it: it is treated as
     client with the address it sees. A service that joins `dokploy-network` can take the alias `dokploy-traefik` and
     pass for the proxy: Pitrus trusts whoever can deploy on its Dokploy, and that false proxy changes only the address
     of its own requests, which opens nothing.
-  - Set aside: a password with a second factor (a TOTP code can be phished, and passwords must be stored and reset);
-    sign-in through an OpenID Connect provider, to look at again after v1.
+  - Set aside at first: a password with a second factor (a TOTP code can be phished, and passwords must be stored and
+    reset). Taken up again on 2026-12-26 ([ADR 0057](adr/0057-let-each-person-choose-how-they-sign-in.md), not built
+    yet): each account chooses between a passkey, advised, a password with a TOTP code, and a password alone. The server
+    stores no password and resets none. Set aside then: a code by email, which asks for a mail server first.
+  - Set aside: sign-in through an OpenID Connect provider, to look at again after v1.
 - **Stream encryption** (section 4.6, [ADR 0002](adr/0002-encrypt-streams-with-the-age-library.md)): the
   `age-encryption` library encrypts and decrypts everywhere, in the agent, the jobs and the interface, as streams and
   in bounded memory; the tests check that it and the age binary read each other's files. For backups and the log,

@@ -83,3 +83,18 @@ Step S22 lifts the limit on `X-Forwarded-For` and changes what a refused start d
   `dokploy-traefik`, so that no other peer of `dokploy-network` sets the address of a client (ADR 0039).
 - A server whose settings are refused, such as the generated domain over plain HTTP, no longer exits: it keeps
   listening, opens no tool data, and serves a page that says which setting to change and how (ADR 0038).
+
+## Amendment of 2026-12-26: a passkey is advised, no longer the only way in
+
+[ADR 0057](0057-let-each-person-choose-how-they-sign-in.md) lets each account choose between a passkey, a password with
+a TOTP code, and a password alone. It takes up again two alternatives this record set aside:
+
+- **a password with a second factor**: the password never leaves the browser, which answers the server's challenge with
+  a key derived from it; the tool data holds that key's public half, and the TOTP secret;
+- **a name before the sign-in**, for an account with a password only: the server answers the same thing for a name it
+  does not know. A passkey still asks for no name.
+
+A copy of the tool data still signs in to nothing by itself, but the password of an account can be guessed from it, one
+run of Argon2id for each guess. The recovery codes are made with the rescue file, no longer with the account. After a
+sign-in with a recovery code, a password or a TOTP may be set within the 15 minutes, as a passkey may. Sessions, HTTPS,
+the setup token and the invitations do not change.

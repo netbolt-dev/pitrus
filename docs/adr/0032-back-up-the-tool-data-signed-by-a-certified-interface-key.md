@@ -268,3 +268,10 @@ gives the size of the last copy. It never holds a secret, a key or an object's n
 neutral word for a failure and a size. A replaced master key and a restore of the tool data empty it, since the copies
 it tells of are no longer those the installation can open. The journal is not in the copies themselves: a restored
 installation starts a new one.
+
+## Amendment of 2026-12-26: what a restore brings back of the ways in
+
+With [ADR 0057](0057-let-each-person-choose-how-they-sign-in.md), a restore also brings back the passwords and the TOTP
+secrets, which do not depend on the address of the interface: on another address, an account with a password signs in as
+before, and only the passkeys are made again. The agents' signing keys sealed to the master key come back too. A sign-in
+with a password makes no copy, like a sign-in with a passkey.

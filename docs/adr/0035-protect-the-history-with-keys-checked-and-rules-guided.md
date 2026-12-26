@@ -235,3 +235,10 @@ exact path, of what it deletes, and, when several databases lose backups, by eac
 - The dialog opens only when Pitrus deletes: lifecycle rules and nothing deleted never ask for it.
 - The tool backups follow their own retention (ADR 0032), which no change of these settings shortens: they are not in
   the preview, and never named.
+
+## Amendment of 2026-12-26: an object written when the storage is saved
+
+[ADR 0057](0057-let-each-person-choose-how-they-sign-in.md) has the server write a small object at one fixed name, then
+read it back, before it saves a new place or a new key of the storage: a first visit must not end on a storage that
+refuses the backups. The object stays, since a key that only writes cannot delete it. The check of the rights this
+record describes, run every day, still writes nothing.

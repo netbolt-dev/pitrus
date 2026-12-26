@@ -56,3 +56,10 @@ One more choice left to the person: how often Pitrus asks for the keys
 ([ADR 0054](0054-open-the-keys-at-the-sign-in-or-at-each-gesture.md)). At the simple level, the sealed key is opened by the
 browser that remembers the account key, without a new passkey, and handed over as before: in memory only, 15 minutes at
 most. No permanent key of the platform reaches the server at either level.
+
+## Amendment of 2026-12-26
+
+One more choice left to the person: how they sign in, with a passkey, a password and a TOTP code, or a password alone
+([ADR 0057](0057-let-each-person-choose-how-they-sign-in.md)). Pitrus shows what each one protects from, and advises the
+passkey. Keeping the master key sealed is no longer asked at the first visit: it is the default, changed in the
+settings.
