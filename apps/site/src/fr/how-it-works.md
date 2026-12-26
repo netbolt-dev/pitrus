@@ -1,5 +1,5 @@
 ---
-sourceHash: 86ebcc92a6fd960f
+sourceHash: 69adf5d9a7700665
 description: Comment Pitrus protège une base PostgreSQL de Dokploy, la sauvegarde dans votre bucket, la restaure à une minute à côté d'elle, et ce qu'il coûte au serveur.
 outline: 2
 ---
@@ -185,9 +185,9 @@ canaux d'alerte, et l'agent à ses bases, à votre bucket, à vos canaux d'alert
 
 ### Comment une version est-elle testée ? {#how-is-a-release-tested}
 
-Avant chaque version, les essais jouent les parcours utilisateur sur un Dokploy de test : Pitrus installé depuis son
-modèle, les cinq versions de PostgreSQL protégées, chacune restaurée à une minute et ses lignes comptées, une recopie
-et un pointage, suivis chacun d'une nouvelle restauration, et une alerte envoyée
-([ADR 0041](repo:docs/adr/0041-prove-each-release-by-the-user-journeys-on-a-test-dokploy.md)).
+Avant une version qui change ce que traverse une sauvegarde ou une restauration, un essai joue les parcours utilisateur
+sur un Dokploy de test : Pitrus installé depuis son modèle, les cinq versions de PostgreSQL protégées, chacune restaurée
+à une minute et ses lignes comptées. Les bascules, une alerte et le retour avec le fichier de secours sont joués quand
+une version les change ([ADR 0041](repo:docs/adr/0041-prove-each-release-by-the-user-journeys-on-a-test-dokploy.md)).
 Trois essais restent à faire : un redémarrage de tout le serveur, ses bases et son agent avec lui ; les passkeys hors
 de Chromium (Safari, Firefox, téléphones) ; et les règles d'expiration du guide, sur un bucket hébergé.

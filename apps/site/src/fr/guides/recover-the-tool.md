@@ -1,5 +1,5 @@
 ---
-sourceHash: ebfea3c85f6d5d79
+sourceHash: 55692485585ea3c1
 ---
 
 # Remettre Pitrus en place depuis ses sauvegardes de l'outil {#recover-pitrus-from-its-tool-backups}
@@ -9,14 +9,40 @@ aussi : des copies des propres données de l'interface, faites chaque jour, apr
 mise à jour ([ADR 0032](../adr/0032-back-up-the-tool-data-signed-by-a-certified-interface-key.md)). Une nouvelle
 installation récupère tout cela avec deux choses seulement : le fichier de secours et le bucket.
 
-Ce que contient une sauvegarde de l'outil : les comptes, leurs passkeys et leurs codes de secours, les clés de compte
-et leurs copies scellées, la clé maîtresse, la clé de la plateforme et les clés de signature des agents scellées pour
-les administrateurs, les réglages (stockage, canal d'alerte, accès à la plateforme), le registre des agents et des
-bases protégées avec l'adresse du signe de vie de chaque agent, les gestes et où en est chacun, ce que la surveillance
-garde entre deux tours, et le journal des actions.
+Ce que contient une sauvegarde de l'outil : les comptes, leurs passkeys, leurs mots de passe (jamais en clair) et leurs
+codes de secours, les clés de compte et leurs copies scellées, la clé maîtresse, la clé de la plateforme et les clés de
+signature des agents scellées pour les administrateurs, les réglages (stockage, canal d'alerte, accès à la plateforme),
+le registre des agents et des bases protégées avec l'adresse du signe de vie de chaque agent, les gestes et où en est
+chacun, ce que la surveillance garde entre deux tours, et le journal des actions.
 
 Cette page couvre trois cas : un serveur perdu mais que personne n'a lu (un disque en panne, un serveur supprimé), un
-serveur que quelqu'un d'autre a pu lire (une compromission), et le retour en arrière d'une mise à jour.
+serveur que quelqu'un d'autre a pu lire (une compromission), et le retour en arrière d'une mise à jour. Si le serveur
+tourne et que vous seul ne pouvez plus entrer, commencez par la section suivante : il n'y a rien à restaurer.
+
+## Vous n'arrivez plus à vous connecter {#you-cannot-sign-in-any-more}
+
+Sur la page de connexion, cliquez sur **Je n'arrive pas à me connecter**. Elle dit ce que demande chaque perte :
+
+| Vous avez perdu                          | Il vous faut                                                               |
+| ---------------------------------------- | -------------------------------------------------------------------------- |
+| Votre téléphone ou votre ordinateur      | Un autre appareil qui a votre passkey, ou le fichier de secours            |
+| Votre mot de passe                       | Le fichier de secours                                                      |
+| Le fichier de secours                    | Votre connexion habituelle : créez un nouveau fichier dans **Sécurité**    |
+| Votre connexion et le fichier de secours | Un autre administrateur, qui retire votre compte et vous invite de nouveau |
+
+Avec le fichier de secours :
+
+1. Cliquez sur **Utiliser mon fichier de secours**, et donnez le fichier. Il est lu dans votre navigateur : seuls ses
+   codes partent vers Pitrus, jamais sa clé. Le premier code encore valable vous connecte, et ne sert plus ensuite.
+2. **Choisissez votre nouvelle connexion**, dans les 15 minutes : une passkey, ou un mot de passe. Pitrus ne demande
+   rien d'autre entre-temps. La clé du fichier rouvre vos copies avec elle, et rend les clés de signature des agents.
+3. **Vous avez de nouveau accès** liste ce qu'il reste à faire : retirer le moyen d'entrer que vous avez perdu, car une
+   passkey ouvre toujours Pitrus à qui déverrouille l'appareil ; recréer la clé d'API de Dokploy, qui n'est pas dans le
+   fichier ; et créer un nouveau fichier de secours si quelqu'un a pu voir celui-ci.
+
+Les sauvegardes ne se sont jamais arrêtées pendant ce temps. Si vous n'avez que des codes, ou un fichier imprimé,
+cliquez sur **Je n'ai que mes codes, ou un fichier imprimé** : ils vous connectent, et un autre administrateur, ou la
+clé du fichier, rouvre les copies.
 
 ## Avant de commencer : le serveur perdu a-t-il été lu ? {#before-you-start-was-the-lost-server-read}
 
@@ -67,7 +93,8 @@ nouvelle clé avec la clé maîtresse, ce qui relance ses sauvegardes.
   ancienne.
 - **La même adresse pour l'interface, si vous le pouvez** : le même `PITRUS_ORIGIN` (l'adresse qu'ouvre le
   navigateur) et le même `PITRUS_RP_ID` (le domaine auquel les passkeys sont liées). À la même adresse, chacun se
-  connecte comme avant ; à une autre, chaque passkey doit être enregistrée de nouveau (voir plus bas).
+  connecte comme avant ; à une autre, les mots de passe marchent toujours, et chaque passkey doit être enregistrée de
+  nouveau (voir plus bas).
 
 ## Les étapes {#the-steps}
 
@@ -77,8 +104,8 @@ nouvelle clé avec la clé maîtresse, ce qui relance ses sauvegardes.
    que celui qui a été perdu si vous le pouvez, et le nouveau jeton d'installation que génère le modèle
    (`PITRUS_SETUP_TOKEN`). Les [variables d'environnement](install.md#environment-variables-of-the-service) décrivent
    chacune d'elles. Ne créez pas le premier compte.
-2. **Ouvrez-le.** Sur une installation sans compte, la première visite propose de créer le premier compte, ou de
-   restaurer Pitrus depuis ses sauvegardes de l'outil : cliquez sur **Restaurez Pitrus depuis ses sauvegardes**.
+2. **Ouvrez-le.** Sur une installation sans compte, la première page de la visite propose aussi de reprendre un
+   Pitrus que vous aviez : cliquez sur **J'avais déjà Pitrus, je veux le récupérer**.
 3. **Saisissez le jeton d'installation, le stockage et la clé maîtresse.** La page dérive la clé de certification de
    la clé maîtresse et n'envoie au serveur que cette clé publique ; le serveur liste les sauvegardes de l'outil que la
    clé maîtresse a certifiées. La clé maîtresse ne quitte jamais la page.
@@ -106,6 +133,8 @@ nouvelle clé avec la clé maîtresse, ce qui relance ses sauvegardes.
 - **Après une compromission, saisissez les nouveaux secrets** tout de suite, dans les réglages : la nouvelle clé
   d'accès au stockage, et la nouvelle adresse du canal d'alerte. Les réglages sont revenus avec les anciens, qui ne
   fonctionnent plus, ou ne devraient plus fonctionner.
+- **Après une compromission, changez les mots de passe**, et activez de nouveau chaque TOTP, dans **Sécurité** : le
+  disque perdu contient de quoi deviner un mot de passe, et la clé de chaque TOTP. Les passkeys n'ont besoin de rien.
 - **Réglages.** Le stockage, le canal d'alerte et l'accès à la plateforme viennent de la sauvegarde, pas de ce que vous
   avez saisi pour la trouver. Si le nouveau serveur joint le stockage à une autre adresse, changez-la dans les
   réglages.
@@ -152,19 +181,25 @@ range comme une sauvegarde de l'outil du schéma précédent, avant toute autre.
 Ce qui a été fait entre la mise à jour et le retour en arrière ne se trouve pas dans cette sauvegarde, comme après
 toute restauration.
 
+> [!WARNING]
+> Les versions jusqu'à la 1.1.0 ne connaissent que les passkeys. Après un retour à l'une d'elles, les comptes et les
+> mots de passe créés depuis la mise à jour ont disparu, car la sauvegarde est plus ancienne qu'eux : chaque
+> administrateur se connecte avec la passkey qu'il avait avant. Avant de mettre à jour une telle version, gardez cette
+> passkey tant que vous n'êtes pas sûr de ne pas revenir en arrière.
+
 ## Ce qui ne revient pas tel quel {#what-does-not-come-back-as-it-was}
 
 - **Sessions** : toutes fermées. Chacun se reconnecte.
 - **Passkeys, sur une autre adresse.** Une passkey ne répond que sur le domaine pour lequel elle a été enregistrée
   (`PITRUS_RP_ID`). Si l'interface répond désormais sur un autre domaine, chaque administrateur :
-  1. se connecte avec l'un de ses codes de secours, que contient le fichier de secours du premier administrateur ;
-  2. enregistre une nouvelle passkey dans les 15 minutes qui suivent ;
-  3. déverrouille ses clés avec sa phrase de passe. Un administrateur sans phrase de passe remplace sa clé de compte,
-     puis un autre administrateur lui partage de nouveau les clés, ou cet administrateur fournit de nouveau le fichier
-     de secours.
+  1. se connecte avec son mot de passe s'il en a un, ou retrouve l'accès avec le fichier de secours ou ses codes de
+     secours, comme [plus haut](#you-cannot-sign-in-any-more) ;
+  2. enregistre une nouvelle passkey, et retire l'ancienne ;
+  3. avec des codes de secours seulement, se fait rouvrir les copies par un autre administrateur, ou donne le fichier de
+     secours.
 - **Ce qui a changé après la sauvegarde.** Une sauvegarde suit chaque changement d'environ une minute, si bien que peu
-  de choses sont perdues, mais tout ce qui a été fait après la sauvegarde choisie n'y est pas : une phrase de passe
-  changée depuis n'ouvre rien (la précédente, si), un administrateur invité depuis doit être invité de nouveau, et un
+  de choses sont perdues, mais tout ce qui a été fait après la sauvegarde choisie n'y est pas : un mot de passe
+  changé depuis n'ouvre rien (le précédent, si), un administrateur invité depuis doit être invité de nouveau, et un
   code de secours utilisé depuis fonctionne une fois de plus.
 - **Agents installés et bases protégées après la sauvegarde.** Le registre ne les connaît pas, et la clé de signature
   d'un tel agent, scellée après la sauvegarde, est perdue : aucun administrateur ne peut le redéployer. Il continue de
@@ -174,8 +209,8 @@ toute restauration.
 - **Un geste terminé après la sauvegarde** revient tel qu'il était dans la sauvegarde : interrompu, ou pas encore
   lancé. Reprenez-le : chaque étape trouve son travail fait et passe à la suivante.
 - **Ce qui ne vivait qu'en mémoire** : la clé d'API de la plateforme et les clés de signature remises pour un geste,
-  l'étape du mode à la main qui vous attendait, et les confirmations par passkey. Remettez de nouveau les clés pour
-  reprendre un geste.
+  l'étape du mode à la main qui vous attendait, et les confirmations de votre connexion. Remettez de nouveau les clés
+  pour reprendre un geste.
 
 ## Lire une sauvegarde de l'outil à la main {#reading-a-tool-backup-by-hand}
 

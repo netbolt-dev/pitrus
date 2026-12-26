@@ -66,8 +66,8 @@ Pitrus installs it with the protection: there is nothing to do.
 the Healthchecks kind). The agent calls it at regular intervals, and that service warns you when the calls stop, even if
 the whole server is down with Pitrus. It is a secret: Pitrus never shows it again. You can set it later in **Agents**.
 
-The agent's signing key is made in your browser, certified with the master key, and sealed for every administrator: the
-server never sees it in clear.
+The agent's signing key is made in your browser, certified with the master key, and sealed for every administrator, and
+to the master key, so that the rescue file gives it back: the server never sees it in clear.
 
 ## 4. Protect the database
 
@@ -83,8 +83,8 @@ That click starts everything. The page **Installing an agent** follows its steps
 checked**, **Start-up settings written**, **Database restarted**, **Settings checked after the restart**,
 **Replication account created**, **Agent's settings updated**, **Agent follows the database**. At the simple level, one
 follows the other by itself. At the strict level (see
-[how often Pitrus asks for your keys](install.md#7-choose-how-often-pitrus-asks-for-your-keys)), click **Protect the
-database** between the two, and your passkey confirms it. The restart you agreed to is not asked for again, unless you
+[how often Pitrus asks for your sign-in](install.md#choose-how-often-pitrus-asks-for-your-sign-in)), click **Protect the
+database** between the two, and your sign-in confirms it. The restart you agreed to is not asked for again, unless you
 left the page: the procedure then waits, at **Waiting for your agreement**, for you to tick **I agree** and click
 **Resume**.
 

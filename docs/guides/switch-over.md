@@ -31,7 +31,7 @@ interruption, the button is **Resume**. The page then follows the progress by it
 ### 1. Check
 
 **Copy back** first runs a check, **Checking a copy back**: a job reads both databases and changes nothing (it asks
-for no passkey). Its page then shows **What the check found**:
+for no confirmation). Its page then shows **What the check found**:
 
 - **Databases copied back**: each database of the original, with its size in the restored database and in the
   original now. The copy back replaces the content of every database of the original's instance.
@@ -61,8 +61,8 @@ the clients still connected, the size written into the original, that the databa
 (an interrupted copy back leaves some replaced until you resume it), and, when the copy back writes more log than the
 original keeps for the agent, the gap in the protection until the full backup that follows it ends.
 
-Click **Copy back into …**, type the name of the **original** to confirm, click **Copy back**, and confirm with your
-passkey.
+Click **Copy back into …**, type the name of the **original** to confirm, click **Copy back**, and confirm it is
+you, with your usual sign-in.
 
 ### 3. Follow the copy back
 
@@ -122,8 +122,8 @@ longer backed up, the settings the restored database takes back from the origina
 jobs), those that stay left out for good, each with its remedy, and that the restored database cannot be restored to a
 minute until its first full backup ends.
 
-Click **Point the applications…**, type the name of the **original** to confirm, click **Repoint**, and confirm with
-your passkey.
+Click **Point the applications…**, type the name of the **original** to confirm, click **Repoint**, and confirm it is
+you, with your usual sign-in.
 
 ### 3. Follow the repoint
 

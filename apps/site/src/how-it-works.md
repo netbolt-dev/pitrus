@@ -174,8 +174,9 @@ agent to its databases, your bucket, your alert channels and the heartbeat's add
 
 ### How is a release tested?
 
-Before each release, the trials play the user journeys on a test Dokploy: Pitrus installed from its template, the five
-versions of PostgreSQL protected, each restored to a minute and its rows counted, a copy back and a repoint each
-followed by a new restore, and an alert sent ([ADR 0041](repo:docs/adr/0041-prove-each-release-by-the-user-journeys-on-a-test-dokploy.md)).
-Three trials are still open: a restart of the whole server, its databases and agent with it; passkeys outside
-Chromium (Safari, Firefox, phones); and the lifecycle rules of the guide, on a hosted bucket.
+Before a release that changes what a backup or a restore goes through, a trial plays the user journeys on a test
+Dokploy: Pitrus installed from its template, the five versions of PostgreSQL protected, each restored to a minute and
+its rows counted. The switchovers, an alert and the way back with the rescue file are played when a release changes them
+([ADR 0041](repo:docs/adr/0041-prove-each-release-by-the-user-journeys-on-a-test-dokploy.md)). Three trials are still
+open: a restart of the whole server, its databases and agent with it; passkeys outside Chromium (Safari, Firefox,
+phones); and the lifecycle rules of the guide, on a hosted bucket.

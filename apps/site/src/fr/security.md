@@ -1,5 +1,5 @@
 ---
-sourceHash: 4be7ace098726a2c
+sourceHash: 282f3cae59a61f37
 description: Comment Pitrus protège les sauvegardes de vos bases PostgreSQL, ce contre quoi il ne protège pas, comment signaler une vulnérabilité et vérifier une version.
 ---
 
@@ -24,12 +24,14 @@ pas.
   publié.
 - **Une copie ne peut pas lancer de commande.** Une restauration ne lance jamais une commande qu'apporte une copie : la
   base restaurée ne prend ses réglages de démarrage que de Dokploy.
-- **Connexion par passkey**, en HTTPS, ou avec l'un des codes de secours que reçoit chaque administrateur, chacun
-  utilisable une fois. Tout changement des clés ou d'un réglage secret redemande votre passkey, même pendant une
-  session ouverte.
-- **Simple ou strict, à votre choix.** Au niveau simple, se connecter ouvre vos clés, et votre navigateur s'en souvient un
-  temps. Au niveau strict, votre passkey est demandée à chaque geste. Le
-  [modèle de sécurité](/guides/security-model#simple-or-strict) dit ce qu'un voleur pourrait faire à chacun.
+- **La connexion que vous choisissez**, en HTTPS : une passkey, que Pitrus conseille, ou un mot de passe, avec ou sans
+  code TOTP. Chaque choix montre de quoi il protège. Votre mot de passe ne quitte jamais votre navigateur. Tout
+  changement des clés ou d'un réglage secret redemande votre connexion, même pendant une session ouverte.
+- **Un seul fichier de secours** vous reconnecte et rouvre vos copies si vous perdez tout le reste : gardez-le loin du
+  serveur.
+- **Simple ou strict, à votre choix.** Au niveau simple, se connecter ouvre vos clés, et votre navigateur s'en souvient
+  un temps. Au niveau strict, votre connexion est redemandée à chaque restauration et à chaque protection. Le [modèle de
+  sécurité](/guides/security-model#simple-or-strict) dit ce qu'un voleur pourrait faire à chacun.
 - **L'historique dans le bucket.** Laissez des règles d'expiration du bucket supprimer les anciennes copies, et
   donnez à Pitrus des clés qui ne peuvent pas supprimer : Pitrus donne les règles et la politique d'accès des clés,
   vérifie ce que peut faire la clé du stockage de l'interface, et prévient sur chaque page tant que cette clé peut

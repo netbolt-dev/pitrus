@@ -1,8 +1,8 @@
 # Install Pitrus
 
-This guide installs Pitrus on Dokploy and prepares it to protect databases: the interface, its first account, the
-rescue file, then one page of settings: the access to Dokploy, the storage of the backups, the alert channel, and how
-often Pitrus asks for your keys. Then [protect a database](protect.md).
+This guide installs Pitrus on Dokploy and prepares it to protect databases: the interface, then its first visit, in five
+steps: your account, the storage of the backups, the access to Dokploy, the rescue file, and the alerts. Then
+[protect a database](protect.md).
 
 Pitrus installs the interface alone. The agent of each server is installed later, by the interface, when you protect
 the first database of that server. Pitrus never touches your applications, and puts nothing on a server by hand:
@@ -11,15 +11,15 @@ everything it creates is a service of Dokploy, named `pitrus-…`, which you can
 ## At a glance
 
 You need Dokploy at a supported release, a domain name served over HTTPS, an S3-compatible bucket with versioning on,
-a device with a passkey, and a safe place for the rescue file: see [what you need](#what-you-need). Then:
+and a safe place for the rescue file: see [what you need](#what-you-need). Then:
 
 1. [Create the service](#1-create-the-service-from-the-template) from the template **Pitrus**, and deploy it.
 2. [Serve it over HTTPS](#2-serve-it-over-https) on your domain, and set `PITRUS_ORIGIN` to that address.
-3. [Create the first account](#3-create-the-first-account) with a passkey, and keep the rescue file.
-4. On the page **Your settings**, enter [the key of Dokploy](#4-choose-how-pitrus-reaches-dokploy),
-   [the storage of the backups](#5-enter-the-storage-of-the-backups), [an alert channel](#6-enter-an-alert-channel) if
-   you have one, and choose [how often Pitrus asks for your keys](#7-choose-how-often-pitrus-asks-for-your-keys). One
-   passkey saves it all.
+3. [Create the first account](#3-create-the-first-account), signing in the way you want: a passkey, or a password.
+4. Go through the next steps of the visit: [the storage of the backups](#4-enter-the-storage-of-the-backups),
+   [Dokploy](#5-choose-how-pitrus-reaches-dokploy), [the rescue file](#6-keep-the-rescue-file), then
+   [an alert channel](#7-enter-an-alert-channel) if you have one. Each step is saved as you finish it: close the page
+   when you like, Pitrus goes on from there.
 5. [Protect a database](protect.md).
 
 The [environment variables](#environment-variables-of-the-service) of the service are listed at the end.
@@ -27,13 +27,14 @@ The [environment variables](#environment-variables-of-the-service) of the servic
 ## What you need
 
 - **Dokploy**, at a release Pitrus supports: see [supported Dokploy versions](dokploy-versions.md).
-- **A domain name** for the interface, pointed at the Dokploy server, served over HTTPS. You sign in to Pitrus with
-  passkeys, which work only over HTTPS and on a domain name, never on an IP address. Keep that address afterwards:
-  passkeys belong to it.
+- **A domain name** for the interface, pointed at the Dokploy server, served over HTTPS: what opens your backups is
+  handled in your browser, which allows it only over HTTPS, and passkeys never work on an IP address. Keep that address
+  afterwards: passkeys belong to it.
 - **An S3-compatible bucket** for the backups, with versioning on, and an access key for it (see
-  [the storage](#5-enter-the-storage-of-the-backups)). Keep the bucket away from the servers whose databases Pitrus
+  [the storage](#4-enter-the-storage-of-the-backups)). Keep the bucket away from the servers whose databases Pitrus
   protects.
-- **A device with a passkey**: a phone, a security key, or a password manager that holds passkeys.
+- **A way to sign in**. A passkey is advised: your phone, your computer, a security key or a password manager holds it.
+  Otherwise, a password, with a TOTP application (Google Authenticator, Aegis, or your password manager).
 - **A safe place for the rescue file**, away from the Dokploy server: a password manager, an offline drive, or a
   printed copy in a safe. It holds the master key, without which no backup can be read once the server is lost, by you
   or by anyone.
@@ -92,12 +93,12 @@ Until the catalog lists it, or without the catalog, the same template can be imp
 
 ## 2. Serve it over HTTPS
 
-Open the generated domain. Pitrus does not start on it, and its page, **Pitrus cannot start**, says why: passkeys need
-HTTPS, and the generated domain is served over plain HTTP. Do what the page says.
+Open the generated domain. Pitrus does not start on it, and its page, **Pitrus cannot start**, says why: the sign-in
+needs HTTPS, and the generated domain is served over plain HTTP. Do what the page says.
 
 > [!WARNING]
 > The passkeys you create next belong to the domain name Pitrus is served on. Choose that name now, and keep it:
-> changing it later means signing in with recovery codes and registering every passkey again.
+> changing it later means getting back in with the rescue file and registering every passkey again.
 
 1. In the **Domains** tab of the `pitrus` service, attach your domain name, with HTTPS on and a certificate (Let's
    Encrypt, or your own), still routed to port 3000. Without a domain of your own, edit the generated domain instead:
@@ -117,117 +118,54 @@ says what to change.
 
 ## 3. Create the first account
 
-Open the HTTPS address. Pitrus shows **Create the first account**:
+Open the HTTPS address. **Here is what you are about to set up** shows the five steps, those that are required, and what
+to have at hand. Click **Start**.
+
+At the first step, **Create your account**:
 
 1. **Setup token**: copy the value of `PITRUS_SETUP_TOKEN` from the **Environment** tab of the service.
-2. **Your name**: shown in the audit log and on your passkey.
-3. Click **Create the account with a passkey**, and let your device create the passkey.
+2. **Your name**: shown in the audit log. With a password, you also sign in with it.
+3. **How do you want to sign in?** Each choice shows what it protects from:
 
-If your passkey cannot open keys on this device (it lacks the PRF extension), the page asks for a passphrase in place:
-type one of at least 12 characters twice, and click **Protect my keys with this passphrase**. It opens your keys where
-the passkey cannot. Pitrus cannot recover a lost passphrase.
+   | Your choice           | Protection  | For whom                                                                                                  |
+   | --------------------- | ----------- | --------------------------------------------------------------------------------------------------------- |
+   | **Passkey** (advised) | Very strong | Everyone who has a recent device or a password manager. There is no password to steal.                    |
+   | **Password + TOTP**   | Strong      | Whoever does not want a passkey: a password, then a six-digit code.                                       |
+   | **Password alone**    | Weak        | A trial, or a Pitrus closed to the internet: whoever has the password gets in, and can read your backups. |
 
-Then **Keep your rescue file**: one file, for the day something is lost. It holds:
+4. Click **Create my passkey**, and follow your device. Or choose a password of at least 12 characters, and click **Set
+   up the TOTP**, then scan the QR code with your application and type the six digits it shows.
 
-- your **recovery codes**: each one signs you in once, if you lose your passkey or if the address of Pitrus changes;
-- the **master key**: every backup is encrypted for it, and it reads them if the server is lost.
+The same sign-in opens your backups: there is no other key to remember. Your password never leaves your browser, so
+Pitrus does not know it and cannot reset it: the rescue file is there for that. You can change your mind later, or add a
+second way in, in [the security settings](#sign-in-another-way-or-in-two-ways).
 
-1. Click **Download the rescue file**. The file is `pitrus-rescue-<address>-<fingerprint>.txt`. Put it in your safe
-   place, away from the server.
-2. Tick **I have kept this file off this server**, then click **Continue**. Pitrus certifies this installation for its
-   tool backups with the master key.
+If your passkey signs you in but cannot open your backups where it is stored (it lacks the PRF extension), the page
+**Add a password for your backups** follows: choose one of at least 12 characters, asked for to protect or restore a
+database, never to sign in. Or click **Create the passkey elsewhere**, for instance in the manager of your phone.
 
-> [!CAUTION]
-> Whoever finds the rescue file can sign in and read your backups. Do not keep it on the server, nor in a place others
-> can read. If you leave the page before you click **Continue**, the file opens nothing: Pitrus makes a new master key,
-> and the page gives a new file, with new recovery codes. Throw the first one away.
+## 4. Enter the storage of the backups
 
-**Advanced options**, on that page, shows the public key of the master key, which is not secret, and lets you choose who
-keeps the master key:
+At the second step, **Where to keep your backups?**:
 
-- **Pitrus keeps it sealed** (recommended): a restore needs no file. The server stores the key sealed for each
-  administrator and cannot open it.
-- **I provide the file at each restore**: nothing on the server can open the backups, but each restore and each new
-  agent needs the rescue file. Pitrus asks you to provide the file once now, to show that you kept it.
+- **Address of the storage** (with its scheme, such as `https://s3.example.com`) and **Name of the bucket**: those of
+  your S3-compatible bucket.
+- **Key ID** and **Secret key**: the access key of the interface. The secret is never shown again.
+- **Advanced settings** holds three values you can leave as they are: the **Region**, which Pitrus reads in the address
+  of most providers; the **Folder in the bucket**, `pitrus` by default, so that one bucket can hold several
+  installations (lower-case letters, digits and hyphens, in parts separated by slashes, such as `pitrus/production`);
+  and the **Time kept**, 30 days by default, the span a restore to any minute stays possible.
 
-The last page, **Your settings**, asks for everything the next four sections describe, and saves it all at once with
-**Finish the installation** and one passkey. **Later** skips it: the **Overview** then lists what is left, under **To
-finish setting up**. Each part is also a section of **Settings**, where you change it.
+Click **Check and continue**: Pitrus writes a small trial file in the folder and reads it back, then saves. If it
+refuses, its message names the field, or says what the storage answered.
 
-## 4. Choose how Pitrus reaches Dokploy
+Later, **Settings**, **Storage** holds the same values, and one more, **Name the bucket in the path**: keep it ticked
+for most self-hosted storages (Garage, SeaweedFS, MinIO), and for the providers that take path-style requests; untick it
+for one that only names the bucket in the host (`<bucket>.<endpoint>`).
 
-Protecting a database, restoring it and installing an agent are procedures on Dokploy. Backups and monitoring need no
-key. **Your settings** proposes the sealed key; the others are under **Other ways to give access**, and in **Settings**,
-**Access to Dokploy**:
-
-- **Sealed key**: the API key of Pitrus's account on Dokploy, sealed in your browser for every administrator, and
-  opened by your keys for the time of a procedure. The simplest mode.
-- **Disposable key**: a key you create on that account, with an expiry, for one procedure, and paste then. Pitrus
-  never keeps it.
-- **By hand**: no key. Pitrus shows each step of a procedure, you apply it in Dokploy, and Pitrus follows the progress
-  through the bucket. The screens of each procedure give the instructions, in Dokploy's words.
-
-With a key, Pitrus first needs an account of its own on Dokploy, a **dedicated member** with limited rights (the
-hint of the mode in **Access to Dokploy** says the same):
-
-1. In Dokploy, invite a new member, for Pitrus alone, and create its account from the invitation.
-2. Give it these permissions, and no others: **Access to API/CLI**, **Create Services**, **Delete Services**, and
-   access to the projects and environments that hold the databases to protect (or to those databases alone). It needs
-   no access to Docker, to Traefik files, to SSH keys or to Git providers, and no right on your applications. A member
-   cannot give itself rights: a database created later must be given to it the same way before Pitrus sees it. The
-   databases Pitrus creates (restored copies) are given to it at once.
-3. Signed in as that member, create an API key, with **Enable Rate Limiting** off and **Total Request Limit** empty: a
-   key limited in requests stops a procedure midway. For the disposable mode, give each key an expiry instead, and
-   create it when a procedure asks for it.
-
-Then, in **Your settings**:
-
-1. **Address of the Dokploy panel**: if Pitrus runs on the Dokploy server itself (installed from the template without
-   choosing another server, it does), use the address of the panel inside Dokploy's network, which the field's hint
-   shows:
-
-   ```text
-   http://dokploy:3000
-   ```
-
-   Otherwise, the panel's https address.
-
-2. **API key**: paste the member's key. It is sealed in your browser: the server keeps it without being able to read it.
-   Pitrus does not call Dokploy at that moment: a wrong key shows at the first procedure that uses it.
-
-In **Settings**, **Access to Dokploy**, the address and the key are saved apart: **Save the access**, then **Seal this
-key**. Changing the address or the mode erases the sealed key, and the page says so before you save: a key never goes to
-an address nobody confirmed. If it is the same Dokploy at another address, tick **Keep the same key for this address**,
-and your passkey seals it again for the new one.
-
-A procedure needs the key while it runs: your browser opens the sealed key and hands it over to the server (by itself at
-the simple level, or once your passkey confirmed: see
-[how often Pitrus asks for your keys](#7-choose-how-often-pitrus-asks-for-your-keys)), or you paste a disposable key and
-click **Hand over this key**. The server holds it in memory for 15 minutes at most, for your session only, and **Forget
-it now** drops it sooner.
-
-## 5. Enter the storage of the backups
-
-In **Your settings**, or later in **Settings**, **Storage** (each change of **Settings** asks for your passkey):
-
-- **Endpoint address** (with its scheme, such as `https://s3.example.com`), **Region**, **Bucket**: those of your
-  S3-compatible bucket.
-- **Prefix of this installation**: the folder of the bucket Pitrus writes in, so that one bucket can hold several
-  installations, such as `pitrus` or `pitrus/production`: lower-case letters, digits and hyphens, in parts separated
-  by slashes, without a slash at the start or the end. On the page **Your settings**, it is `pitrus` unless you change
-  it, under **Storage options**, as is the next setting.
-- **Name the bucket in the path** (ticked by default): keep it ticked for most self-hosted storages (Garage,
-  SeaweedFS, MinIO); untick it for a cloud provider that names the bucket in the host (`<bucket>.<endpoint>`), as AWS
-  S3 and most providers do. If unsure, the provider's documentation says whether it takes path-style requests; if
-  the save fails to reach the bucket, try the other way.
-- **Access key ID** and **Secret access key**: the key of the interface. The secret is never shown again.
-
-When you save, Pitrus checks the key and the bucket. If it refuses what you typed, its message names the
-field: look again at it, most often the prefix (no slash at the start or the end) or the bucket's name.
-
-Old backups are deleted by the lifecycle rules of the bucket, past 30 days, until you choose otherwise. In **Settings**,
-**Deleting old backups**, choose who deletes the backups past the **Kept duration** (in days, the span a restore to any
-minute stays possible; the field goes away with **Nothing is deleted**):
+Old backups are deleted by the lifecycle rules of the bucket, past the time kept, until you choose otherwise. In
+**Settings**, **Deleting old backups**, choose who deletes the backups past the **Kept duration** (the field goes away
+with **Nothing is deleted**):
 
 - **Lifecycle rules of the bucket** (recommended): give Pitrus keys that can only write. A stolen key then cannot
   delete a backup, but it can write over one: the bucket keeps the earlier version seven days under the rules Pitrus
@@ -258,13 +196,89 @@ The interface starts its **tool backups** once the storage is set: a copy of its
 key, stored next to the backups, every day, after each change and before each upgrade. They are what
 [recovering Pitrus](recover-the-tool.md) needs.
 
-## 6. Enter an alert channel
+## 5. Choose how Pitrus reaches Dokploy
 
-This step is optional: Pitrus works without it, and **To finish setting up** lists it until it is done. Without it,
-failures show only on the **Overview**.
+Protecting a database, restoring it and installing an agent are procedures on Dokploy. Backups and monitoring need no
+key. The third step, **Connect Pitrus to Dokploy**, asks how Pitrus acts there; **Settings**, **Access to Dokploy**,
+changes it later:
 
-In **Your settings**, or later in **Settings**, **Alert channel**, choose the **Format** (Discord, Slack or JSON) and
-paste the **Webhook address**. The address is a secret: Pitrus never shows it again.
+- **With a key it keeps** (**Sealed key** in the settings): the API key of Pitrus's account on Dokploy, sealed in your
+  browser for every administrator, and opened by your sign-in for the time of a procedure. The simplest.
+- **With a single-use key** (**Disposable key**): a key you create on that account, with an expiry, for one procedure,
+  and paste then. Pitrus never keeps it.
+- **Without a key, by hand** (**By hand**): Pitrus shows each step of a procedure, you apply it in Dokploy, and Pitrus
+  follows the progress through the bucket. The screens of each procedure give the instructions, in Dokploy's words.
+
+With a key, Pitrus first needs an account of its own on Dokploy, a **dedicated member** with limited rights:
+
+1. In Dokploy, invite a new member, for Pitrus alone, and create its account from the invitation.
+2. Give it these permissions, and no others: **Access to API/CLI**, **Create Services**, **Delete Services**, and
+   access to the projects and environments that hold the databases to protect (or to those databases alone). It needs
+   no access to Docker, to Traefik files, to SSH keys or to Git providers, and no right on your applications. A member
+   cannot give itself rights: a database created later must be given to it the same way before Pitrus sees it. The
+   databases Pitrus creates (restored copies) are given to it at once.
+3. Signed in as that member, create an API key, with **Enable Rate Limiting** off and **Total Request Limit** empty: a
+   key limited in requests stops a procedure midway. For the disposable mode, give each key an expiry instead, and
+   create it when a procedure asks for it.
+
+Then, at the third step:
+
+1. **Address of Dokploy**: if Pitrus runs on the Dokploy server itself (installed from the template without choosing
+   another server, it does), use the address of the panel inside Dokploy's network, which the field's hint shows:
+
+   ```text
+   http://dokploy:3000
+   ```
+
+   Otherwise, the panel's https address.
+
+2. **API key of Dokploy**: paste the member's key. Pitrus tries it on Dokploy, then keeps it sealed: the server cannot
+   read it afterwards.
+3. Click **Check and continue**.
+
+In **Settings**, **Access to Dokploy**, the address and the key are saved apart: **Save the access**, then **Seal this
+key**. Changing the address or the mode erases the sealed key, and the page says so before you save: a key never goes to
+an address nobody confirmed. If it is the same Dokploy at another address, tick **Keep the same key for this address**:
+Pitrus seals it again for the new one.
+
+A procedure needs the key while it runs: your browser opens the sealed key and hands it over to the server (by itself,
+or once you signed in again: see [how often Pitrus asks for your
+sign-in](#choose-how-often-pitrus-asks-for-your-sign-in)), or you paste a disposable key and click **Hand over this
+key**. The server holds it in memory for 15 minutes at most, for your session only, and **Forget it now** drops it
+sooner.
+
+## 6. Keep the rescue file
+
+The fourth step, **Keep your rescue file**, gives one file, for the day you lose your sign-in or your server. It holds:
+
+- your **recovery codes**: each one signs you in once, when you lost your sign-in, or when the address of Pitrus
+  changed;
+- the **master key**: every backup is encrypted for it, and it reads them if the server is lost.
+
+1. Click **Download the rescue file**. The file is `pitrus-rescue-<address>-<fingerprint>.txt`. Put it in your password
+   manager, on a USB stick at home, or printed in a safe.
+2. Tick **I have kept this file off this server**, then click **Continue**.
+
+> [!CAUTION]
+> Whoever finds the rescue file can sign in and read your backups. Do not keep it on the server, in the storage next to
+> the backups, nor in an email or a shared folder. If the page is closed before you click **Continue**, the next one
+> gives a new file, which replaces it: throw the first one away.
+
+Day to day, your sign-in is enough: the file serves [when you cannot sign in any
+more](recover-the-tool.md#you-cannot-sign-in-any-more), or when [the server is lost](recover-the-tool.md).
+
+Pitrus keeps the master key sealed for each administrator, so that a restore needs no file; the server cannot open it.
+If you would rather have nothing on the server that can open the backups, click **Stop keeping it** in **Settings**,
+**Master key**: each restore and each new agent then asks for the rescue file.
+
+## 7. Enter an alert channel
+
+The fifth step, **Be told when a backup fails**, is optional: Pitrus works without it, and **To finish setting up**, on
+the **Overview**, lists it until it is done. Without it, failures show only on the **Overview**. **Skip this step** goes
+on without it, and **Settings**, **Alert channel**, sets it later.
+
+Choose **Discord**, **Slack** or **Other** (JSON), and paste the **Webhook address**. The address is a secret: Pitrus
+never shows it again. **Send a trial message** checks that it arrives; then click **Save and finish**.
 
 Pitrus alerts on failures only, never with a message when all is well: a full backup that fails or is overdue, log
 that waits to be uploaded, a database out of reach, a silent agent, objects of the bucket refused or missing, failing
@@ -278,37 +292,53 @@ its server. An agent installed before the channel was saved sends its alerts now
 The agents can also call a heartbeat address, which warns you when the whole server is down, Pitrus with it: see
 [the heartbeat](alerts.md#the-heartbeat).
 
-## 7. Choose how often Pitrus asks for your keys
+## After the visit
 
-Your keys open the backups and the access to Dokploy. **Opening of the keys**, in **Your settings** and in **Settings**,
-says how often Pitrus asks for them. The choice holds for every administrator, and changing it always asks for a passkey.
+**Pitrus is ready** closes the visit: click **Protect my first database**. What follows can wait, and is found in
+**Settings**, **Security**, **Open the security**, which your name, at the bottom of the menu, opens too.
 
-- **Simple** (recommended): signing in opens your keys, and this browser remembers them. Protecting and restoring ask
-  for nothing more.
-- **Strict**: your keys close after each gesture, and your passkey is asked every time, with your passphrase if your
-  passkey cannot open keys.
+### Sign in another way, or in two ways
+
+- **A second way in** saves you from needing the rescue file when you lose the first one. Click **Add**: the passkey of
+  another device or of another password manager, or a password. Pitrus tries the new one before it lets you remove the
+  former one.
+- **Change**, beside your sign-in, lists **Your ways in**, where you change the password, turn on the TOTP, or
+  change the phone that holds it. The last way in cannot be removed.
+
+Your account is worth the least protected of its ways in: the page says so before you add a weaker one. Every
+administrator can do everything, so **Administrators** shows how each one signs in.
+
+### Choose how often Pitrus asks for your sign-in
+
+**When to ask for your sign-in again?** holds for every administrator:
+
+- **Once, when opening Pitrus** (recommended, and the choice of a new installation): protecting and restoring ask for
+  nothing more, as this browser remembers your keys. This guide calls it the simple level.
+- **At each restore and each protection**: your keys close after each gesture, and your sign-in is asked for each time.
+  For a shared computer, or if you manage the databases of your clients. This guide calls it the strict level.
 
 At the simple level, choose how long the browser remembers your keys: 1 hour, 8 hours, 24 hours, or until you sign out,
-30 days at most. A shorter duration applies at once everywhere, a longer one from the next sign-in. **Lock and sign out**
-forgets them at once.
+30 days at most, as a new installation does. A shorter duration applies at once everywhere, a longer one from the next
+sign-in. **Lock now**, and **Lock and sign out**, forget them at once.
 
 > [!WARNING]
 > At the simple level, whoever uses your open computer while you are signed in can restore your databases, and copy your
 > keys if they know how. Lock your screen when you leave, or choose a short duration.
 
-At both levels, your passkey is still asked to discard a restored database, to switch over, to deactivate a database, to
-change a key, a setting or your recovery codes, and to invite or remove an administrator. The
-[security model](security-model.md#simple-or-strict) says what a thief could do at each.
+At both levels, your sign-in is still asked for to discard a restored database, to switch over, to deactivate a
+database, to change a key, a setting or how you sign in, and to invite or remove an administrator. With a TOTP, each
+confirmation takes a new code: two in a row may wait for the next one, half a minute at most. The
+[security model](security-model.md#simple-or-strict) says what a thief could do at each level.
 
-An installation made before Pitrus offered the choice is strict, and stays so until someone changes it in **Settings**.
+An installation updated from a version where nobody made this choice is strict, and stays so until someone changes it.
 
 ## Next
 
-- **Settings**, **Master key**: change later whether Pitrus keeps the master key sealed (**Stop keeping it**, **Keep
-  it sealed**); each asks for the rescue file.
 - [Protect a database](protect.md).
-- Invite other administrators from **Administrators**, **Create an invitation link**, then share your keys with each
-  of them once you have checked the fingerprint of their account key together, by voice or in person.
+- Invite another administrator from **Administrators**, **Create an invitation link**. They choose their own way to sign
+  in, and download recovery codes of their own. Then click **Verify**: have them read you the fingerprint of their
+  account, by voice or in person, compare it, and click **Open the backups for them**. They can restore in your place,
+  and open the way back for you if you lose everything.
 - Read the [security model](security-model.md).
 
 ## Environment variables of the service

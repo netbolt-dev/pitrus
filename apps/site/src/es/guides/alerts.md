@@ -1,12 +1,12 @@
 ---
-sourceHash: 7ada3c53df1449a0
+sourceHash: 96943546ffbee572
 ---
 
 # Responder a una alerta {#respond-to-an-alert}
 
 Pitrus solo alerta de los fallos: nunca envía un mensaje cuando todo va bien, ni un mensaje que anuncie el fin de un
 fallo. Sus alertas van al canal de alertas de **Ajustes**
-([instalación, paso 6](install.md#6-enter-an-alert-channel)).
+([instalación, paso 7](install.md#7-enter-an-alert-channel)).
 
 Las envían dos partes, cada una sobre lo que ve. Cada agente alerta sobre sus bases de datos: su registro, sus copias y
 sus envíos. La interfaz alerta sobre los agentes que ya no oye, sobre el bucket, sobre cómo ejecuta Dokploy las bases de

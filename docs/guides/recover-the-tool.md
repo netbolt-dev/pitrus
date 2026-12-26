@@ -5,13 +5,39 @@ copies of the interface's own data, made every day, after each change and before
 ([ADR 0032](../adr/0032-back-up-the-tool-data-signed-by-a-certified-interface-key.md)). A new installation gets all of
 it back with two things only: the rescue file and the bucket.
 
-What a tool backup holds: the accounts, their passkeys and recovery codes, the account keys and their sealed copies,
-the master key, the platform key and the agents' signing keys sealed to the administrators, the settings (storage,
-alert channel, platform access), the registry of agents and protected databases with each agent's heartbeat address,
-the procedures and where each stands, what the monitoring keeps between two rounds, and the audit log.
+What a tool backup holds: the accounts, their passkeys, passwords (never in clear) and recovery codes, the account keys
+and their sealed copies, the master key, the platform key and the agents' signing keys sealed to the administrators, the
+settings (storage, alert channel, platform access), the registry of agents and protected databases with each agent's
+heartbeat address, the procedures and where each stands, what the monitoring keeps between two rounds, and the audit
+log.
 
 This page covers three cases: a server lost but not read by anyone (a disk that failed, a server deleted), a server
-that someone else may have read (a compromise), and the rollback of an upgrade.
+that someone else may have read (a compromise), and the rollback of an upgrade. If the server runs and you alone are
+locked out, start with the next section: nothing has to be restored.
+
+## You cannot sign in any more
+
+On the sign-in page, click **I cannot sign in**. It says what each loss asks for:
+
+| You lost                         | You need                                                              |
+| -------------------------------- | --------------------------------------------------------------------- |
+| Your phone or your computer      | Another device that has your passkey, or the rescue file              |
+| Your password                    | The rescue file                                                       |
+| The rescue file                  | Your usual sign-in: create a new file in **Security**                 |
+| Your sign-in and the rescue file | Another administrator, who removes your account and invites you again |
+
+With the rescue file:
+
+1. Click **Use my rescue file**, and give the file. It is read in your browser: its codes alone go to Pitrus, never its
+   key. The first code still valid signs you in, and is used up.
+2. **Choose your new sign-in**, within 15 minutes: a passkey, or a password. Pitrus asks for nothing more meanwhile.
+   The key of the file opens your backups again with it, and gives back the agents' signing keys.
+3. **You are back in** lists what is left: remove the way in you lost, since a passkey still opens Pitrus for whoever
+   unlocks the device; create the API key of Dokploy again, which is not in the file; and make a new rescue file if
+   someone may have seen this one.
+
+The backups never stopped meanwhile. If you only have codes, or a printed file, click **I only have my codes, or a
+printed file**: they sign you in, and another administrator, or the key of the file, opens the backups again.
 
 ## Before you start: was the lost server read?
 
@@ -57,7 +83,7 @@ minutes. Its overview then offers to certify the new key with the master key, wh
   and the screen says so; a later version migrates an older backup.
 - **The same address for the interface, if you can**: the same `PITRUS_ORIGIN` (the address the browser opens) and the
   same `PITRUS_RP_ID` (the domain the passkeys are bound to). On the same address, everyone signs in as before; on
-  another one, every passkey has to be registered again (see below).
+  another one, passwords still work, and every passkey has to be registered again (see below).
 
 ## The steps
 
@@ -67,8 +93,8 @@ minutes. Its overview then offers to certify the new key with the master key, wh
    token the template generates (`PITRUS_SETUP_TOKEN`). The
    [environment variables](install.md#environment-variables-of-the-service) describe each. Do not create the first
    account.
-2. **Open it.** On an installation without an account, the first visit offers to create the first account, or to
-   restore Pitrus from its tool backups: click **Restore Pitrus from its backups**.
+2. **Open it.** On an installation without an account, the first page of the visit also offers to bring back a Pitrus
+   you had: click **I already had Pitrus, I want it back**.
 3. **Enter the setup token, the storage and the master key.** The page derives the certification key from the master
    key and sends only that public key to the server, which lists the tool backups the master key certified. The master
    key never leaves the page.
@@ -90,6 +116,8 @@ minutes. Its overview then offers to certify the new key with the master key, wh
 
 - **After a compromise, enter the new secrets** at once, in the settings: the new storage access key, and the new
   address of the alert channel. The settings came back with the old ones, which no longer work, or no longer should.
+- **After a compromise, change the passwords**, and set each TOTP up again, in **Security**: the lost disk holds what
+  lets a password be guessed, and the key of each TOTP. Passkeys need nothing.
 - **Settings.** The storage, the alert channel and the platform access come from the backup, not from what you typed
   to find it. If the new server reaches the storage at another address, change it in the settings.
 - **Tool backups.** They go on at once, under a new interface key, next to the backups of the lost installation, which
@@ -133,17 +161,22 @@ earlier schema, before any other. To go back to the previous version:
 
 What was done between the upgrade and the rollback is not in that backup, as after any restore.
 
+> [!WARNING]
+> Versions up to 1.1.0 know passkeys alone. After a rollback to one of them, the accounts and passwords created since
+> the upgrade are gone, the backup being older than they are: each administrator signs in with the passkey they had
+> before it. Before you upgrade from such a version, keep that passkey until you know you will not go back.
+
 ## What does not come back as it was
 
 - **Sessions**: all closed. Everyone signs in again.
 - **Passkeys, on another address.** A passkey answers only on the domain it was registered for (`PITRUS_RP_ID`). If
   the interface now answers at another one, each administrator:
-  1. signs in with one of their recovery codes, which the rescue file of the first administrator holds;
-  2. registers a new passkey in the 15 minutes that follow;
-  3. unlocks their keys with their passphrase. An administrator without a passphrase replaces their account key, then
-     another administrator shares the keys with them again, or they provide the rescue file again.
+  1. signs in with their password if they have one, or gets back in with the rescue file or their recovery codes, as
+     [above](#you-cannot-sign-in-any-more);
+  2. registers a new passkey, and removes the former one;
+  3. with recovery codes alone, has the backups opened again by another administrator, or gives the rescue file.
 - **What changed after the backup.** A backup follows each change by about a minute, so little is lost, but whatever
-  was done after the backup chosen is not there: a passphrase changed since opens nothing (the one before does), an
+  was done after the backup chosen is not there: a password changed since opens nothing (the one before does), an
   administrator invited since has to be invited again, and a recovery code used since works once more.
 - **Agents installed and databases protected after the backup.** The registry does not know them, and the signing
   key of such an agent, sealed after the backup, is gone: no administrator can redeploy it. It keeps running and
@@ -153,7 +186,7 @@ What was done between the upgrade and the rollback is not in that backup, as aft
 - **A procedure that finished after the backup** comes back as it stood in the backup: interrupted, or not yet run.
   Resume it: each step finds its work done and goes on to the next.
 - **What lived in memory only**: the platform API key and the signing keys handed over for a procedure, the step of
-  manual mode waiting for you, and the confirmations of passkeys. Hand the keys over again to resume a procedure.
+  manual mode waiting for you, and the confirmations of your sign-in. Hand the keys over again to resume a procedure.
 
 ## Reading a tool backup by hand
 

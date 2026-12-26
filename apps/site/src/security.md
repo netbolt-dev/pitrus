@@ -21,10 +21,13 @@ summarizes how it protects the backups, and how to report a vulnerability. The
   every network its container is on, and from outside when its port is published.
 - **A backup cannot run commands.** A restore never runs a command that a backup brings: the restored database takes
   its start-up settings from Dokploy only.
-- **Sign-in by passkey**, over HTTPS, or with one of the recovery codes each administrator gets, each usable once.
-  Every change of the keys or of a secret setting asks for your passkey again, even while you are signed in.
+- **The sign-in you choose**, over HTTPS: a passkey, which Pitrus advises, or a password, with or without a TOTP code.
+  Each choice shows what it protects from. Your password never leaves your browser. Every change of the keys or of a
+  secret setting asks for your sign-in again, even while you are signed in.
+- **One rescue file** signs you in and opens your backups again if you lose everything else: keep it away from the
+  server.
 - **Simple or strict, as you choose.** At the simple level, signing in opens your keys, and your browser remembers them
-  for a time. At the strict level, your passkey is asked at each gesture. The
+  for a time. At the strict level, your sign-in is asked for at each restore and each protection. The
   [security model](/guides/security-model#simple-or-strict) says what a thief could do at each.
 - **The history in the bucket.** Let lifecycle rules of the bucket delete old backups, and give Pitrus keys that
   cannot delete: Pitrus gives the rules and the keys' policy, checks what the interface's storage key can do, and warns

@@ -1,12 +1,12 @@
 ---
-sourceHash: 7ada3c53df1449a0
+sourceHash: 96943546ffbee572
 ---
 
 # Répondre à une alerte {#respond-to-an-alert}
 
 Pitrus n'alerte que sur les pannes : jamais par un message quand tout va bien, et jamais par un message qui annonce la
 fin d'une panne. Ses alertes partent vers le canal d'alerte des **Réglages**
-([installation, étape 6](install.md#6-enter-an-alert-channel)).
+([installation, étape 7](install.md#7-enter-an-alert-channel)).
 
 Elles viennent de deux sources, chacune selon ce qu'elle voit. Chaque agent alerte sur ses bases : leur journal, leurs
 copies et leurs envois. L'interface alerte sur les agents qu'elle n'entend plus, sur le bucket, sur la façon dont

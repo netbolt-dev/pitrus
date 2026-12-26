@@ -1,5 +1,5 @@
 ---
-sourceHash: c0e630f51e1e2f1d
+sourceHash: 4e00fba9a65d4b70
 ---
 
 # Protéger une base {#protect-a-database}
@@ -76,7 +76,8 @@ appels cessent, même si tout le serveur tombe, Pitrus avec lui. C'est un secret
 pouvez la régler plus tard dans **Agents**.
 
 La clé de signature de l'agent est créée dans votre navigateur, certifiée avec la clé maîtresse, et scellée pour chaque
-administrateur : le serveur ne la voit jamais en clair.
+administrateur, et pour la clé maîtresse, afin que le fichier de secours la rende : le serveur ne la voit jamais en
+clair.
 
 ## 4. Protéger la base {#4-protect-the-database}
 
@@ -90,13 +91,13 @@ administrateur : le serveur ne la voit jamais en clair.
 
 Ce clic lance tout. La page **Installation d'un agent** suit ses étapes, **Certificat de l'agent écrit**, **Agent
 déployé**, **Premier état de l'agent lu**, puis la page **Protection d'une base** suit les siennes : **Base vérifiée**,
-**Réglages de démarrage posés**, **Base redémarrée**, **Réglages vérifiés après le redémarrage**, **Compte de réplication
-créé**, **Réglages de l'agent mis à jour**, **L'agent suit la base**. Au niveau simple, l'une suit l'autre d'elle-même. Au
-niveau strict (voir
-[à quelle fréquence Pitrus demande vos clés](install.md#7-choose-how-often-pitrus-asks-for-your-keys)), cliquez sur
-**Protéger la base** entre les deux, et votre passkey le confirme. Le redémarrage que vous avez accepté n'est pas demandé
-une seconde fois, sauf si vous avez quitté la page : le geste attend alors, sur **En attente de votre accord**, que vous
-cochiez **J'accepte** et cliquiez sur **Reprendre**.
+**Réglages de démarrage posés**, **Base redémarrée**, **Réglages vérifiés après le redémarrage**, **Compte de
+réplication créé**, **Réglages de l'agent mis à jour**, **L'agent suit la base**. Au niveau simple, l'une suit l'autre
+d'elle-même. Au niveau strict (voir [à quelle fréquence Pitrus redemande votre
+connexion](install.md#choose-how-often-pitrus-asks-for-your-sign-in)), cliquez sur **Protéger la base** entre les deux,
+et votre connexion le confirme. Le redémarrage que vous avez accepté n'est pas demandé une seconde fois, sauf si vous
+avez quitté la page : le geste attend alors, sur **En attente de votre accord**, que vous cochiez **J'accepte** et
+cliquiez sur **Reprendre**.
 
 Pendant que l'agent démarre, ou que la base redémarre, la page indique **En attente de l'agent**. L'agent donne de ses
 nouvelles une fois par minute : comptez une à deux minutes. La page se met à jour toute seule, et il n'y a pas à toucher
