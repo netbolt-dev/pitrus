@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { COPY_BACK_CHECK_LOG_LINES, COPY_BACK_CHECK_TASK, Secret, UnreadableCheckError } from "@pitrus/core";
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
   COPY_BACK,
@@ -221,10 +221,12 @@ describe("the tasks of a copy back", () => {
 /**
  * How the stand-ins answer: `held` is the version of TimescaleDB the restored database holds, `present` the one the
  * original holds, `created` the one the original's image creates; `release` is what pg_dump says of its version; the
- * others, what each command exits with, `failing` the query of TimescaleDB that fails.
+ * others, what each command exits with, `failing` the query that fails, of TimescaleDB or of the list of databases, and
+ * `unlisted` the side whose objects cannot be listed.
  */
 interface StandIns {
-  readonly failing?: "extversion" | "default_version";
+  readonly failing?: "extversion" | "default_version" | "datallowconn";
+  readonly unlisted?: "restored" | "original";
   readonly release?: string;
   readonly load?: number;
   readonly reset?: number;
@@ -235,6 +237,64 @@ interface StandIns {
   readonly present?: string;
   readonly created?: string;
 }
+
+/** The folder of the stand-ins of psql, pg_dump, pg_restore and pg_isready, which the runs share. */
+let standIns = "";
+
+// Written once, and started once before the tests: macOS checks a program it never ran, one program at a time, which
+// takes twenty times as long as to run it. What a run keeps goes into a folder of its own, `STUB`.
+beforeAll(async () => {
+  standIns = mkdtempSync(join(tmpdir(), "pitrus-copy-back-stand-ins-"));
+  const stub = (name: string, lines: readonly string[]) => {
+    writeFileSync(join(standIns, name), ["#!/bin/sh", ...lines, ""].join("\n"));
+    chmodSync(join(standIns, name), 0o755);
+  };
+  stub("pg_isready", ["exit 0"]);
+  stub("psql", [
+    'sql=""; previous=""',
+    'for argument in "$@"; do [ "$previous" = "-c" ] && sql=$argument; previous=$argument; done',
+    'case " $* " in',
+    '  *" -f "*end-restore.sql*) echo "end-restore $PGHOST" >>"$STUB/calls"; exit "${STUB_END:-0}" ;;',
+    '  *" -f "*objects.sql*) [ "$PGHOST" != "$STUB_UNLISTED" ] || { echo "connection lost" >&2; exit 2; }; exit 0 ;;',
+    '  *" -f "*) exit 0 ;;',
+    "esac",
+    'if [ -n "$sql" ]; then',
+    '  if [ -n "$STUB_FAILING" ]; then case $sql in *"$STUB_FAILING"*) echo "connection lost" >&2; exit 2 ;; esac; fi',
+    "  case $sql in",
+    "    *datallowconn*) echo app ;;",
+    `    *pg_database_size*) echo '1000 10 20 "app"' ;;`,
+    `    *lockTable*) echo '{"lockTable":6400,"walSize":1024,"slotKeep":1024}' ;;`,
+    "    *server_version_num*) echo 180000 ;;",
+    "    *pg_namespace*) echo 1 ;;",
+    '    *extversion*) if [ "$PGHOST" = restored ]; then echo "$STUB_HELD"; else echo "$STUB_PRESENT"; fi ;;',
+    '    *default_version*) if [ "$PGHOST" = original ]; then echo "$STUB_CREATED"; fi ;;',
+    "  esac",
+    "  exit 0",
+    "fi",
+    'cat >"$STUB/input"',
+    `if grep -q "getenv name" "$STUB/input"; then printf '"%s"\\n' "$PITRUS_NAME"; exit 0; fi`,
+    'if grep -q "RESET pitrus.copied_from" "$STUB/input"; then',
+    '  echo "reset $PGHOST" >>"$STUB/calls"; exit "${STUB_RESET:-0}"',
+    "fi",
+    'cp "$STUB/input" "$STUB/load"; echo "$*" >"$STUB/load-options"',
+    'exit "${STUB_LOAD:-0}"',
+  ]);
+  stub("pg_dump", [
+    'if [ "$1" = --version ]; then echo "pg_dump (PostgreSQL) $STUB_RELEASE"; exit 0; fi',
+    'echo "$*" >"$STUB/dump-options"; echo ARCHIVE; exit "${STUB_DUMP:-0}"',
+  ]);
+  stub("pg_restore", ['echo "BEGIN;"; cat; [ "${STUB_RESTORE:-0}" = 0 ] && echo "COMMIT;"; exit "${STUB_RESTORE:-0}"']);
+  const env = { PATH: `${standIns}:${process.env.PATH ?? ""}` };
+  const started = spawn("sh", ["-c", "pg_isready; psql -f none; pg_dump --version; pg_restore"], {
+    env,
+    stdio: "ignore",
+  });
+  await once(started, "close");
+}, 30_000);
+
+afterAll(() => {
+  rmSync(standIns, { recursive: true, force: true });
+});
 
 /**
  * The copy back, or its check, run with stand-ins of psql, pg_dump, pg_restore and pg_isready for one database, app,
@@ -255,55 +315,16 @@ async function runWithStandIns(
 }> {
   const folder = mkdtempSync(join(tmpdir(), "pitrus-copy-back-"));
   try {
-    const stub = (name: string, lines: readonly string[]) => {
-      writeFileSync(join(folder, name), ["#!/bin/sh", ...lines, ""].join("\n"));
-      chmodSync(join(folder, name), 0o755);
-    };
-    stub("pg_isready", ["exit 0"]);
-    stub("psql", [
-      'sql=""; previous=""',
-      'for argument in "$@"; do [ "$previous" = "-c" ] && sql=$argument; previous=$argument; done',
-      'case " $* " in',
-      '  *" -f "*end-restore.sql*) echo "end-restore $PGHOST" >>"$STUB/calls"; exit "${STUB_END:-0}" ;;',
-      '  *" -f "*) exit 0 ;;',
-      "esac",
-      'if [ -n "$sql" ]; then',
-      '  if [ -n "$STUB_FAILING" ]; then case $sql in *"$STUB_FAILING"*) echo "connection lost" >&2; exit 2 ;; esac; fi',
-      "  case $sql in",
-      "    *datallowconn*) echo app ;;",
-      `    *pg_database_size*) echo '1000 10 20 "app"' ;;`,
-      `    *lockTable*) echo '{"lockTable":6400,"walSize":1024,"slotKeep":1024}' ;;`,
-      "    *server_version_num*) echo 180000 ;;",
-      "    *pg_namespace*) echo 1 ;;",
-      '    *extversion*) if [ "$PGHOST" = restored ]; then echo "$STUB_HELD"; else echo "$STUB_PRESENT"; fi ;;',
-      '    *default_version*) if [ "$PGHOST" = original ]; then echo "$STUB_CREATED"; fi ;;',
-      "  esac",
-      "  exit 0",
-      "fi",
-      'cat >"$STUB/input"',
-      `if grep -q "getenv name" "$STUB/input"; then printf '"%s"\\n' "$PITRUS_NAME"; exit 0; fi`,
-      'if grep -q "RESET pitrus.copied_from" "$STUB/input"; then',
-      '  echo "reset $PGHOST" >>"$STUB/calls"; exit "${STUB_RESET:-0}"',
-      "fi",
-      'cp "$STUB/input" "$STUB/load"; echo "$*" >"$STUB/load-options"',
-      'exit "${STUB_LOAD:-0}"',
-    ]);
-    stub("pg_dump", [
-      'if [ "$1" = --version ]; then echo "pg_dump (PostgreSQL) $STUB_RELEASE"; exit 0; fi',
-      'echo "$*" >"$STUB/dump-options"; echo ARCHIVE; exit "${STUB_DUMP:-0}"',
-    ]);
-    stub("pg_restore", [
-      'echo "BEGIN;"; cat; [ "${STUB_RESTORE:-0}" = 0 ] && echo "COMMIT;"; exit "${STUB_RESTORE:-0}"',
-    ]);
     const digest = createHash("md5").update("restored\napp\noriginal\napp\ndatabase app\n").digest("hex");
     const environment: Record<string, string> = {
-      PATH: `${folder}:${process.env.PATH ?? ""}`,
+      PATH: `${standIns}:${process.env.PATH ?? ""}`,
       STUB: folder,
       PITRUS_WAIT_SECONDS: "1",
       PITRUS_EXPECTED_DIGEST: digest,
       PITRUS_WORK_PATH: folder,
       STUB_RELEASE: stubs.release ?? "18.1",
       STUB_FAILING: stubs.failing ?? "",
+      STUB_UNLISTED: stubs.unlisted ?? "",
       STUB_LOAD: String(stubs.load ?? 0),
       STUB_RESET: String(stubs.reset ?? 0),
       STUB_END: String(stubs.end ?? 0),
@@ -343,6 +364,10 @@ async function runWithStandIns(
   }
 }
 
+// Real work in each test: up to five runs of a script, each starting dozens of programs, five tests at once. A second at
+// most alone; more than the 5 s of Vitest once the machine is loaded. No test waits on a time.
+const SCRIPTS = { timeout: 30_000 };
+
 function runCopy(stubs: StandIns) {
   return runWithStandIns(COPY_BACK, stubs);
 }
@@ -355,7 +380,7 @@ async function check(stubs: StandIns) {
   return readCopyBackCheck(run.output.split("\n"));
 }
 
-describe.concurrent("the check of a copy back and the copy, run against the same stand-ins", () => {
+describe.concurrent("the check of a copy back and the copy, run against the same stand-ins", SCRIPTS, () => {
   it.each([
     ["15.13", "15.14"],
     ["15.14", undefined],
@@ -424,7 +449,7 @@ describe.concurrent("the check of a copy back and the copy, run against the same
   });
 });
 
-describe.concurrent("the copy of a copy back, run against stand-ins", () => {
+describe.concurrent("the copy of a copy back, run against stand-ins", SCRIPTS, () => {
   it("loads an archive through pg_restore in one transaction, its setting first, psql writing errors tersely", async () => {
     const run = await runCopy({});
     expect(run.status, run.output).toBe(0);
@@ -589,61 +614,23 @@ describe("the removal of what an abandoned copy back kept, run against stand-ins
   });
 });
 
-describe("the check of a copy back, run against a psql that fails", () => {
-  /**
-   * Runs the check with a `psql` that answers nothing and fails on the query `failing` names, and a `pg_isready` that
-   * says yes. Returns the exit status and what the check printed.
-   */
-  function runCheck(failing: "databases" | "restored" | "original"): { status: number | null; output: string } {
-    const folder = mkdtempSync(join(tmpdir(), "pitrus-copy-back-check-"));
-    try {
-      writeFileSync(
-        join(folder, "psql"),
-        [
-          "#!/bin/sh",
-          'case "$PGHOST $*" in',
-          failing === "databases"
-            ? '  *pg_database*datallowconn*) echo "psql: error: connection lost" >&2; exit 2 ;;'
-            : `  "${failing} "*objects.sql*) echo "psql: error: connection lost" >&2; exit 2 ;;`,
-          "  *datallowconn*) echo app ;;",
-          "esac",
-          "exit 0",
-          "",
-        ].join("\n"),
-      );
-      writeFileSync(join(folder, "pg_isready"), "#!/bin/sh\nexit 0\n");
-      chmodSync(join(folder, "psql"), 0o755);
-      chmodSync(join(folder, "pg_isready"), 0o755);
-      const environment: Record<string, string> = {
-        PATH: `${folder}:${process.env.PATH ?? ""}`,
-        PITRUS_WORK_PATH: folder,
-        PITRUS_WAIT_SECONDS: "1",
-      };
-      for (const side of ["RESTORED", "ORIGINAL"]) {
-        environment[`PITRUS_${side}_HOST`] = side.toLowerCase();
-        environment[`PITRUS_${side}_PORT`] = "5432";
-        environment[`PITRUS_${side}_ACCOUNT`] = "app";
-        environment[`PITRUS_${side}_PASSWORD`] = "secret";
-      }
-      const run = spawnSync("sh", ["-c", COPY_BACK_CHECK], { env: environment, encoding: "utf8", timeout: 30_000 });
-      return { status: run.status, output: `${run.stdout}${run.stderr}` };
-    } finally {
-      rmSync(folder, { recursive: true, force: true });
-    }
+describe.concurrent("the check of a copy back, run against a psql that fails", SCRIPTS, () => {
+  /** What the check printed once a query failed: it stops there, for that reason. */
+  async function stopped(stubs: StandIns): Promise<string> {
+    const run = await runWithStandIns(COPY_BACK_CHECK, stubs);
+    expect(run.status, run.output).not.toBe(0);
+    expect(run.output).toContain("connection lost");
+    expect(run.output).not.toContain("pitrus-copy-back end");
+    return run.output;
   }
 
-  it("stops when a list of databases cannot be read, rather than report an instance without any", () => {
-    const run = runCheck("databases");
-    expect(run.status).not.toBe(0);
-    expect(run.output).not.toContain("pitrus-copy-back end");
-    expect(() => readCopyBackCheck(run.output.split("\n"))).toThrow(UnreadableCheckError);
+  it("stops when a list of databases cannot be read, rather than report an instance without any", async () => {
+    const output = await stopped({ failing: "datallowconn" });
+    expect(() => readCopyBackCheck(output.split("\n"))).toThrow(UnreadableCheckError);
   });
 
-  it("stops when the objects of a database cannot be listed on either side, rather than report none", () => {
-    for (const side of ["restored", "original"] as const) {
-      const run = runCheck(side);
-      expect(run.status, side).not.toBe(0);
-      expect(run.output, side).not.toContain("pitrus-copy-back end");
-    }
+  it("stops when the objects of a database cannot be listed on either side, rather than report none", async () => {
+    await stopped({ unlisted: "restored" });
+    await stopped({ unlisted: "original" });
   });
 });
