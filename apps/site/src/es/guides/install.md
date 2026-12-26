@@ -210,7 +210,7 @@ La interfaz empieza sus **copias de seguridad de la herramienta** en cuanto el a
 copia de sus propios datos, cifrada para la clave maestra y guardada junto a las copias, cada día, después de cada
 cambio y antes de cada actualización. Son lo que necesita [la recuperación de Pitrus](recover-the-tool.md).
 
-## 5. Elegir cómo accede Pitrus a Dokploy {#5-choose-how-pitrus-reaches-dokploy}
+## 5. Elegir el acceso a Dokploy {#5-choose-how-pitrus-reaches-dokploy}
 
 Proteger una base de datos, restaurarla e instalar un agente son operaciones en Dokploy. Las copias y la supervisión no
 necesitan ninguna clave. El tercer paso, **Conecte Pitrus con Dokploy**, pregunta cómo actúa Pitrus ahí; **Ajustes**,
@@ -334,7 +334,7 @@ lleva ahí.
 Su cuenta vale lo que la menos protegida de sus formas de entrar: la página lo indica antes de que añada una más débil.
 Cada administrador puede hacerlo todo, así que **Administradores** muestra cómo inicia sesión cada uno.
 
-### Elegir con qué frecuencia pide Pitrus su inicio de sesión {#choose-how-often-pitrus-asks-for-your-sign-in}
+### Elegir cuándo se pide su inicio de sesión {#choose-how-often-pitrus-asks-for-your-sign-in}
 
 **¿Cuándo volver a pedir su inicio de sesión?** vale para todos los administradores:
 
