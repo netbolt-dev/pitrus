@@ -1,5 +1,5 @@
 ---
-sourceHash: ff4e947ad1e4f40f
+sourceHash: 8c7175844b05f571
 ---
 
 # Modèle de sécurité {#security-model}
@@ -153,6 +153,10 @@ clés de chaîne qu'il a oubliées.
 - Chaque adresse que joint le serveur (le panneau de Dokploy, le stockage, le canal d'alerte) est vérifiée à son
   enregistrement et à chaque connexion : jamais une adresse de bouclage, locale au lien ou de métadonnées, `http:`
   en clair seulement vers des adresses privées, et aucune redirection suivie.
+- Le serveur cherche ses nouvelles versions dans le registre public de son image, sans compte, et n'envoie rien sur votre
+  installation. `PITRUS_CHECK_UPDATES=false` l'empêche de le faire tout seul.
+- Une mise à jour depuis l'interface installe l'image que ce registre nomme, fixée par son empreinte : vous faites
+  confiance à l'éditeur de Pitrus, comme lors de l'installation. Rien ne s'installe sans le clic d'un administrateur.
 
 ## Le proxy devant Pitrus {#the-proxy-in-front-of-pitrus}
 

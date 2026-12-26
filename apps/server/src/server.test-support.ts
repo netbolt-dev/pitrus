@@ -22,6 +22,7 @@ import { CONFIRMATION_HEADER } from "./keys/confirmations.js";
 import type { Resolver } from "./outbound/outbound-addresses.js";
 import { type ProcedurePorts, productionPorts } from "./procedures/ports.js";
 import { defaultMonitoringPorts, type MonitoringPorts } from "./monitoring/monitoring.ports.js";
+import type { UpdatePorts } from "./update/ports.js";
 
 // A server for the tests of its HTTP behaviour, through a real listening socket, on an empty tool data in memory and a
 // clock the tests move. A test file runs startServer before each test and stopServer after: `app`, `base` and `clock`
@@ -58,10 +59,15 @@ export const config: Config = {
   silentAfter: SILENT_AFTER,
   uploadLagWarning: UPLOAD_LAG_WARNING_SECONDS * 1000,
   toolBackupEvery: 0,
+  version: "1.2.0",
+  updateCheckEvery: 0,
 };
 
 /** Resolves no name, without the network: the tests save names under example.test, and literal addresses. */
 export const testResolver: Resolver = () => Promise.reject(new Error("getaddrinfo ENOTFOUND"));
+
+/** No newer version, without the network. */
+const NO_UPDATES: UpdatePorts = { latest: () => Promise.resolve(undefined), container: "container" };
 
 export let app: NestExpressApplication;
 export let base: string;
@@ -103,6 +109,16 @@ export function startServerWithTrials(options: {
   return launch(options);
 }
 
+/** Starts a server on a fake platform and the versions of Pitrus the test gives, for its updates. */
+export function startServerWithUpdates(
+  platform: FakePlatform,
+  updates: UpdatePorts,
+  changes: Partial<Config> = {},
+): Promise<void> {
+  const { ports, monitoring } = portsWithTrials();
+  return launch({ ports: { ...ports, platform: () => platform }, monitoring, updates, changes });
+}
+
 /** The ports of production, but for what a setting is tried with before it is saved: it always works, off the network. */
 export function portsWithTrials(): { readonly ports: ProcedurePorts; readonly monitoring: MonitoringPorts } {
   const ports = productionPorts();
@@ -125,6 +141,7 @@ async function launch(options: {
   readonly monitoring?: MonitoringPorts;
   readonly databasePath?: string;
   readonly changes?: Partial<Config>;
+  readonly updates?: UpdatePorts;
 }): Promise<void> {
   clock = new TestClock();
   const changed = { ...config, ...options.changes };
@@ -137,6 +154,7 @@ async function launch(options: {
       resolver: testResolver,
       ports: options.ports ?? working.ports,
       monitoring: options.monitoring ?? working.monitoring,
+      updates: options.updates ?? NO_UPDATES,
     },
   );
   await app.listen(0, "127.0.0.1");

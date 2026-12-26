@@ -1255,3 +1255,126 @@ describe("a Dokploy out of reach for a while", () => {
     expect(count(fake, "POST compose.deploy")).toBe(1);
   });
 });
+
+describe("the image Pitrus itself runs on", () => {
+  const REPOSITORY = "registry.example/pitrus/pitrus-server";
+  const FORMER = `${REPOSITORY}:1.2.0@sha256:${"a".repeat(64)}`;
+  const NEWER = `${REPOSITORY}:1.3.0@sha256:${"b".repeat(64)}`;
+  /** The file of the catalog's template, with what a person may have added to it. */
+  const file = (image: string) =>
+    [
+      "# Pitrus, the interface alone.",
+      "services:",
+      "  pitrus:",
+      `    image: ${image} # pinned`,
+      "    restart: unless-stopped",
+      "    mem_limit: 512m",
+      "volumes:",
+      "  pitrus-data: {}",
+      "",
+    ].join("\n");
+
+  function withPitrus(fields: { composeFile?: string; sourceType?: string; server?: string } = {}) {
+    const made = setUp(fields.server);
+    const serverId = [...made.fake.servers.keys()][0];
+    // Another Pitrus on the same Dokploy, listed first, on the same image.
+    const other = made.fake.addCompose({ name: "pitrus-staging", composeFile: file(FORMER) });
+    const pitrus = made.fake.addCompose({
+      name: "backups",
+      composeFile: fields.composeFile ?? file(FORMER),
+      ...(fields.sourceType === undefined ? {} : { sourceType: fields.sourceType }),
+      ...(serverId === undefined ? {} : { serverId }),
+    });
+    const container = made.fake.containerOf(pitrus);
+    made.fake.calls.length = 0;
+    return { ...made, other, pitrus, container };
+  }
+
+  async function ended(update: Awaited<ReturnType<DokploySession["updateOwnImage"]>>): Promise<string> {
+    if (update.state !== "asked") throw new Error(`Not asked: ${update.state}.`);
+    return update.ended;
+  }
+
+  it.each([
+    { where: "on the panel's server", server: undefined },
+    { where: "on a remote server", server: "production" },
+  ])("changes alone in the service of the container that asks, which is replaced, $where", async ({ server }) => {
+    const { fake, session, other, pitrus, container } = withPitrus(server === undefined ? {} : { server });
+    expect(await ended(await session.updateOwnImage(container, NEWER))).toBe("deployed");
+    expect(pitrus.composeFile).toBe(file(NEWER));
+    expect(fake.containerOf(pitrus)).not.toBe(container);
+    expect(other.composeFile).toBe(file(FORMER));
+    expect(fake.posts()).toEqual(["POST compose.update", "POST compose.deploy"]);
+  });
+
+  it("finds its service by the whole identifier of its container too", async () => {
+    const { session, container, pitrus } = withPitrus();
+    expect(await ended(await session.updateOwnImage(container.padEnd(64, "0"), NEWER))).toBe("deployed");
+    expect(pitrus.composeFile).toBe(file(NEWER));
+  });
+
+  it("goes back to the former one when the deployment fails, Pitrus still running", async () => {
+    const { fake, session, pitrus, container } = withPitrus();
+    fake.missingImages.add(NEWER);
+    expect(await ended(await session.updateOwnImage(container, NEWER))).toBe("failed");
+    expect(pitrus.composeFile).toBe(file(FORMER));
+    expect(fake.containerOf(pitrus)).toBe(container);
+  });
+
+  it("leaves a file someone changed while the deployment failed", async () => {
+    const { fake, session, pitrus, container } = withPitrus();
+    fake.missingImages.add(NEWER);
+    const update = await session.updateOwnImage(container, NEWER);
+    const edited = `${file(NEWER)}# Changed in Dokploy.\n`;
+    pitrus.composeFile = edited;
+    expect(await ended(update)).toBe("failed");
+    expect(pitrus.composeFile).toBe(edited);
+  });
+
+  it("goes back to the former one when Dokploy refuses the deployment", async () => {
+    const { fake, session, pitrus, container } = withPitrus();
+    fake.refusedRoutes.add("compose.deploy");
+    await expect(session.updateOwnImage(container, NEWER)).rejects.toThrow();
+    expect(pitrus.composeFile).toBe(file(FORMER));
+  });
+
+  it("is followed all the same when the answer to the deployment is lost", async () => {
+    const { fake, session, pitrus, container } = withPitrus();
+    fake.loseAnswersOf("compose.deploy");
+    expect(await ended(await session.updateOwnImage(container, NEWER))).toBe("deployed");
+    expect(pitrus.composeFile).toBe(file(NEWER));
+  });
+
+  it("says that the deployment never came", async () => {
+    const { fake, session, container } = withPitrus();
+    fake.loseNextDeploy = true;
+    expect(await ended(await session.updateOwnImage(container, NEWER))).toBe("late");
+  });
+
+  it("is told not taken when Dokploy drops the file without an error, and nothing is deployed", async () => {
+    const { fake, session, container } = withPitrus();
+    fake.droppedSettings.add("composeFile");
+    expect(await session.updateOwnImage(container, NEWER)).toEqual({ state: "not-taken" });
+    expect(fake.posts()).toEqual(["POST compose.update"]);
+  });
+
+  it("stays when the key does not see the service, or when no container is this one", async () => {
+    const { fake, session, pitrus, container } = withPitrus();
+    for (const elsewhere of ["f".repeat(12), "macbook", ""]) {
+      expect(await session.updateOwnImage(elsewhere, NEWER)).toEqual({ state: "unseen" });
+    }
+    fake.hidden.add(pitrus.composeId);
+    expect(await session.updateOwnImage(container, NEWER)).toEqual({ state: "unseen" });
+    expect(fake.posts()).toEqual([]);
+  });
+
+  it.each([
+    ["a variable names the image", { composeFile: file("${PITRUS_IMAGE}") }],
+    ["the image comes from another repository", { composeFile: file("mirror.example/pitrus-server:1.2.0") }],
+    ["Dokploy reads the file from a Git repository", { sourceType: "github" }],
+  ])("stays when %s", async (_why, fields) => {
+    const { fake, session, container } = withPitrus(fields);
+    expect(await session.updateOwnImage(container, NEWER)).toEqual({ state: "not-editable" });
+    expect(fake.posts()).toEqual([]);
+  });
+});

@@ -12,6 +12,7 @@ import { configureHttp } from "./http.js";
 import { type Resolver, systemResolver } from "./outbound/outbound-addresses.js";
 import type { MonitoringPorts } from "./monitoring/monitoring.ports.js";
 import { parseTrustProxy, TrustedProxies } from "./security/trusted-proxies.js";
+import type { UpdatePorts } from "./update/ports.js";
 
 export interface AppOptions {
   readonly clock?: Clock;
@@ -24,12 +25,21 @@ export interface AppOptions {
   readonly ports?: ProcedurePorts;
   /** What the monitoring reaches outside: the storage, the alert channel, the engines. Real by default. */
   readonly monitoring?: MonitoringPorts;
+  /** Where the versions of Pitrus are read, and the container it runs in. Real by default. For tests. */
+  readonly updates?: UpdatePorts;
 }
 
 /** The application, configured but not listening yet. */
 export async function createApp(config: Config, options: AppOptions = {}): Promise<NestExpressApplication> {
   const app = await NestFactory.create<NestExpressApplication>(
-    AppModule.forRoot(config, options.clock ?? systemClock, options.resolver, options.ports, options.monitoring),
+    AppModule.forRoot(
+      config,
+      options.clock ?? systemClock,
+      options.resolver,
+      options.ports,
+      options.monitoring,
+      options.updates,
+    ),
     // The body as received (rawBody): a browser that remembers the keys signs it (docs/adr/0054).
     // eslint-disable-next-line @typescript-eslint/no-unsafe-class-instance-assignment -- NestJS types its options as a class, and documents them as a plain object.
     { logger: options.logger ?? ["log", "warn", "error", "fatal"], rawBody: true },

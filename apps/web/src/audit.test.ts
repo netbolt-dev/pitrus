@@ -63,7 +63,7 @@ describe("the audit log's entries of the procedures", () => {
     expect(describe_("agent_server_matched", { agentId: "agent-a" }).key).toBe("audit.actions.agentServerMatched");
   });
 
-  it("describe every action of the procedures", () => {
+  it("describe every action of the procedures and of the updates", () => {
     for (const action of [
       "procedure_planned",
       "procedure_run",
@@ -80,6 +80,8 @@ describe("the audit log's entries of the procedures", () => {
       "agent_server_names_unread",
       "chain_keys_handed_over",
       "restored_database_kept",
+      "update_started",
+      "update_failed",
     ]) {
       expect(describe_(action).key, action).not.toBe("audit.actions.unknown");
     }

@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { INTERFACE_DELAYS, outboundHostKey, readDelays } from "@pitrus/core";
 
 import { parseTrustProxy, TrustProxyError } from "./security/trusted-proxies.js";
+import { versionNumbers } from "./update/releases.js";
 
 /** The settings of the server, read from its environment when it starts. */
 export interface Config {
@@ -59,6 +60,13 @@ export interface Config {
   readonly creationLock?: string;
   /** How often the server looks whether a tool backup is due, in milliseconds; 0 turns it off, as in the tests. */
   readonly toolBackupEvery: number;
+  /** The version of Pitrus this is, which its image carries (`PITRUS_VERSION`); none when built from sources. */
+  readonly version: string | undefined;
+  /**
+   * How often the server looks for a newer version, in milliseconds (docs/adr/0058); 0 when `PITRUS_CHECK_UPDATES` is
+   * false, and in the tests: a person can still look from the interface.
+   */
+  readonly updateCheckEvery: number;
 }
 
 /**
@@ -94,6 +102,9 @@ export const MONITOR_EVERY = INTERFACE_DELAYS.roundEvery.standard;
 
 /** The server looks every minute whether a tool backup is due (docs/adr/0032). */
 export const TOOL_BACKUP_LOOK_EVERY = 60_000;
+
+/** The server looks four times a day for a newer version of Pitrus (docs/adr/0058). */
+export const UPDATE_CHECK_EVERY = 6 * 60 * 60 * 1000;
 
 /** Hosts that browsers treat as a secure context over plain HTTP. */
 function isLoopbackName(hostname: string): boolean {
@@ -246,8 +257,18 @@ export function readConfig(env: Readonly<Record<string, string | undefined>>): C
     silentAfter: delays.silentAfter,
     uploadLagWarning: delays.uploadLagWarning,
     toolBackupEvery: TOOL_BACKUP_LOOK_EVERY,
+    version: readVersion(env.PITRUS_VERSION),
+    updateCheckEvery: readFlag("PITRUS_CHECK_UPDATES", nonEmpty(env.PITRUS_CHECK_UPDATES) ?? "true")
+      ? UPDATE_CHECK_EVERY
+      : 0,
     ...(creationLock === undefined ? {} : { creationLock }),
   };
+}
+
+/** The version its image was built as; anything else is a build from sources, which no setting keeps from starting. */
+function readVersion(text: string | undefined): string | undefined {
+  const version = text?.trim().replace(/^v/u, "") ?? "";
+  return versionNumbers(version) === undefined ? undefined : version;
 }
 
 /** The proxies to trust, checked as the server starts; the loopback only unless set (docs/adr/0039). */

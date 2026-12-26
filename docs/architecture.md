@@ -102,6 +102,10 @@ An invited administrator has two steps: the account, with the way to sign in the
 The master key is not theirs to download: another administrator opens the backups for them once they compared the
 fingerprint of their account key by voice (section 6).
 
+Pitrus then looks for its own new versions, and installs one at a click, from the page of its version, by changing the
+image of its own service on the platform. The dedicated member must have been given that service once
+([ADR 0058](adr/0058-update-pitrus-from-its-interface.md)).
+
 The address of the panel, the storage endpoint and the address of the alert channel are checked when they are saved
 and at each connection the server opens to them
 ([ADR 0028](adr/0028-check-every-outbound-address-of-the-server.md)).
@@ -260,7 +264,8 @@ A phone reads everything and restores, but changes the platform only from a comp
 - A restore to a minute is done there, with a passkey at the strict level (section 6), when Pitrus holds the access to the platform and keeps the
   master key. In manual mode, or without the kept master key, the phone says the restore is done on a computer.
 - Protecting a database, copying back, repointing and discarding a restored database are not offered on a phone: a line
-  says they are done on a computer. Neither is renaming a database, which no line mentions.
+  says they are done on a computer. Neither is renaming a database, which no line mentions. A phone tells of a new
+  version of Pitrus, and says that the update is made on a computer.
 - The rule is the interface's: the server knows no width and refuses nothing by it.
 
 ## 4. Architecture
@@ -1190,7 +1195,9 @@ The tool can read all the data of the databases and replace it: it is treated as
   everywhere else; `http:` only to a private address (RFC 1918, `100.64.0.0/10`, `fc00::/7`), such as
   `http://dokploy:3000` on a single server. An IPv6 address that carries an IPv4 one is judged by the IPv4 one, and no
   redirect is followed. The agent does not check its addresses again in v1: they are the ones the server checked when
-  they were saved. For development only, a server started with `PITRUS_ALLOW_CLEAR_OUTBOUND_HOSTS` reaches over public
+  they were saved. The one address the server calls that nobody enters is the public registry of its own image, for its
+  new versions ([ADR 0058](adr/0058-update-pitrus-from-its-interface.md)), without an account and without a word about
+  the installation; `PITRUS_CHECK_UPDATES=false` keeps it from doing so by itself. For development only, a server started with `PITRUS_ALLOW_CLEAR_OUTBOUND_HOSTS` reaches over public
   `http:` the hosts it names, and those alone; its interface says so on every page, its start writes it to the log, and
   the catalog template never sets it ([ADR 0034](adr/0034-call-listed-public-hosts-in-clear-in-development.md)).
   Loopback likewise is allowed only to a server started with `PITRUS_ALLOW_LOOPBACK_ADDRESSES=true`, for development and
@@ -1512,6 +1519,10 @@ The tool can read all the data of the databases and replace it: it is treated as
   which nobody knows, and a name given in Pitrus, one more thing to type.
 - **Renaming a database** ([ADR 0056](adr/0056-rename-a-database-on-the-platform.md)): on the platform, so that a
   database has one name everywhere. Set aside: a name of its own in Pitrus, and restored databases, found by their names.
+- **Updating Pitrus** ([ADR 0058](adr/0058-update-pitrus-from-its-interface.md)): from its interface, at a click, the
+  image of its own service changed on the platform and nothing else of it, pinned by its digest. The agents keep the
+  image they were installed with. Set aside: installing a version without a click, a moving tag, and a container that
+  updates others, which needs `docker.sock`.
 - **Name**: Pitrus, site at `pitrus.dev` (header of this document). Set aside: names that cite the WAL, a database or
   a platform; those that promise more than v1 (OpenPITR); flat compounds (MinuteRestore, Rewindbase).
 - **Logo** (`docs/logo/pitrus.svg`): a citrus slice, echoing the name, with eight symmetric segments. The top left one

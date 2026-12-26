@@ -111,6 +111,7 @@ const TRANSLATIONS: readonly Translation[] = [
       "nav.menu",
       "agents.title",
       "agents.version",
+      "update.nav",
       "audit.action",
       "audit.count",
       "audit.countOne",

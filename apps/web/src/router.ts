@@ -28,6 +28,7 @@ import SettingsView from "./views/SettingsView.vue";
 import SetupAccountView from "./views/SetupAccountView.vue";
 import SetupView from "./views/SetupView.vue";
 import SignInView from "./views/SignInView.vue";
+import UpdateView from "./views/UpdateView.vue";
 import VisitAlertsView from "./views/VisitAlertsView.vue";
 import VisitCodesView from "./views/VisitCodesView.vue";
 import VisitDoneView from "./views/VisitDoneView.vue";
@@ -74,6 +75,7 @@ export const router = createRouter({
     { path: "/administrators", name: "administrators", component: AdministratorsView },
     { path: "/audit-log", name: "audit-log", component: AuditLogView },
     { path: "/settings", name: "settings", component: SettingsView },
+    { path: "/settings/update", name: "update", component: UpdateView },
     { path: "/settings/security", name: "security", component: SecurityView },
     { path: "/settings/security/ways", name: "security-ways", component: SecurityWaysView },
     { path: "/settings/security/ways/add", name: "security-add", component: SecurityAddView },

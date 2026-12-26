@@ -1,5 +1,5 @@
 ---
-sourceHash: ff4e947ad1e4f40f
+sourceHash: 8c7175844b05f571
 ---
 
 # Modelo de seguridad {#security-model}
@@ -154,6 +154,10 @@ claves de cadena que el agente olvidó.
 - Cada dirección a la que llama el servidor (el panel de Dokploy, el almacenamiento, el canal de alertas) se comprueba
   al guardarla y en cada conexión: nunca una dirección de loopback, de enlace local o de metadatos, `http:` sin cifrar
   solo hacia direcciones privadas, y sin seguir ninguna redirección.
+- El servidor busca sus versiones nuevas en el registro público de su imagen, sin cuenta, y no envía nada sobre su
+  instalación. `PITRUS_CHECK_UPDATES=false` impide que lo haga por sí solo.
+- Una actualización desde la interfaz instala la imagen que nombra ese registro, fijada por su huella: usted confía en
+  quien publica Pitrus, como cuando lo instaló. Nada se instala sin el clic de un administrador.
 
 ## El proxy delante de Pitrus {#the-proxy-in-front-of-pitrus}
 

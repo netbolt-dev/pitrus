@@ -1300,6 +1300,49 @@ export const fr: Messages = {
     retentionConfirmLost: "Plus restaurable",
     retentionConfirmRange: "{start} → {end}",
   },
+  update: {
+    nav: "Version",
+    title: "Version de Pitrus",
+    lead: "La version installée, et la mise à jour vers la plus récente.",
+    open: "Voir la version",
+    available: "Mise à jour disponible",
+    fromSources: "Construit depuis les sources",
+    sourcesText: "Ce Pitrus a été construit depuis ses sources : il n'a pas de version à comparer à celles publiées.",
+    current: "Version installée",
+    latest: "Dernière version",
+    unknown: "Inconnue",
+    checked: "Dernière vérification",
+    never: "Pas encore",
+    check: "Vérifier maintenant",
+    checkFailed: "La dernière version n'a pas pu être lue. Pitrus la cherche sur Internet : réessayez plus tard.",
+    upToDate: "Pitrus est à jour",
+    upToDateText: "Pitrus cherche une nouvelle version quatre fois par jour, et vous le dit en bas du menu.",
+    upToDateTextOff: "Ce serveur ne cherche pas les nouvelles versions tout seul : vérifiez depuis cette page.",
+    offered: "La version {version} est disponible",
+    offeredText: "Vous utilisez la version {version}.",
+    major:
+      "Cette version change beaucoup de choses. Lisez d'abord ce qu'elle change : elle peut demander une action avant la mise à jour.",
+    notes: "Ce que change cette version",
+    goingBack: "Revenir à l'ancienne version",
+    effects: "Pendant la mise à jour",
+    effectData: "Vos bases, vos sauvegardes et vos réglages restent en place.",
+    effectBackups: "Les sauvegardes continuent.",
+    effectAway: "Pitrus est injoignable environ une minute, puis cette page se rouvre toute seule.",
+    effectAgents: "Les agents déjà installés gardent leur version.",
+    onComputer: "La mise à jour se fait sur un ordinateur : ouvrez cette page sur un écran plus large.",
+    keyMissing: "La mise à jour a besoin d'une clé jetable de {platform} : remettez-en une d'abord.",
+    start: "Mettre à jour vers {version}",
+    byHand: "Mettre à jour à la main",
+    imageLine: "La ligne de la nouvelle version",
+    running: "Installation de la version {version}",
+    runningText: "Pitrus s'arrête, puis redémarre dans sa nouvelle version. Cette page se rouvre toute seule.",
+    slow: "C'est plus long que d'habitude. Regardez le dernier déploiement de Pitrus dans {platform}.",
+    unfinished: "La version {version} n'a pas été installée",
+    failedText:
+      "La version {version} tourne toujours, et rien n'est perdu. Le dernier déploiement de Pitrus dans {platform} dit pourquoi il a échoué.",
+    stuckText:
+      "La version {version} tourne toujours, alors que {platform} n'a pas signalé d'échec. Regardez-y le dernier déploiement de Pitrus, puis réessayez.",
+  },
   agents: {
     title: "Agents",
     intro: "Un par serveur : il sauvegarde, chiffre et signe les bases de ce serveur.",
@@ -1850,7 +1893,7 @@ export const fr: Messages = {
         "Il prouve que ce serveur est le vôtre. Dans Dokploy, onglet Environment de Pitrus : PITRUS_SETUP_TOKEN.",
       keyStep1: "Dans Dokploy, invitez un membre réservé à Pitrus : il ne verra que ce que vous lui donnez.",
       keyStep2:
-        "Dans ses permissions, autorisez l'accès à l'API, la création et la suppression de services, et donnez-lui les bases à protéger.",
+        "Dans ses permissions, autorisez l'accès à l'API, la création et la suppression de services, et donnez-lui les bases à protéger, ainsi que le service de Pitrus lui-même pour ses mises à jour.",
       keyStep3:
         "Connecté comme ce membre, créez une clé d'API avec « Enable Rate Limiting » désactivé et « Total Request Limit » vide, puis collez-la ici.",
       configureDatabase:
@@ -1876,7 +1919,7 @@ export const fr: Messages = {
       valueAppName: "Nom de l'application",
       valueVolumeHelper: "Assistant de volume",
       dedicatedMember:
-        "Dans Dokploy, invitez un membre réservé à Pitrus et créez son compte. Dans ses permissions, autorisez l'accès à l'API, la création et la suppression de services, et donnez-lui les projets et environnements des bases à protéger, ou ces seules bases : rien d'autre, ni accès à Docker, ni droit sur vos applications. Connecté comme ce membre, créez sa clé d'API : c'est celle que Pitrus utilise.",
+        "Dans Dokploy, invitez un membre réservé à Pitrus et créez son compte. Dans ses permissions, autorisez l'accès à l'API, la création et la suppression de services, et donnez-lui les projets et environnements des bases à protéger, ou ces seules bases, ainsi que le service de Pitrus lui-même pour ses mises à jour : rien d'autre, ni accès à Docker, ni droit sur vos applications. Connecté comme ce membre, créez sa clé d'API : c'est celle que Pitrus utilise.",
       keyWithoutLimit:
         "Dans Dokploy, créez la clé avec « Enable Rate Limiting » désactivé et « Total Request Limit » vide : une clé limitée en nombre d'appels arrête un geste en cours de route.",
       configureDatabaseTitle: "Posez les réglages de démarrage de la base",
@@ -1890,6 +1933,12 @@ export const fr: Messages = {
       deleteAgentTitle: "Supprimez le service de l'agent",
       deleteDatabaseTitle: "Videz la base, puis supprimez-la",
       stopDatabaseTitle: "Arrêtez la base",
+      updateStep1: "Dans Dokploy, ouvrez le service de Pitrus, puis son fichier compose.",
+      updateStep2:
+        "Remplacez la ligne qui commence par « image: » par celle ci-dessous, en gardant les espaces qui la précèdent.",
+      updateStep3: "Enregistrez, puis déployez le service.",
+      updateAccess:
+        "Dans Dokploy, ouvrez les permissions du membre de Pitrus et donnez-lui accès au service de Pitrus lui-même. C'est à faire une seule fois : les prochaines mises à jour se feront en un clic.",
     },
   },
   switchover: {
@@ -2251,6 +2300,8 @@ export const fr: Messages = {
       agentServerMatchedAutomatic: "Agent rapproché de son serveur, par son nom",
       agentServerRenamed: "Serveur d'un agent montré sous un nouveau nom",
       databaseRenamed: "Base {from} renommée en {to}",
+      updateStarted: "Mise à jour de Pitrus de {from} vers {to} lancée",
+      updateFailed: "Mise à jour de Pitrus vers {to} non terminée : l'ancienne version tourne toujours",
       agentServerNamesUnread:
         "Mode à la main choisi sans relire les noms des serveurs : la plateforme n'a pas répondu, ou a refusé la clé",
       mainPasswordHandedOver: "Mot de passe principal d'une base remis",
@@ -2554,6 +2605,15 @@ export const fr: Messages = {
     add_on_versions_differ:
       "Un module complémentaire des bases n'est pas des deux côtés à la version que crée l'image de l'originale : mettez-le à jour là où il est plus ancien, puis contrôlez à nouveau.",
     procedure_not_unconfirmed: "Cette procédure n'attend pas de confirmation.",
+    update_not_available: "Cette version n'est plus celle à installer. Rechargez la page pour voir la plus récente.",
+    update_running: "Pitrus est en cours de mise à jour : attendez la fin, puis réessayez.",
+    update_procedure_running: "Un geste est en cours : attendez qu'il se termine, puis mettez Pitrus à jour.",
+    update_service_unseen:
+      "La clé de Pitrus ne voit pas le service où tourne Pitrus lui-même : il ne peut pas le mettre à jour.",
+    update_not_editable:
+      "Sur cette installation, la version ne peut pas être changée d'ici : mettez-la à jour à la main, comme ci-dessous.",
+    update_not_taken:
+      "La plateforme n'a pas pris la nouvelle version, et l'ancienne tourne toujours. Mettez-la à jour à la main.",
     storage_unreachable: "Le stockage est injoignable ou illisible. Vérifiez ses réglages, puis réessayez.",
     certificate_refused: "Le certificat est refusé : il n'a pas été fait avec la clé maîtresse de cette installation.",
     restore_not_prepared: "Cherchez de nouveau les sauvegardes, puis choisissez-en une.",

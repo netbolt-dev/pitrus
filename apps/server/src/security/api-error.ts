@@ -133,7 +133,13 @@ export type ErrorCode =
   | "roles_missing"
   | "tool_outdated"
   | "add_on_versions_differ"
-  | "procedure_not_unconfirmed";
+  | "procedure_not_unconfirmed"
+  | "update_not_available"
+  | "update_running"
+  | "update_procedure_running"
+  | "update_service_unseen"
+  | "update_not_editable"
+  | "update_not_taken";
 
 const STATUS: Record<ErrorCode, HttpStatus> = {
   invalid_request: HttpStatus.BAD_REQUEST,
@@ -265,6 +271,12 @@ const STATUS: Record<ErrorCode, HttpStatus> = {
   tool_outdated: HttpStatus.CONFLICT,
   add_on_versions_differ: HttpStatus.CONFLICT,
   procedure_not_unconfirmed: HttpStatus.CONFLICT,
+  update_not_available: HttpStatus.CONFLICT,
+  update_running: HttpStatus.CONFLICT,
+  update_procedure_running: HttpStatus.CONFLICT,
+  update_service_unseen: HttpStatus.CONFLICT,
+  update_not_editable: HttpStatus.CONFLICT,
+  update_not_taken: HttpStatus.CONFLICT,
 };
 
 export class ApiError extends HttpException {

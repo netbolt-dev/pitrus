@@ -78,6 +78,8 @@ export interface FakeCompose {
   readonly environmentId: string;
   readonly serverId: string | null;
   description: string | null;
+  /** `github` at its creation, as Dokploy's own default, until a file is given (`raw`). */
+  sourceType: string;
   composeFile: string;
   env: string;
 }
@@ -289,8 +291,13 @@ export class FakeDokploy {
    * set-up runs on every server it prepares.
    */
   readonly unreachableServers = new Set<string>();
-  /** Settings `postgres.update` drops without an error, as a release whose schema no longer has them would. */
+  /**
+   * Settings `postgres.update` drops without an error, as a release whose schema no longer has them would, and
+   * `composeFile` for `compose.update`.
+   */
   readonly droppedSettings = new Set<string>();
+  /** Images no registry has: a deployment that needs one fails, and leaves the containers that ran before it. */
+  readonly missingImages = new Set<string>();
   /** `compose.delete` then leaves the service's containers, as when `docker compose down` fails. */
   downFails = false;
   /** The next `compose.deploy` is accepted, then lost. */
@@ -391,6 +398,29 @@ export class FakeDokploy {
     Object.assign(database.settings, fields.settings);
     if (fields.deployed) this.#deployPostgres(database);
     return database;
+  }
+
+  /** A compose service the user made and deployed from a file Dokploy holds. */
+  addCompose(fields: { name: string; composeFile: string; sourceType?: string; serverId?: string }): FakeCompose {
+    const compose: FakeCompose = {
+      composeId: this.#id("compose"),
+      name: fields.name,
+      appName: `${fields.name}-${this.#suffix()}`,
+      environmentId: FAKE_ENVIRONMENT,
+      serverId: this.#server(fields.serverId),
+      description: "The user's.",
+      sourceType: fields.sourceType ?? "raw",
+      composeFile: fields.composeFile,
+      env: "",
+    };
+    this.composes.set(compose.composeId, compose);
+    this.#up(compose);
+    return compose;
+  }
+
+  /** The identifier of the container a compose service runs in. */
+  containerOf(compose: FakeCompose): string {
+    return this.containers.find((item) => item.project === compose.appName)?.containerId ?? "";
   }
 
   /** The files of a volume of a server (the panel's by default), or `undefined` if it does not exist. */
@@ -524,6 +554,7 @@ export class FakeDokploy {
           environmentId: id("environmentId"),
           serverId: this.#server(input.serverId),
           description: (input.description as string | undefined) ?? null,
+          sourceType: "github",
           composeFile: "",
           env: "",
         };
@@ -532,7 +563,10 @@ export class FakeDokploy {
       }
       case "compose.update": {
         const compose = this.#visibleCompose(id("composeId"));
-        if (typeof input.composeFile === "string") compose.composeFile = input.composeFile;
+        if (typeof input.sourceType === "string") compose.sourceType = input.sourceType;
+        if (typeof input.composeFile === "string" && !this.droppedSettings.has("composeFile")) {
+          compose.composeFile = input.composeFile;
+        }
         if (typeof input.env === "string") compose.env = input.env;
         if ("description" in input) compose.description = input.description as string | null;
         return true;
@@ -601,6 +635,12 @@ export class FakeDokploy {
   #id(kind: string): string {
     this.#ids += 1;
     return `${kind}-${String(this.#ids)}`;
+  }
+
+  /** An identifier as `docker ps` lists it: twelve hexadecimal digits, which Docker also names the host after. */
+  #containerId(): string {
+    this.#ids += 1;
+    return (0xc0de_0000_0000 + this.#ids).toString(16);
   }
 
   #suffix(): string {
@@ -793,8 +833,9 @@ export class FakeDokploy {
     );
   }
 
-  /** `docker compose up -d`: false if it fails, for an external volume that does not exist. */
+  /** `docker compose up -d`: false if it fails, for an external volume or an image that does not exist. */
   #up(compose: FakeCompose): boolean {
+    if ([...this.missingImages].some((image) => compose.composeFile.includes(image))) return false;
     const env = parseEnvironment(compose.env);
     const file = parseCompose(compose.composeFile, env);
     const volumeName = (key: string): string => file.volumes.get(key)?.name ?? `${compose.appName}_${key}`;
@@ -810,7 +851,7 @@ export class FakeDokploy {
     } else {
       for (const service of file.services) {
         this.containers.push({
-          containerId: this.#id("container"),
+          containerId: this.#containerId(),
           name: `${compose.appName}-${service.name}-1`,
           project: compose.appName,
           server: compose.serverId,
@@ -831,7 +872,7 @@ export class FakeDokploy {
     const containers = new Map<string, FakeContainer>();
     for (const service of file.services) {
       const container: FakeContainer = {
-        containerId: this.#id("container"),
+        containerId: this.#containerId(),
         name: `${compose.appName}-${service.name}-1`,
         project: compose.appName,
         server: compose.serverId,

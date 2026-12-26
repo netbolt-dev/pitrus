@@ -82,6 +82,7 @@ describe("a creation left unanswered", () => {
         environmentId: FAKE_ENVIRONMENT,
         serverId: null,
         description: "The user's.",
+        sourceType: "raw",
         composeFile: "users: compose",
         env: "USER=1",
       });

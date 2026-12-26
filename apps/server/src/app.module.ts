@@ -48,6 +48,9 @@ import { SettingsTrials } from "./settings/settings-trials.js";
 import { RestoreService } from "./tool-backup/restore.service.js";
 import { RestoreController, ToolBackupController } from "./tool-backup/tool-backup.controller.js";
 import { ToolBackupService } from "./tool-backup/tool-backup.service.js";
+import { productionUpdatePorts, UPDATE_PORTS, type UpdatePorts } from "./update/ports.js";
+import { UpdateController } from "./update/update.controller.js";
+import { UpdateService } from "./update/update.service.js";
 
 @Module({})
 export class AppModule {
@@ -57,6 +60,7 @@ export class AppModule {
     resolver: Resolver = systemResolver,
     ports: ProcedurePorts = productionPorts(config.creationLock),
     monitoring?: MonitoringPorts,
+    updates: UpdatePorts = productionUpdatePorts(),
   ): DynamicModule {
     return {
       module: AppModule,
@@ -84,6 +88,7 @@ export class AppModule {
         RetentionController,
         ToolBackupController,
         RestoreController,
+        UpdateController,
       ],
       providers: [
         { provide: APP_GUARD, useClass: ThrottlerGuard },
@@ -114,6 +119,8 @@ export class AppModule {
         MonitoringService,
         ToolBackupService,
         RestoreService,
+        { provide: UPDATE_PORTS, useValue: updates },
+        UpdateService,
       ],
     };
   }

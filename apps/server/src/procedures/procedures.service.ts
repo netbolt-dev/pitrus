@@ -34,6 +34,7 @@ import {
   type KnownDatabase,
   latestFullBackup,
   type ObjectStorage,
+  type OwnImageUpdate,
   type Person,
   type Plan,
   type PlatformAccess as ShellPlatformAccess,
@@ -607,6 +608,8 @@ export class ProceduresService implements OnModuleInit, OnModuleDestroy {
   private readonly runs = new Map<string, Promise<void>>();
   /** The checks of the protected databases that follow runs (`checkDatabasesAfter`). */
   private readonly checks = new Set<Promise<void>>();
+  /** The platform was asked to replace this process: no run starts meanwhile. */
+  private replacing = false;
 
   constructor(
     @Inject(DATABASE) private readonly database: Database,
@@ -745,6 +748,29 @@ export class ProceduresService implements OnModuleInit, OnModuleDestroy {
     followLabels(this.database, [{ ref, name, place: [] }]);
     if (database.name === name) return;
     this.audit.record("database_renamed", actor, { databaseId: database.id, from: database.name, to: name });
+  }
+
+  /**
+   * Has the platform run Pitrus on another image, in the place of this process (docs/adr/0058). Refused while a run goes
+   * on, which the change would interrupt; and no run starts from here on, unless this process turns out to stay.
+   */
+  async replaceServer(sessionToken: string, container: string, image: string): Promise<OwnImageUpdate> {
+    if (this.replacing) throw new ApiError("update_running");
+    if (this.runs.size > 0) throw new ApiError("update_procedure_running");
+    const session = this.session(sessionToken);
+    const stays = (): void => {
+      this.replacing = false;
+    };
+    this.replacing = true;
+    try {
+      const update = await this.platformCall(() => session.updateOwnImage(container, image));
+      if (update.state === "asked") void update.ended.then(stays, stays);
+      else stays();
+      return update;
+    } catch (error) {
+      stays();
+      throw error;
+    }
   }
 
   /** In manual mode, what protecting a database checks first, from what the person read on the platform. */
@@ -1775,7 +1801,8 @@ export class ProceduresService implements OnModuleInit, OnModuleDestroy {
   ): Promise<void> {
     const row = this.row(id);
     // An automatic run gives way, quietly, to any run or change that came while it read the agent's state.
-    if (automatic && (this.runs.has(id) || row.state !== "waiting")) return;
+    if (automatic && (this.replacing || this.runs.has(id) || row.state !== "waiting")) return;
+    if (this.replacing) throw new ApiError("update_running");
     if (this.runs.has(id)) throw new ApiError("procedure_running");
     if (row.state === "finished" || row.state === "cleaned-up") throw new ApiError("procedure_finished");
     const cleaning =

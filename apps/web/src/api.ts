@@ -148,6 +148,12 @@ const SERVER_CODES = new Set<string>([
   "tool_outdated",
   "add_on_versions_differ",
   "procedure_not_unconfirmed",
+  "update_not_available",
+  "update_running",
+  "update_procedure_running",
+  "update_service_unseen",
+  "update_not_editable",
+  "update_not_taken",
 ] satisfies ErrorCode[]);
 
 function isErrorCode(value: unknown): value is ErrorCode {
@@ -804,6 +810,26 @@ export interface Installation {
   /** The platform Pitrus drives, named on the screens of the platform access only. */
   readonly platform: string;
   readonly rpId: string;
+  /** The version of Pitrus this server runs, or null when it was built from sources. */
+  readonly version: string | null;
+  /** The newer version anyone can install, which every page tells of (docs/adr/0058). */
+  readonly updateAvailable: string | null;
+}
+
+/** Where the version of Pitrus stands (docs/adr/0058). Times in UTC. */
+export interface UpdateStatus {
+  readonly current: string | null;
+  /** The newest version anyone can install, with its image. */
+  readonly latest: { readonly version: string; readonly image: string } | null;
+  /** Whether that version comes after the one that runs. */
+  readonly available: boolean;
+  readonly checkedAt: string | null;
+  readonly checkFailed: boolean;
+  /** Whether the server looks for new versions by itself. */
+  readonly automatic: boolean;
+  readonly access: PlatformAccessMode | null;
+  /** The update asked of this server, which still runs. */
+  readonly run: { readonly version: string; readonly state: "deploying" | "failed" | "stuck" } | null;
 }
 
 export interface KeysOverview {
@@ -1328,6 +1354,12 @@ export const api = {
     ),
   handOverPlatformKey: (key: string) => request<{ expiresAt: string }>("POST", "/api/platform-key/handover", { key }),
   releasePlatformKey: () => request<undefined>("DELETE", "/api/platform-key"),
+
+  update: () => request<UpdateStatus>("GET", "/api/update"),
+  checkUpdate: () => request<UpdateStatus>("POST", "/api/update/check", {}),
+  /** Has the platform run a newer version of Pitrus in place of this server, which answers first. */
+  startUpdate: (version: string, confirmation: string | undefined) =>
+    request<UpdateStatus>("POST", "/api/update", { version }, confirmation),
 
   settings: () => request<Settings>("GET", "/api/settings"),
   /** With `sealed`, the key goes with the access; without, a new address erases the key sealed for the former one. */

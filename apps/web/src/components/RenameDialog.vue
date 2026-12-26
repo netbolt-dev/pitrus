@@ -6,9 +6,7 @@ import { computed, ref, watch } from "vue";
 
 import { api, type DatabaseSummary, type ErrorCode } from "../api.js";
 import { useTexts } from "../i18n/index.js";
-import { handOverSealedPlatformKey } from "../keys/flows.js";
-import { withKeys } from "../keys/handover.js";
-import { lightConfirmation, unlockKeys } from "../keys/unlock.js";
+import { withPlatformKey } from "../keys/handover.js";
 import { UiButton, UiDialog, UiProperties, UiProperty, UiTextField } from "../kit/index.js";
 import { errorCode } from "../passkeys.js";
 import DatabasePlace from "./DatabasePlace.vue";
@@ -41,31 +39,14 @@ watch(database, (shown) => {
   }
 });
 
-/** Renames it. The server lacking the sealed key, one gesture opens it and confirms the rename. */
-async function send(id: string, to: string): Promise<void> {
-  const rename = (confirmation: string | undefined) =>
-    withKeys((token) => api.renameDatabase(id, to, token), { confirmation });
-  if (!props.sealed || !props.keyNeeded) {
-    try {
-      await rename(await lightConfirmation());
-      return;
-    } catch (failure) {
-      // Held when the page was read, forgotten since: the person opens it now.
-      if (!props.sealed || errorCode(failure) !== "platform_key_needed") throw failure;
-    }
-  }
-  const keys = await unlockKeys();
-  await handOverSealedPlatformKey(keys);
-  await rename(keys.confirmation);
-}
-
 async function rename(): Promise<void> {
   const shown = database.value;
   if (shown === undefined || !ready.value || busy.value) return;
   busy.value = true;
   error.value = undefined;
   try {
-    await send(shown.id, name.value.trim());
+    const to = name.value.trim();
+    await withPlatformKey((token) => api.renameDatabase(shown.id, to, token), props);
     database.value = undefined;
     emit("renamed");
   } catch (failure) {

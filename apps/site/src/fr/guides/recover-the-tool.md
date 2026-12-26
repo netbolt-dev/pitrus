@@ -1,5 +1,5 @@
 ---
-sourceHash: 55692485585ea3c1
+sourceHash: 92b651377de13332
 ---
 
 # Remettre Pitrus en place depuis ses sauvegardes de l'outil {#recover-pitrus-from-its-tool-backups}
@@ -170,7 +170,8 @@ copies d'une base perdue restent entières dans le bucket, lisibles avec la clé
 Avant qu'une mise à jour change les données de l'outil, la nouvelle version les garde telles qu'elles étaient et les
 range comme une sauvegarde de l'outil du schéma précédent, avant toute autre. Pour revenir à la version précédente :
 
-1. **Arrêtez Pitrus**, dans Dokploy, et remettez son image à la version précédente.
+1. **Arrêtez Pitrus**, dans Dokploy, et remettez son image à la version précédente, dans le fichier compose de son
+   service : celui que change une [mise à jour depuis l'interface](install.md#update-pitrus).
 2. **Donnez-lui des données de l'outil vides** : une restauration ne se fait que sur une installation sans compte.
    Dans les réglages du service dans Dokploy, montez un nouveau volume vide là où pointe `PITRUS_DATABASE`, et gardez
    l'ancien volume jusqu'à la fin du retour en arrière.

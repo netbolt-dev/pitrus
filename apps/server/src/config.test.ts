@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { ConfigError, readConfig } from "./config.js";
+import { ConfigError, readConfig, UPDATE_CHECK_EVERY } from "./config.js";
 
 const TOKEN = "a".repeat(44);
 
@@ -112,6 +112,23 @@ describe("readConfig", () => {
     );
     expect(() => readConfig({ ...origin, PITRUS_AGENT_IMAGE: "agent" })).toThrow(/with its tag/u);
     expect(() => readConfig({ ...origin, PITRUS_AGENT_IMAGE: "agent:1; rm" })).toThrow(/with its tag/u);
+  });
+
+  it("reads the version its image carries, and keeps starting as a build from sources without one", () => {
+    const origin = { PITRUS_ORIGIN: "https://pitrus.example.com" };
+    expect(readConfig({ ...origin, PITRUS_VERSION: "1.3.0" }).version).toBe("1.3.0");
+    expect(readConfig({ ...origin, PITRUS_VERSION: "v1.3.0" }).version).toBe("1.3.0");
+    for (const other of [undefined, "", "unknown", "1.3", "1.3.0-rc.1"]) {
+      expect(readConfig({ ...origin, PITRUS_VERSION: other }).version, other).toBeUndefined();
+    }
+  });
+
+  it("looks for a newer version, unless told not to", () => {
+    const origin = { PITRUS_ORIGIN: "https://pitrus.example.com" };
+    expect(readConfig(origin).updateCheckEvery).toBe(UPDATE_CHECK_EVERY);
+    expect(readConfig({ ...origin, PITRUS_CHECK_UPDATES: "true" }).updateCheckEvery).toBe(UPDATE_CHECK_EVERY);
+    expect(readConfig({ ...origin, PITRUS_CHECK_UPDATES: "false" }).updateCheckEvery).toBe(0);
+    expect(() => readConfig({ ...origin, PITRUS_CHECK_UPDATES: "no" })).toThrow(/must be true or false/u);
   });
 
   it("refuses a short setup token without showing it", () => {

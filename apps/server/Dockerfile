@@ -60,13 +60,16 @@ COPY LICENSE NOTICE /app/
 # The image of the agents this interface installs: the agent of the same release, with its digest, given by the build.
 # Empty, the interface installs no agent, and says so.
 ARG PITRUS_AGENT_IMAGE=
-# What the image was built from, given by the build: the commit.
+# What the image was built from, given by the build: the commit, and the version of a release. Without a version, the
+# interface offers no update (docs/adr/0058).
 ARG PITRUS_REVISION=unknown
+ARG PITRUS_VERSION=
 ENV NODE_ENV=production \
     PITRUS_WEB_ROOT=/app/web \
     PITRUS_DATABASE=/var/lib/pitrus/pitrus.sqlite \
     PITRUS_AGENT_IMAGE=${PITRUS_AGENT_IMAGE} \
-    PITRUS_REVISION=${PITRUS_REVISION}
+    PITRUS_REVISION=${PITRUS_REVISION} \
+    PITRUS_VERSION=${PITRUS_VERSION}
 LABEL org.opencontainers.image.title="Pitrus" \
       org.opencontainers.image.description="Point-in-time recovery for the PostgreSQL databases of Dokploy" \
       org.opencontainers.image.licenses="Apache-2.0" \

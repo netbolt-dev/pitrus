@@ -121,6 +121,9 @@ const clearOutbound = computed(() => {
     : t("app.clearOutbound", { hosts: new Intl.ListFormat(locale.value, { type: "conjunction" }).format(hosts) });
 });
 
+/** The newer version of Pitrus, told at the foot of the menu (docs/adr/0058): it waits, and stops nothing. */
+const newer = computed(() => state.installation?.updateAvailable ?? undefined);
+
 const go = (to: RouteLocationRaw) => () => {
   void router.push(to);
 };
@@ -169,19 +172,28 @@ async function leave(): Promise<void> {
               </li>
             </ul>
           </nav>
-          <div class="shell__who">
-            <UiTooltip :text="t('nav.security')">
-              <RouterLink
-                :class="['shell__me', { 'shell__me--current': onSecurity }]"
-                :to="{ name: 'security' }"
-                :aria-current="onSecurity ? 'page' : undefined"
-                data-testid="account-link"
-              >
-                <UiAvatar :name="accountName" />
-                <span class="shell__name">{{ accountName }}</span>
-              </RouterLink>
-            </UiTooltip>
-            <UiIconButton :label="leaveLabel" icon="signOut" size="sm" @click="leave" />
+          <div class="shell__foot">
+            <RouterLink v-if="newer" class="shell__update" :to="{ name: 'update' }" data-testid="update-notice">
+              <UiIcon name="download" />
+              <span class="shell__update-words">
+                {{ t("update.available") }}
+                <span class="shell__update-version">{{ newer }}</span>
+              </span>
+            </RouterLink>
+            <div class="shell__who">
+              <UiTooltip :text="t('nav.security')">
+                <RouterLink
+                  :class="['shell__me', { 'shell__me--current': onSecurity }]"
+                  :to="{ name: 'security' }"
+                  :aria-current="onSecurity ? 'page' : undefined"
+                  data-testid="account-link"
+                >
+                  <UiAvatar :name="accountName" />
+                  <span class="shell__name">{{ accountName }}</span>
+                </RouterLink>
+              </UiTooltip>
+              <UiIconButton :label="leaveLabel" icon="signOut" size="sm" @click="leave" />
+            </div>
           </div>
         </aside>
         <div class="shell__body">
@@ -225,6 +237,11 @@ async function leave(): Promise<void> {
                 </ul>
               </nav>
               <div class="drawer__foot">
+                <RouterLink v-if="newer" class="drawer__update" :to="{ name: 'update' }" data-testid="update-notice">
+                  <UiIcon name="download" :size="20" />
+                  {{ t("update.available") }}
+                  <span class="shell__update-version">{{ newer }}</span>
+                </RouterLink>
                 <div class="drawer__who">
                   <UiAvatar :name="accountName" size="md" />
                   <span class="drawer__name">{{ accountName }}</span>
@@ -347,11 +364,72 @@ async function leave(): Promise<void> {
   color: var(--accent);
 }
 
+.shell__foot {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: auto;
+}
+
+.shell__update {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 18px;
+  text-decoration: none;
+}
+
+.shell__update:hover {
+  border-color: var(--line-strong);
+  background: var(--hover);
+  color: var(--text);
+}
+
+.shell__update .ui-icon,
+.drawer__update .ui-icon {
+  color: var(--accent);
+}
+
+.shell__update-words {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 8px;
+  min-width: 0;
+}
+
+.shell__update-version {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.drawer__update {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 48px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: var(--text);
+  font-size: 15px;
+  text-decoration: none;
+}
+
+.drawer__update .shell__update-version {
+  margin-left: auto;
+}
+
 .shell__who {
   display: flex;
   align-items: center;
   gap: 4px;
-  margin-top: auto;
   padding: 10px 4px 0 2px;
   border-top: 1px solid var(--line);
 }
@@ -494,8 +572,10 @@ async function leave(): Promise<void> {
   padding: 16px 8px 8px;
 }
 
+/* The words that sign out go under the name where they leave it no room, as in French at the simple level. */
 .drawer__who {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 12px;
   padding-top: 16px;
@@ -503,8 +583,7 @@ async function leave(): Promise<void> {
 }
 
 .drawer__name {
-  flex: 1;
-  min-width: 0;
+  flex: 1 1 min-content;
   font-size: 15px;
   font-weight: 500;
 }
