@@ -120,6 +120,14 @@ export class TestEngine extends FakeEngine {
   /** Whether the reading of the log held never answers, as a database that hangs. */
   retainedLogHangs = false;
 
+  /** How many times the agent asked whether the database answers. */
+  readyAsked = 0;
+
+  override ready(access: DatabaseAccess): Promise<boolean> {
+    this.readyAsked++;
+    return super.ready(access);
+  }
+
   override async clearLostLog(access: DatabaseAccess): Promise<void> {
     if (this.clearFails) throw new Error("The database does not answer.");
     await super.clearLostLog(access);
@@ -230,6 +238,9 @@ export class Installation {
     /** How each request asked to treat a redirection. */
     redirects: [] as RequestInit["redirect"][],
   };
+  /** How far ahead of the machine's clock the database and the agent are, in milliseconds: a test moves it forward. */
+  clockAhead = 0;
+  readonly now = (): Date => new Date(Date.now() + this.clockAhead);
   /** The status the alert channel answers with: alerts count only when it is a success. */
   alertStatus = 200;
   #agent: Agent | undefined;
@@ -240,7 +251,7 @@ export class Installation {
     readonly dataPath: string,
     engineOptions: FakeEngineOptions,
   ) {
-    this.engine = new TestEngine(engineOptions);
+    this.engine = new TestEngine({ now: this.now, ...engineOptions });
     this.engine.addDatabase("db-host");
   }
 
@@ -297,7 +308,7 @@ export class Installation {
   start(
     settings: AgentSettings = this.settings(),
     timing: Partial<SupervisorTiming> = {},
-    now?: () => Date,
+    now: () => Date = this.now,
     fromSettings: readonly (keyof SupervisorTiming)[] = [],
   ): Agent {
     const rhythms = Object.fromEntries(
@@ -307,7 +318,7 @@ export class Installation {
     ) as Partial<SupervisorTiming>;
     const agent = new Agent({
       settings,
-      ...(now === undefined ? {} : { now }),
+      now,
       storage: this.storage,
       engineFor: () => this.engine,
       log: new Logger((line) => this.lines.push(line), settings.secrets, {}, "debug"),
@@ -345,9 +356,9 @@ export class Installation {
 
   /** Writes changes, a few milliseconds apart. */
   async write(count: number, every = 3): Promise<Date> {
-    let last = new Date();
+    let last = this.now();
     for (let i = 0; i < count; i++) {
-      last = new Date();
+      last = this.now();
       this.database.write(last);
       await new Promise((resolve) => setTimeout(resolve, every));
     }
@@ -368,7 +379,7 @@ export class Installation {
   }
 
   async window(): Promise<RestoreWindow> {
-    return restoreWindow(await this.chains(), { engine: this.engine, now: new Date(Date.now() + 1000) });
+    return restoreWindow(await this.chains(), { engine: this.engine, now: new Date(this.now().getTime() + 1000) });
   }
 
   /** Every version of each segment the parts of a chain's index listed, in the order of the parts. */
@@ -399,7 +410,11 @@ export class Installation {
   }
 }
 
-/** Waits until a condition holds. */
+/**
+ * Waits until a condition holds. Between two checks, it leaves the agent, which runs in the same process, at least as
+ * long as the last check took: a check that verifies the whole repository would otherwise take nearly all the time of a
+ * busy machine from the agent it waits for.
+ */
 export async function eventually<T>(
   check: () => Promise<T | undefined | false> | T | undefined | false,
   what: string,
@@ -408,6 +423,7 @@ export async function eventually<T>(
   const deadline = Date.now() + timeout;
   let lastError: unknown;
   for (;;) {
+    const started = Date.now();
     try {
       const value = await check();
       if (value !== undefined && value !== false) return value;
@@ -417,6 +433,7 @@ export async function eventually<T>(
     if (Date.now() > deadline) {
       throw new Error(`Timed out waiting for ${what}${lastError instanceof Error ? `: ${lastError.message}` : ""}`);
     }
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    const took = Date.now() - started;
+    await new Promise((resolve) => setTimeout(resolve, Math.max(20, took)));
   }
 }

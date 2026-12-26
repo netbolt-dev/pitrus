@@ -14,7 +14,7 @@ import {
   rmSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, relative } from "node:path";
+import { extname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -54,7 +54,16 @@ function deployedPackages(root: string): string[] {
   return [...folders].sort();
 }
 
-/** What a folder holds that runs on one platform only: a package made for some platforms, or a compiled file. */
+/**
+ * The names of texts: Node.js and people read them, and no compiled file runs under one. They are nearly all of the
+ * 58,000 files of the image, whose opening alone takes seconds.
+ */
+const TEXTS = new Set(".js .cjs .mjs .ts .cts .mts .map .json .md .markdown .txt .html .yml .yaml .sql".split(" "));
+
+/**
+ * What a folder holds that runs on one platform only: a package made for some platforms, or a compiled file, known by
+ * its first bytes whatever its name, unless it is a text's.
+ */
 function boundToAPlatform(root: string): string[] {
   // The first bytes of a program: ELF (Linux), Mach-O of 64 bits, of 32 bits and universal (macOS), and Windows.
   const compiled = /^(?:7f454c46|cffaedfe|cefaedfe|cafebabe|4d5a)/u;
@@ -62,11 +71,13 @@ function boundToAPlatform(root: string): string[] {
   for (const entry of readdirSync(root, { recursive: true, withFileTypes: true })) {
     if (!entry.isFile()) continue;
     const path = join(entry.parentPath, entry.name);
-    const start = Buffer.alloc(4);
-    const file = openSync(path, "r");
-    readSync(file, start, 0, 4, 0);
-    closeSync(file);
-    if (entry.name.endsWith(".node") || compiled.test(start.toString("hex"))) found.push(path);
+    if (!TEXTS.has(extname(entry.name))) {
+      const start = Buffer.alloc(4);
+      const file = openSync(path, "r");
+      readSync(file, start, 0, 4, 0);
+      closeSync(file);
+      if (entry.name.endsWith(".node") || compiled.test(start.toString("hex"))) found.push(path);
+    }
     if (entry.name !== "package.json") continue;
     const { os, cpu, libc } = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
     if (os !== undefined || cpu !== undefined || libc !== undefined) found.push(path);

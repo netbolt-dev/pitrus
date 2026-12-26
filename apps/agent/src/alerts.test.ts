@@ -407,6 +407,54 @@ describe("the alerts, sent and kept", () => {
     expect(Object.keys(kept.sent)).toEqual([]);
   });
 
+  it("alerts on log that waits, received at a time still to come since the clock went back", async () => {
+    // The engine goes on giving the latest time of receipt it gave, as PostgreSQL's does: the machine's, here.
+    const test = await setUp({ changesPerSegment: 1 });
+    let behind = 0;
+    test.start(undefined, { uploadLagWarning: 300 }, () => new Date(Date.now() - behind));
+    await eventually(async () => (await test.chains())[0]?.backups.length === 1, "a backup");
+    behind = 3_600_000;
+    test.storage.failingKeys = /\/log\//u;
+    await test.write(1);
+    await alerted(test, "upload-lag");
+  });
+
+  it("alerts on a database out of reach since the start, though the clock went back meanwhile", async () => {
+    const test = await setUp();
+    test.database.up = false;
+    let asked = 0;
+    const ready = test.engine.ready.bind(test.engine);
+    test.engine.ready = (access) => {
+      asked++;
+      return ready(access);
+    };
+    let behind = 0;
+    test.start(undefined, {}, () => new Date(Date.now() - behind));
+    await eventually(() => asked > 0, "the agent to ask whether the database answers");
+    behind = 3_600_000;
+    await alerted(test, "database-unreachable");
+  });
+
+  it("counts a failure from the time the clock went back to", async () => {
+    let now = new Date("2026-12-20T10:00:00Z").getTime();
+    const alerts = new Alerts(
+      { agent: AGENT, after: 300_000, repeat: 6 * 3_600_000, now: () => new Date(now) },
+      logger(),
+    );
+    await alerts.restore();
+    alerts.failing("upload-failing", undefined);
+    now -= 3_600_000;
+    alerts.failing("upload-failing", undefined);
+    now += 299_999;
+    alerts.failing("upload-failing", undefined);
+    expect(alertLines()).toHaveLength(0);
+    now += 1;
+    alerts.failing("upload-failing", undefined);
+    await alerts.close();
+
+    expect(alertLines()).toHaveLength(1);
+  });
+
   it("alerts again when the clock went back past the alert sent", async () => {
     let now = new Date("2026-12-20T10:00:00Z").getTime();
     const alerts = new Alerts({ agent: AGENT, after: 0, repeat: 6 * 3_600_000, now: () => new Date(now) }, logger());

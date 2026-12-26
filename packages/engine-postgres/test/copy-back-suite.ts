@@ -631,35 +631,49 @@ export function defineCopyBackSuite(major: number): void {
     });
 
     it("leaves the original intact when its load is cut after the large objects, and says what it knows", async () => {
-      const found = await check();
-      expect(found.missingRoles).toEqual([]);
-      const before = await bench.sql(original, STATE);
-      // Inside the original's container, the load's session is ended as it builds the indexes, after the data and the
-      // large objects: a plain dump would have committed them with its own COMMIT.
-      const cutter = original.exec([
-        "sh",
-        "-c",
-        "for i in $(seq 1 1200); do " +
-          'psql -X -q -At -U app -d app -c "SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity ' +
-          "WHERE pid <> pg_backend_pid() AND (query LIKE 'CREATE INDEX%' OR query LIKE 'ALTER TABLE ONLY public.t%')\" " +
-          "| grep -qx '[1-9][0-9]*' && exit 0; sleep 0.05; done; exit 1",
-      ]);
-      const results = [];
-      for (const task of bench.engine.copyBack(restoredAccess, originalAccess, {
-        removedDigest: found.removedDigest,
-      })) {
-        results.push(await bench.runTask(task));
-      }
-      expect((await cutter).exitCode, "the load's session was ended").toBe(0);
-      for (const result of results) {
-        expect([1, 3]).toContain(result.code);
-        expect(result.output).toMatch(
-          result.code === 1 ? /nothing of it was changed/u : /whether it was applied is unknown/u,
+      // The load's session is ended as it builds an index, after the data and the large objects: a plain dump would have
+      // committed them with its own COMMIT. The index calls a function that ends the session it runs in, if the large
+      // object of the restored database is loaded there. No session watches the load from the original: the copy
+      // refuses any client connected to it, the test's included. The function gets that body once the index is built on
+      // the restored database, whose own sessions it must not end.
+      const cut = (body: string) =>
+        bench.sql(
+          restored,
+          "CREATE OR REPLACE FUNCTION public.cut(id integer) RETURNS integer IMMUTABLE LANGUAGE plpgsql " +
+            `AS $$ BEGIN ${body} RETURN id; END $$`,
         );
+      await cut("");
+      await bench.sql(restored, "CREATE INDEX t_cut ON public.t (public.cut(id)) WHERE id = 1");
+      await cut(
+        "IF convert_from(lo_get(7000), 'UTF8') = 'restored' THEN " +
+          "PERFORM pg_terminate_backend(pg_backend_pid()); END IF;",
+      );
+      try {
+        const found = await check();
+        expect(found.missingRoles).toEqual([]);
+        const before = await bench.sql(original, STATE);
+        const results = [];
+        for (const task of bench.engine.copyBack(restoredAccess, originalAccess, {
+          removedDigest: found.removedDigest,
+        })) {
+          results.push(await bench.runTask(task));
+        }
+        for (const result of results) {
+          expect(result.output, "the load's session was ended").toMatch(
+            /terminating connection due to administrator command/u,
+          );
+          expect([1, 3]).toContain(result.code);
+          expect(result.output).toMatch(
+            result.code === 1 ? /nothing of it was changed/u : /whether it was applied is unknown/u,
+          );
+        }
+        expect(await bench.sql(original, STATE)).toBe(before);
+        // The new check says the copy back never committed: nothing is marked copied back.
+        expect((await check()).alreadyCopied).toEqual([]);
+      } finally {
+        await bench.sql(restored, "DROP INDEX public.t_cut");
+        await bench.sql(restored, "DROP FUNCTION public.cut(integer)");
       }
-      expect(await bench.sql(original, STATE)).toBe(before);
-      // The new check says the copy back never committed: nothing is marked copied back.
-      expect((await check()).alreadyCopied).toEqual([]);
     });
 
     it("copies the large objects back with the rest, in the same transaction", async () => {

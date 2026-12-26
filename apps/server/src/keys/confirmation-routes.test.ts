@@ -172,8 +172,11 @@ describe("every route that writes", () => {
     },
   };
 
+  // Real work in each: some two hundred requests, one after the other, five for each route. 250 ms alone; more than the
+  // 5 s of Vitest once the machine is loaded, since each request waits its turn. The clock is the test's.
   it.each(Object.entries(WAYS))(
     "that needs a confirmation wants one of %s, used once, before it reads the request",
+    { timeout: 30_000 },
     async (_way, signIn) => {
       const { browser, confirmation } = await signIn();
       const guarded = writingRoutes().filter((route) => route.rule?.kind === "confirmed");

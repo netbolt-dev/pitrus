@@ -1,6 +1,5 @@
 import { readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { setTimeout as sleep } from "node:timers/promises";
 
 import { afterEach, describe, expect, it, onTestFailed } from "vitest";
 
@@ -96,9 +95,30 @@ async function backedUp(test: Installation, chains = 1): Promise<void> {
   );
 }
 
+/**
+ * Waits until the agent has asked twice more whether the database, which is down, answers: by the second question, it
+ * has acted on the answer to the first, asked after this call.
+ */
+async function askedAgain(test: Installation): Promise<void> {
+  const asked = test.engine.readyAsked;
+  await eventually(() => test.engine.readyAsked >= asked + 2, "the agent to ask again whether the database answers");
+}
+
 function secretsIn(lines: readonly string[]): string[] {
   const secrets = [DATABASE_PASSWORD, S3_ACCESS_KEY, S3_SECRET_KEY, ALERT_URL, HEARTBEAT_URL];
   return lines.filter((line) => secrets.some((secret) => line.includes(secret)));
+}
+
+/**
+ * For the tests that kill the agent: the stand-in of a kill fails every upload until the agent has stopped, which takes
+ * as long as the machine makes it take, and the agent rightly alerts on uploads that fail for that long. Those tests
+ * read the failures after the restart in the log instead, however short.
+ */
+const KILLED = { failureAlertAfter: 60_000 };
+
+/** What failed in the lines of the log from one on. */
+function failuresSince(test: Installation, line: number): string[] {
+  return test.lines.slice(line).filter((text) => /failed|could not/u.test(text));
 }
 
 describe("the agent", { timeout: 20_000 }, () => {
@@ -157,34 +177,37 @@ describe("the agent", { timeout: 20_000 }, () => {
 
   it("resumes after a kill without a gap, from the last version of the current segment it uploaded", async () => {
     const test = await setUp();
-    test.start();
+    test.start(undefined, KILLED);
     await backedUp(test);
     await test.write(9);
     await restorable(test, await test.write(2));
     await test.kill();
     // Changes made while the agent is down are captured when it starts again.
     await test.write(6);
-    test.start();
+    const restarted = test.lines.length;
+    test.start(undefined, KILLED);
     const last = await test.write(5);
     await restorable(test, last);
     expect((await test.verify()).issues).toEqual([]);
     expect(await test.chains()).toHaveLength(1);
     expect(await versionsGrow(test)).toBe(true);
     expect(test.calls.alerts).toEqual([]);
+    expect(failuresSince(test, restarted)).toEqual([]);
     // Started from what it kept, the capture gives nothing again that the agent must refuse.
     expect(test.lines.filter((line) => line.includes("Refused"))).toEqual([]);
   });
 
   it("keeps the change times of the current segment when a resumed capture gives it again without them", async () => {
     const test = await setUp({ resumesWithoutChangeTimes: true });
-    test.start();
+    test.start(undefined, KILLED);
     await backedUp(test);
     await test.write(9);
     await restorable(test, await test.write(2));
     await test.kill();
     const before = await windowEnd(test);
     await test.write(3);
-    test.start();
+    const restarted = test.lines.length;
+    test.start(undefined, KILLED);
     // The first version after the restart proves no change times: the window does not go back.
     await eventually(async () => {
       const ends = new Set(test.engine.withoutChangeTimes);
@@ -200,6 +223,7 @@ describe("the agent", { timeout: 20_000 }, () => {
     expect((await test.verify()).issues).toEqual([]);
     expect(await versionsGrow(test)).toBe(true);
     expect(test.calls.alerts).toEqual([]);
+    expect(failuresSince(test, restarted)).toEqual([]);
   });
 
   it("refuses a version of the current segment shorter than the one kept", async () => {
@@ -231,13 +255,13 @@ describe("the agent", { timeout: 20_000 }, () => {
     const test = await setUp();
     test.database.up = false;
     test.start();
-    await new Promise((resolve) => setTimeout(resolve, 150));
+    await askedAgain(test);
     test.database.up = true;
     await backedUp(test);
     await restorable(test, await test.write(6));
     test.database.up = false;
     test.database.wake();
-    await new Promise((resolve) => setTimeout(resolve, 150));
+    await askedAgain(test);
     test.database.up = true;
     await restorable(test, await test.write(9));
     expect(test.calls.alerts).toEqual([]);
@@ -259,9 +283,10 @@ describe("the agent", { timeout: 20_000 }, () => {
     // A database out of reach from the start alerts once the startup grace is over: 30 seconds by its settings.
     const settings = test.settings({}, { PITRUS_DELAY_STARTUP_GRACE: "30s" });
     test.start(settings, {}, () => new Date(at), ["startupGrace"]);
-    await sleep(200);
+    // The grace counts from the first question: the clock moves only after it, however late the agent starts.
+    await askedAgain(test);
     at += 29_000;
-    await sleep(200);
+    await askedAgain(test);
     expect(test.calls.alerts).toEqual([]);
     at += 2_000;
     await eventually(() => test.calls.alerts.length > 0, "an alert");
@@ -298,15 +323,19 @@ describe("the agent", { timeout: 20_000 }, () => {
 
   it("starts a new chain on schedule, bridged to the previous one without a gap", async () => {
     const test = await setUp();
-    test.start(test.settings({ schedule: { fullEvery: "600ms" } }));
+    test.start(test.settings({ schedule: { fullEvery: "10m" } }));
     await backedUp(test);
-    for (let i = 0; i < 12; i++) await test.write(3, 30);
+    await test.write(9);
+    expect(await test.chains()).toHaveLength(1);
+    // The clock moves past the schedule once, while changes go on: one full backup is due, however slow the machine.
+    test.clockAhead = 10 * 60_000;
+    await test.write(9);
+    await backedUp(test, 2);
+    // The first chain closes at the first whole segment after the second one's backup: these changes fill it.
     const last = await test.write(5);
-    await eventually(async () => {
-      const chains = await test.chains();
-      return chains.length >= 2 && chains[0]?.closed === true;
-    }, "a second chain and the first closed");
+    await eventually(() => test.lines.some((line) => line.includes('"Chain closed"')), "the first chain closed");
     await restorable(test, last, 1);
+    expect((await test.chains()).map((chain) => chain.closed)).toEqual([true, false]);
     expect((await test.verify()).issues).toEqual([]);
   });
 
@@ -510,6 +539,9 @@ describe("the agent", { timeout: 20_000 }, () => {
     test.storage.failingKeys = /\/backup-0$/u;
     test.start(undefined, { uploadLagWarning: 100, failureAlertAfter: 60_000 });
     await test.write(3);
+    // The log waits from when the agent holds it, however late it starts: six times the delay pass from there.
+    const outbox = join(test.dataPath, "databases", "db-1", "outbox");
+    await eventually(async () => (await readdir(outbox)).length > 0, "log kept in the outbox");
     await new Promise((resolve) => setTimeout(resolve, 600));
     expect(test.calls.alerts.filter((alert) => alert.kind === "upload-lag")).toEqual([]);
     test.storage.failingKeys = undefined;
@@ -574,6 +606,36 @@ describe("the agent", { timeout: 20_000 }, () => {
     test.start();
     await backedUp(test);
     await restorable(test, await test.write(6));
+  });
+
+  // The time of the last index part is read back from the index: a restart does not forget it.
+  it.each([false, true])(
+    "goes on uploading and listing the log when its clock steps back (killed then: %s)",
+    async (killed) => {
+      const test = await setUp();
+      let behind = 0;
+      const clock = (): Date => new Date(Date.now() - behind);
+      test.start(undefined, {}, clock);
+      await backedUp(test);
+      await restorable(test, await test.write(6));
+      if (killed) await test.kill();
+      behind = 3_600_000;
+      if (killed) test.start(undefined, {}, clock);
+      // The current segment grows, then completes: neither waits an hour for the clock.
+      await restorable(test, await test.write(1));
+      await restorable(test, await test.write(5));
+      expect((await test.verify()).issues).toEqual([]);
+    },
+  );
+
+  it("takes its first backup of a database that writes nothing when its clock steps back", async () => {
+    const test = await setUp();
+    let behind = 0;
+    test.start(undefined, { firstSegmentWait: 200 }, () => new Date(Date.now() - behind));
+    // The wait for a first segment has begun once the capture starts.
+    await eventually(() => test.engine.captureStarts.length > 0, "the capture");
+    behind = 3_600_000;
+    await backedUp(test);
   });
 
   it("resumes clearing what the database dropped after a kill", async () => {

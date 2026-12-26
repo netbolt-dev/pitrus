@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 
 import { LineageEndedError, LogLostError, Secret, type Segment } from "@pitrus/core";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ChangeBounds, type Probe, spoolFolder, startCapture } from "./capture.js";
 import { postgresLineage, postgresPosition } from "./positions.js";
@@ -332,6 +332,36 @@ describe("the capture", () => {
     expect(ends[2]).toBeGreaterThan(ends[1] ?? 0);
   });
 
+  it("goes on giving the current segment as it grows when the clock steps back", async () => {
+    spool = await mkdtemp(join(tmpdir(), "pitrus-capture-"));
+    const name = "000000010000000000000004.gz.partial";
+    const capture = startCapture(ACCESS, undefined, {
+      ...OPTIONS,
+      spoolPath: spool,
+      tools: fakeTools({ [name]: gzipSync(Buffer.alloc(512)) }),
+    });
+    const iterator = capture.segments[Symbol.asyncIterator]();
+    const first = yielded(await iterator.next());
+    const clock = vi
+      .spyOn(Date, "now")
+      .mockImplementation(() => performance.timeOrigin + performance.now() - 3_600_000);
+    try {
+      writeFileSync(join(spoolFolder(spool, ACCESS), name), gzipSync(Buffer.alloc(1024)));
+      const waited = new Promise<undefined>((resolve) => {
+        setTimeout(() => {
+          resolve(undefined);
+        }, 4000);
+      });
+      const grown = await Promise.race([iterator.next(), waited]);
+      if (grown === undefined) throw new Error("The current segment was not given again.");
+      expect(yielded(grown)).toMatchObject({ name: first.name, start: first.start, complete: false });
+      expect(yielded(grown).end).not.toBe(first.end);
+    } finally {
+      clock.mockRestore();
+      await capture.stop();
+    }
+  });
+
   it("gives no time of changes past what it received, however the clock moves", async () => {
     spool = await mkdtemp(join(tmpdir(), "pitrus-capture-"));
     let readings = 0n;
@@ -578,7 +608,9 @@ describe("the capture", () => {
     })().catch((error: unknown) => {
       failure = error;
     });
-    await new Promise((resolve) => setTimeout(resolve, 400));
+    // The third start comes past the restart window, since each pg_receivewal runs as long as the window: the capture
+    // goes on because it receives. Waited for, however slow the machine; a capture that gives up ends the wait.
+    while (receivers < 3 && failure === undefined) await new Promise((resolve) => setTimeout(resolve, 5));
     await capture.stop();
     await reading;
     expect(failure).toBeUndefined();
