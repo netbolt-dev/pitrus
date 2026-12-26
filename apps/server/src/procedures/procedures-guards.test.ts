@@ -59,7 +59,9 @@ let platform: FakePlatform;
 let storage: MemoryObjectStorage;
 let ada: Admin;
 let ports: ProcedurePorts;
-let delayReads = 0;
+/** While set, the platform's reads of a database wait for it: a run stays in the middle of its first read. */
+let heldReads:
+  { readonly started: () => void; readonly released: Promise<void>; readonly release: () => void } | undefined;
 /** Runs once as the platform applies its next step, in the middle of a run. */
 let onApply: (() => void) | undefined;
 /** Runs once as the bucket is next written to, in the middle of a run. */
@@ -82,7 +84,8 @@ function slow<T extends object>(target: T): T {
       }
       if (property === "readDatabase" && typeof value === "function") {
         return async (...args: unknown[]) => {
-          if (delayReads > 0) await new Promise((done) => setTimeout(done, delayReads));
+          heldReads?.started();
+          await heldReads?.released;
           return (value as (...a: unknown[]) => unknown).apply(t, args);
         };
       }
@@ -92,7 +95,7 @@ function slow<T extends object>(target: T): T {
 }
 
 beforeEach(async () => {
-  delayReads = 0;
+  heldReads = undefined;
   onApply = undefined;
   onPut = undefined;
   engine = new FakeEngine();
@@ -118,8 +121,20 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  // A test that failed while it held the reads leaves a run waiting, which the server would wait for.
+  heldReads?.release();
   await stopServer();
 });
+
+/** Holds the platform's reads of a database until `release`; `reading` resolves once one waits. */
+function holdReads(): { readonly reading: Promise<void>; readonly release: () => void } {
+  let started = (): void => undefined;
+  let release = (): void => undefined;
+  const reading = new Promise<void>((resolve) => (started = resolve));
+  const released = new Promise<void>((resolve) => (release = resolve));
+  heldReads = { started, released, release };
+  return { reading, release };
+}
 
 async function settled(): Promise<void> {
   await app.get(ProceduresService).settled();
@@ -379,12 +394,13 @@ describe("a procedure", () => {
       await confirmed(ada),
     );
     const { procedureId } = (await deactivation.json()) as { procedureId: string };
-    delayReads = 200;
     const before = auditRows().filter((row) => row.action === "procedure_run").length;
-    const [one, two] = await Promise.all([
-      ada.browser.post(`/api/procedures/${procedureId}/run`, { acknowledged: false }),
-      ada.browser.post(`/api/procedures/${procedureId}/run`, { acknowledged: false }),
-    ]);
+    const { release } = holdReads();
+    const runs = [1, 2].map(() => ada.browser.post(`/api/procedures/${procedureId}/run`, { acknowledged: false }));
+    // The first to answer is the one refused: the other waits for the platform until then, however long that takes.
+    expect((await Promise.race(runs)).status).toBe(409);
+    release();
+    const [one, two] = (await Promise.all(runs)) as [Response, Response];
     await settled();
     expect([one.status, two.status].sort()).toEqual([202, 409]);
     expect(await code(one.status === 409 ? one : two)).toBe("procedure_running");
@@ -710,11 +726,12 @@ describe("a clean-up", () => {
     );
     const { procedureId } = (await protection.json()) as { procedureId: string };
     expect((await view(procedureId)).state).toBe("ready");
-    delayReads = 300;
+    const { reading, release } = holdReads();
     const running = ada.browser.post(`/api/procedures/${procedureId}/run`, { acknowledged: true });
-    await new Promise((done) => setTimeout(done, 100));
+    await reading;
     const cleaned = await ada.browser.post(`/api/procedures/${procedureId}/clean-up`, {});
     expect(await code(cleaned)).toBe("procedure_running");
+    release();
     expect((await running).status).toBe(202);
     await settled();
     expect(await view(procedureId)).toMatchObject({ state: "waiting", detail: { step: "tracking" } });

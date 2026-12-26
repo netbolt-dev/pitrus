@@ -57,6 +57,10 @@ const IPV6 = await listen("::1").then(
 /** Whether lsof is on the machine: without it, the check names the ports alone. */
 const LSOF = spawnSync("lsof", ["-v"], { stdio: "ignore" }).error === undefined;
 
+// The tests that have lsof name a program: it reads every process of the machine, up to twice a test. 80 ms alone, 1.5 s
+// at a load of 100, and more than the 5 s of Vitest beyond. The check itself ends each lsof at 5 s.
+const READS_PROGRAMS = { timeout: 30_000 };
+
 afterEach(closeAll);
 
 describe("takenPorts", () => {
@@ -86,7 +90,7 @@ describe("takenPorts", () => {
   });
 });
 
-describe("listeners", () => {
+describe("listeners", READS_PROGRAMS, () => {
   it.skipIf(!LSOF)("names the program on a port, its pid and its working folder", async () => {
     const port = await listen(IPV6 ? "::1" : "127.0.0.1");
     expect(await listeners([port])).toEqual([
@@ -138,7 +142,7 @@ describe("takenPortsMessage", () => {
   });
 });
 
-describe("refuseTakenPorts", () => {
+describe("refuseTakenPorts", READS_PROGRAMS, () => {
   beforeEach(() => {
     delete process.env.PITRUS_E2E_PORTS_CHECKED;
   });

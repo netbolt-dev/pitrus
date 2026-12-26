@@ -215,7 +215,7 @@ export interface FakeEngineOptions {
    * before a restart of the agent are lost. Default true.
    */
   readonly provesFirstChangeStart?: boolean;
-  /** The clock of the agent, for the times segments are received. Default: the system's. */
+  /** The clock of the agent, for the times segments are received and backups run. Default: the system's. */
   readonly now?: () => Date;
   /**
    * How a running capture fails when its database leaves its lineage: `lineage-ended` gives what remains of the
@@ -762,7 +762,8 @@ export class FakeEngine implements Engine {
     if (!database.up) {
       throw new Error("The database does not answer.");
     }
-    const startedAt = new Date();
+    const now = this.#now;
+    const startedAt = now();
     const lineage = database.lineage;
     const start = positionText(lineage, database.changes.length);
     let settle: (bounds: BackupBounds) => void = () => undefined;
@@ -785,7 +786,7 @@ export class FakeEngine implements Engine {
           engineVersion,
           start,
           end,
-          times: timeRange(startedAt, new Date(Math.max(Date.now(), startedAt.getTime()))),
+          times: timeRange(startedAt, new Date(Math.max(now().getTime(), startedAt.getTime()))),
           ...(capabilities.incrementalBackups
             ? { basis: new TextEncoder().encode(JSON.stringify({ lineage, end })) }
             : {}),
