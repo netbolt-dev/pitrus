@@ -94,6 +94,7 @@ const SERVER_CODES = new Set<string>([
   "database_ref_invalid",
   "agent_busy",
   "agent_not_installed",
+  "agent_up_to_date",
   "invalid_certificate",
   "rescue_copy_refused",
   "wrong_signing_key",
@@ -277,6 +278,10 @@ export interface AgentSummary {
   readonly serverName: string;
   readonly state: "installing" | "installed" | "retired";
   readonly image: string;
+  /** The image it can be updated to (docs/adr/0059), if this Pitrus installs a later version. */
+  readonly updateTo: string | null;
+  /** Its update under way, if one is. */
+  readonly updating: string | null;
   readonly verifyingKey: string;
   readonly heartbeatSet: boolean;
   /** The identifier of the agent's own key of the storage, if it has one; never its secret. */
@@ -361,7 +366,15 @@ export type ProcedureState =
 
 /** The kinds of procedure. */
 export type ProcedureKind =
-  "install-agent" | "activate" | "deactivate" | "restore" | "discard" | "copy-back-check" | "copy-back" | "repoint";
+  | "install-agent"
+  | "update-agent"
+  | "activate"
+  | "deactivate"
+  | "restore"
+  | "discard"
+  | "copy-back-check"
+  | "copy-back"
+  | "repoint";
 
 /**
  * A warning of a switchover or of a discard, which the person reads before typing the name (docs/adr/0037): its kind,
@@ -496,8 +509,8 @@ export interface ProcedureView {
   /** The account that planned it, by its name now; `null` once the account is removed. */
   readonly createdBy: { readonly id: string; readonly name: string } | null;
   /**
-   * What it is about: the database it acts on (the original, for a copy), `null` for an agent's installation or a
-   * database since forgotten, with its place, empty until Pitrus read it, and its host name; the name of its server,
+   * What it is about: the database it acts on (the original, for a copy), `null` for an agent's installation or
+   * update, or a database since forgotten, with its place, empty until Pitrus read it, and its host name; the name of its server,
    * `null` for the platform's own, shown through `useTexts().server`.
    */
   readonly subject: {
@@ -506,6 +519,10 @@ export interface ProcedureView {
     readonly host: string | null;
     readonly server: string | null;
   };
+  /** For the update of an agent: the image it ran, and the one it is to run. */
+  readonly versions: { readonly from: string; readonly to: string } | null;
+  /** Whether the update of an agent goes back, or went back, to the former version. */
+  readonly goingBack: boolean;
   readonly createdAt: string;
   readonly updatedAt: string;
   /** When it finished, or its clean-up did, in UTC; `null` while unfinished, or if it ended before this was kept. */
@@ -1179,6 +1196,9 @@ export const api = {
   checkDatabase: (ref: string) => request<DatabaseCheck>("GET", `/api/platform/databases/${encodeURIComponent(ref)}`),
   installAgent: (input: AgentInstallation, confirmation: string | undefined) =>
     request<{ procedureId: string }>("POST", "/api/agents", input, confirmation),
+  /** Plans the update of an agent to the version this Pitrus installs. */
+  updateAgent: (agent: string, confirmation: string | undefined) =>
+    request<{ procedureId: string }>("POST", `/api/agents/${encodeURIComponent(agent)}/update`, {}, confirmation),
   /** Answers the question of a server: it is this agent's, under another name (`server` is null by hand). */
   matchServer: (
     agent: string,

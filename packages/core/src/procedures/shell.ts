@@ -22,9 +22,11 @@ import {
 } from "../seams/platform.js";
 import type {
   AgentCondition,
+  AgentMark,
   Check,
   DeferredPlatformStep,
   FinishedStep,
+  FollowedDatabase,
   PersonAction,
   Plan,
   PlanStep,
@@ -471,12 +473,27 @@ class Shell {
     if (agentState === undefined) {
       throw new Error("A step that waits on an agent needs the agents' states.");
     }
-    if (!agentConditionReached(await agentState(step.agent), step.until, step.database)) {
+    const state = await agentState(step.agent);
+    const reached =
+      step.until === "resumed"
+        ? agentResumed(state, await this.#markOf(step.id, state), step.followed)
+        : agentConditionReached(state, step.until, step.database);
+    if (!reached) {
       this.emit(step.id, "waiting", step.until);
       return { state: "waiting" };
     }
     this.emit(step.id, "found-done");
     return { state: "finished", step: { id: step.id } };
+  }
+
+  /** The state a step started waiting from, kept at its first look: none while the agent's state cannot be read. */
+  async #markOf(id: StepId, state: AgentState | undefined): Promise<AgentMark | undefined> {
+    const kept = this.#progress.agentMarks ?? [];
+    const mark = kept.find((one) => one.step === id);
+    if (mark !== undefined || state === undefined) return mark;
+    const first: AgentMark = { step: id, sequence: state.sequence };
+    await this.save({ ...this.#progress, agentMarks: [...kept, first] });
+    return first;
   }
 
   #blocked(id: StepId, reason: ProcedureBlockReason, job?: JobReport, resource?: string): StepResult {
@@ -631,11 +648,28 @@ export async function cleanUpProcedure(plan: Plan, context: ShellContext): Promi
  */
 export function agentConditionReached(
   state: AgentState | undefined,
-  until: AgentCondition,
+  until: Exclude<AgentCondition, "resumed">,
   database: DatabaseId | undefined,
 ): boolean {
   if (state === undefined) return false;
   if (until === "reporting") return true;
   const listed = state.databases.find((one) => one.database === database);
   return until === "tracking" ? listed !== undefined : listed === undefined || listed.released === true;
+}
+
+/**
+ * Whether an agent deployed again took up the databases it followed: its state comes after the one the wait started
+ * from (`mark`), lists each of them, and tells the log it holds for the agent wherever the former state did. Pure, and
+ * without a key, as `agentConditionReached`. Never without a mark: any state could then be the former agent's.
+ */
+export function agentResumed(
+  state: AgentState | undefined,
+  mark: AgentMark | undefined,
+  followed: readonly FollowedDatabase[],
+): boolean {
+  if (state === undefined || mark === undefined || state.sequence <= mark.sequence) return false;
+  return followed.every(({ database, readsLog }) => {
+    const listed = state.databases.find((one) => one.database === database);
+    return listed !== undefined && (!readsLog || listed.retainedLogBytes !== undefined);
+  });
 }

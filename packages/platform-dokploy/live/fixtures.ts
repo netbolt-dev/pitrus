@@ -26,6 +26,8 @@ export const DATABASE_IMAGE = "postgres:18";
 
 /** An image that runs a POSIX shell, for the tasks and the agent of the checks. */
 export const SHELL_IMAGE = "busybox:1.37";
+/** Another one, as the agent of another version. */
+export const OTHER_SHELL_IMAGE = "busybox:1.36";
 
 export const EXISTING_NAME = `${STEP_PREFIX}existing`;
 export const FOREIGN_NAME = `${PITRUS_PREFIX}-foreign`;

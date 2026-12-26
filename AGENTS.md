@@ -105,6 +105,10 @@ through the Dokploy API. [CONTRIBUTING.md](CONTRIBUTING.md) has the full convent
   by the interface's image of the commit built on the server (with the agent's in it), sees Pitrus refuse the
   generated domain over HTTP, serves it over HTTPS with the default certificate of Dokploy's proxy, and at the
   interface in Chromium protects a database and restores it (the end criterion of S22, prefix `s22-` by default);
+  `update-agent` installs the published agent of the catalog's version and, at the interface in Chromium, updates it to
+  the image of the commit, goes back, updates it again, restores a database to a minute through it all, then updates it
+  to an image that does not exist, with a sealed key and by hand (docs/adr/0059, prefix `s59-` by default;
+  `PITRUS_LIVE_MODES` picks modes);
   `journeys` plays the user journeys from end to end (docs/adr/0041, prefix `s23-` by default), and
   `PITRUS_LIVE_ONLY=restore` its restores alone, the trial of a version that changes what a restore goes through, the
   rest on demand (`trial-needed`, which needs no access, says whether the next version asks for one, as the comment of
@@ -137,7 +141,8 @@ through the Dokploy API. [CONTRIBUTING.md](CONTRIBUTING.md) has the full convent
     `PITRUS_LIVE_PREFIX=s27b- pnpm --filter @pitrus/live agent`. A lane writes under `pitrus-v1/<step>/<lane>/`.
     A second run of the same prefix is refused, and so is the step's own prefix (`s27-`) beside one of its lanes: a
     lock in the git folder (`.git/pitrus-live/`) holds each run, and the trials create services one at a time, the
-    Pitrus server of `s16` included. Only one `s16`, `s17` or `s18` runs at a time, whatever its prefix.
+    Pitrus server of `s16` included. Only one `s16`, `s17`, `s18` or `update-agent` runs at a time, whatever its
+    prefix.
   - A remote server: `PITRUS_LIVE_SERVER`, the name of a server attached to the test Dokploy, puts every service a
     tool deploys on that server (ADR 0014, remote servers): the image's build, the receiver, the databases, the agent,
     the jobs and the probes of `receiver`, `databases`, `agent`, `restore`, `monitoring`, `long-chain`, `s13`, `s16`,

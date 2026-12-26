@@ -141,6 +141,15 @@ export class ProceduresController {
     await this.procedures.matchServer(actor(request), request.sessionToken, parse(agentIdParameter, id), input);
   }
 
+  /** Plans the update of an agent to the version this interface installs (docs/adr/0059). */
+  @Post("agents/:id/update")
+  @Confirmed({ byBrowser: "always" })
+  @HttpCode(201)
+  async update(@Param("id") id: string, @Req() request: SignedInRequest): Promise<{ procedureId: string }> {
+    const agent = parse(agentIdParameter, id);
+    return { procedureId: await this.procedures.planUpdate(actor(request), request.sessionToken, agent) };
+  }
+
   @Post("agents/:id/signing-key")
   @WithoutConfirmation("hands an agent's signing key over for a while, in memory; changes nothing kept")
   @HttpCode(200)
@@ -381,7 +390,7 @@ export class ProceduresController {
 
   @Post("procedures/:id/clean-up")
   @WithoutConfirmation(
-    "only removes what the procedure created; it may match its agent with the server the platform shows under the agent's name, written to the audit log",
+    "only removes what the procedure created, or puts back the version an agent ran; it may match its agent with the server the platform shows under the agent's name, written to the audit log",
   )
   @HttpCode(202)
   async cleanUp(@Param("id") id: string, @Req() request: SignedInRequest): Promise<void> {

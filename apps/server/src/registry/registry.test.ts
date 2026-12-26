@@ -77,6 +77,8 @@ describe("the registry", () => {
           serverName: "core",
           state: "retired",
           image: "pitrus-agent:1",
+          updateTo: null,
+          updating: null,
           verifyingKey: "core",
           heartbeatSet: false,
           storageKey: null,
@@ -89,6 +91,9 @@ describe("the registry", () => {
           serverName: "edge",
           state: "installed",
           image: "pitrus-agent:1",
+          // Not the version the interface of the tests installs.
+          updateTo: "registry.test/pitrus/agent:1",
+          updating: null,
           verifyingKey: "edge",
           heartbeatSet: false,
           storageKey: null,

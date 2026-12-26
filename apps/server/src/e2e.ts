@@ -24,7 +24,9 @@
 //   first visit needs to go on.
 // - A newer version of Pitrus (`updates`, apps/web/e2e/update.spec.ts): the end-to-end tests' scene, with version 1.3.0
 //   to install (docs/adr/0058). Asked a first time, the platform does not see the service of Pitrus; a second time, the
-//   deployment fails; then the server stops for a moment, and starts again in that version, on the same tool data.
+//   deployment fails; then the server stops for a moment, and starts again in that version, on the same tool data. An
+//   agent installed before then runs an earlier version than the one Pitrus installs (docs/adr/0059): asked a first
+//   time, its new version never writes a state, until the agent went back to the former one; a second time, it does.
 // - The screenshots of the public site (`screenshots`, apps/web/e2e/screenshots.spec.ts): the product in a healthy
 //   state. Three databases of PostgreSQL 17, `shop`, `crm` and `analytics`, stand in one place of the platform's own
 //   server, none with a setting that runs a command. Once a database is tracked, the fake agent writes a chain a night for the last
@@ -401,9 +403,26 @@ function valueOf(settings: readonly { name: string; value: string | Secret }[], 
   return value === undefined ? undefined : typeof value === "string" ? value : value.reveal();
 }
 
+const NEWER = "1.3.0";
+/** The image of the agents that the newer version of Pitrus installs. */
+const newerAgent = (agentImage: string | undefined) => agentImage?.replace(/:[^:/]+$/u, `:${NEWER}`);
+/** Whether an agent ran the newer version, then went back to the former one: the newer one works from then on. */
+const tried = { newer: false, wentBack: false };
+
+/** The settings of the agents that write a state: in the updates' scene, not of one whose new version does not start. */
+function writing(): (readonly TaskVariable[])[] {
+  const deployed = [...platform.agents.values()].filter((agent) => {
+    const newer = UPDATES && agent.image === newerAgent(config.agentImage);
+    if (newer) tried.newer = true;
+    else if (tried.newer) tried.wentBack = true;
+    return !newer || tried.wentBack;
+  });
+  return [...deployed.map((agent) => agent.settings), ...described.values()];
+}
+
 /** What each agent of the fake platform would write: its databases, released once abandoned. */
 async function writeStates(): Promise<void> {
-  for (const settings of [...[...platform.agents.values()].map((agent) => agent.settings), ...described.values()]) {
+  for (const settings of writing()) {
     const id = valueOf(settings, "PITRUS_AGENT_ID");
     const key = valueOf(settings, "PITRUS_AGENT_SIGNING_KEY");
     if (id === undefined || key === undefined) {
@@ -512,7 +531,6 @@ const monitoring: MonitoringPorts = {
 /** The container the server runs in, by which the fake platform finds its service. */
 const CONTAINER = "e2e000000000";
 const image = (version: string) => `registry.example.invalid/pitrus/pitrus-server:${version}@sha256:${"0".repeat(64)}`;
-const NEWER = "1.3.0";
 const updates: UpdatePorts = {
   latest: () => Promise.resolve(UPDATES ? { version: NEWER, image: image(NEWER) } : undefined),
   container: CONTAINER,
@@ -532,7 +550,7 @@ if (UPDATES) {
     app.getHttpServer().closeAllConnections();
     await closed;
     await after(3_000);
-    app = await listen({ ...config, version: NEWER });
+    app = await listen({ ...config, version: NEWER, agentImage: newerAgent(config.agentImage) });
   };
   let asked = 0;
   const open = platform.open.bind(platform);

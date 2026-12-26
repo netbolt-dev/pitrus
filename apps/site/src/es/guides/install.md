@@ -1,5 +1,5 @@
 ---
-sourceHash: 48636b9506de763e
+sourceHash: a80f69b3b63b5d69
 ---
 
 # Instalar Pitrus {#install-pitrus}
@@ -382,8 +382,32 @@ volver atrás después de una actualización, consulte
   de su miembro y dele acceso al servicio de Pitrus. Se hace una sola vez.
 - **A mano**, o si la imagen del servicio no viene de su archivo compose en Dokploy, la página da la línea que hay que
   poner en ese archivo.
-- **Los agentes ya instalados conservan su versión**: solo se actualiza la interfaz.
+- **Los agentes ya instalados conservan su versión**: después [actualice cada uno de ellos](#update-the-agents).
 - Una actualización se rechaza mientras haya una operación en curso, y se hace en un ordenador.
+
+### Actualizar los agentes {#update-the-agents}
+
+Después de una actualización de Pitrus, la **Vista general** dice cuántos agentes usan una versión anterior. En
+**Agentes**, cada uno de ellos muestra la versión disponible:
+
+1. Haga clic en **Actualizar** junto al agente. Si tiene varios, empiece por el servidor menos importante.
+2. Lea lo que hace la actualización, y lo que hace preferible otro momento: una base de datos que ya guarda mucho
+   registro para el agente, o una primera copia completa aún sin terminar. Luego haga clic en **Actualizar el agente**.
+3. Espere en la página de la operación: Pitrus vuelve a desplegar el servicio del agente en Dokploy con la imagen nueva,
+   y luego espera a que la versión nueva siga todas las bases de datos que seguía el agente. Cuente entre uno y dos
+   minutos.
+
+Sus bases de datos siguen en marcha: ninguna se reinicia. Guardan su registro para el agente mientras está detenido, así
+que no falta ningún minuto en la ventana de restauración. Una copia completa en curso vuelve a empezar desde el principio.
+
+- **Si Dokploy no puede desplegar la versión nueva**, la anterior sigue en marcha, y la operación se detiene y lo dice.
+- **Si la versión nueva no toma el relevo**, haga clic en **Volver a la versión** seguido del número de la anterior.
+  Pitrus destaca este botón pasados cinco minutos, y nunca vuelve atrás por sí solo. No deje un agente detenido: una base
+  de datos guarda como máximo 2 GiB de registro para él ([`log-retained`](alerts.md#log-retained)).
+- **A mano**, la página da el archivo compose y el entorno que hay que poner en el servicio del agente. Modifique el
+  servicio que ya existe: su volumen contiene lo que el agente aún no ha enviado.
+- Se actualiza un agente cada vez, en un ordenador. Mientras dura su actualización, ninguna base de datos de ese agente se
+  puede proteger ni desactivar.
 
 ## A continuación {#next}
 

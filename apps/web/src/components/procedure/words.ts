@@ -6,6 +6,7 @@ import type { Tone } from "../../kit/index.js";
 
 export const KINDS = {
   "install-agent": "procedure.kindInstall",
+  "update-agent": "procedure.kindUpdateAgent",
   activate: "procedure.kindActivate",
   deactivate: "procedure.kindDeactivate",
   restore: "procedure.kindRestore",
@@ -19,6 +20,9 @@ const STEPS: Record<string, MessageKey> = {
   certificate: "procedure.stepCertificate",
   deploy: "procedure.stepDeploy",
   reporting: "procedure.stepReporting",
+  resumed: "procedure.stepResumed",
+  "deploy-former": "procedure.stepDeployFormer",
+  "resumed-former": "procedure.stepResumedFormer",
   "check-before": "procedure.stepCheckBefore",
   configure: "procedure.stepConfigure",
   restart: "procedure.stepRestart",
@@ -53,6 +57,7 @@ const STEPS: Record<string, MessageKey> = {
  */
 export function stepKey(kind: ProcedureView["kind"], step: string, left = false): MessageKey {
   if (left && step === "remove-inputs") return "procedure.stepRemoveInputsLeft";
+  if (kind === "update-agent" && step === "deploy") return "procedure.stepDeployVersion";
   if (kind === "deactivate" && step === "configure") return "procedure.stepConfigureRemoved";
   if (kind === "copy-back" && step === "agent") return "procedure.stepAgentFullBackup";
   if (kind === "discard" && step === "agent") return "procedure.stepAgentAbandonWorking";
@@ -71,6 +76,22 @@ export const STATES = {
   "cleaning-up": ["procedure.stateCleaningUp", "info"],
   "cleaned-up": ["procedure.stateCleanedUp", "none"],
 } as const satisfies Record<ProcedureState, readonly [MessageKey, Tone]>;
+
+/** The state of a procedure in words: the clean-up of an agent's update goes back to a version, and removes nothing. */
+export function stateOf(procedure: Pick<ProcedureView, "state" | "goingBack">): readonly [MessageKey, Tone] {
+  if (procedure.goingBack && procedure.state === "cleaning-up") return ["procedure.stateGoingBack", "info"];
+  if (procedure.goingBack && procedure.state === "cleaned-up") return ["procedure.stateWentBack", "none"];
+  return STATES[procedure.state];
+}
+
+/**
+ * The button that undoes a procedure that did not finish: a clean-up, or for an agent's update, once it ran, the way
+ * back to the former version, which goes on with one that stopped.
+ */
+export function undoKey(procedure: Pick<ProcedureView, "kind" | "state" | "goingBack">): MessageKey {
+  if (procedure.kind !== "update-agent" || procedure.state === "ready") return "procedure.cleanUp";
+  return procedure.goingBack ? "procedure.goBackResume" : "procedure.goBack";
+}
 
 /** Why a procedure is blocked, in the words of the platform it runs on (`{platform}`). */
 export const BLOCKED: Record<string, MessageKey> = {

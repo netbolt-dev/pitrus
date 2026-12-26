@@ -80,6 +80,7 @@ export type ErrorCode =
   | "database_ref_invalid"
   | "agent_busy"
   | "agent_not_installed"
+  | "agent_up_to_date"
   | "invalid_certificate"
   | "rescue_copy_refused"
   | "wrong_signing_key"
@@ -217,6 +218,7 @@ const STATUS: Record<ErrorCode, HttpStatus> = {
   database_ref_invalid: HttpStatus.BAD_REQUEST,
   agent_busy: HttpStatus.CONFLICT,
   agent_not_installed: HttpStatus.CONFLICT,
+  agent_up_to_date: HttpStatus.CONFLICT,
   invalid_certificate: HttpStatus.BAD_REQUEST,
   rescue_copy_refused: HttpStatus.BAD_REQUEST,
   wrong_signing_key: HttpStatus.BAD_REQUEST,

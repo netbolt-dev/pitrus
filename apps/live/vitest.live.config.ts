@@ -24,6 +24,8 @@
 //                                            restores it through the interface Dokploy serves (the end criterion of S22)
 //   pnpm --filter @pitrus/live journeys      the user journeys from end to end, on Pitrus installed from its template,
 //                                            for the five versions; the large database alone when named (S23)
+//   pnpm --filter @pitrus/live update-agent  updates the published agent from the interface, goes back, and restores
+//                                            through the updates (docs/adr/0059)
 // PITRUS_LIVE_PREFIX names the run (`s10-` by default): a step's prefix, or a lane's (`s27a-`, `s27b-`), so that
 // several runs of a step go at once (src/step.ts). Around each run, the global setup holds the run's prefix, checks
 // what the run needs before it deploys anything, and afterwards deletes what the run created, empties its folder of

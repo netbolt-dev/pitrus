@@ -1,13 +1,14 @@
 <script setup lang="ts">
 // The page of a procedure (docs/adr/0027), for installing an agent, protecting a database and deactivating it,
-// restoring one, discarding a restored database, and switching over to one: the head every procedure shares
-// (components/procedure/ProcedureHead.vue), its steps, and beside them the panel of its kind, which says what the
+// restoring one, discarding a restored database, switching over to one, and updating an agent: the head every procedure
+// shares (components/procedure/ProcedureHead.vue), its steps, and beside them the panel of its kind, which says what the
 // person does next; below, what a restored database holds; and the dialog of the clean-up. The page reads the
 // procedure and reads it again while it runs or waits for its agent (components/procedure/context.ts), and its parts
 // share that state, and that of the step of manual mode shown (components/procedure/instruction-state.ts).
 import { type Component, computed, onBeforeUnmount, onMounted, watch } from "vue";
 import { useRoute } from "vue-router";
 
+import { imageVersion } from "../agent-version.js";
 import type { ProcedureView } from "../api.js";
 import ErrorMessage from "../components/ErrorMessage.vue";
 import CopyBackCheckPanel from "../components/procedure/CopyBackCheckPanel.vue";
@@ -17,6 +18,7 @@ import ProcedureHead from "../components/procedure/ProcedureHead.vue";
 import RestorePanel from "../components/procedure/RestorePanel.vue";
 import StepsPanel from "../components/procedure/StepsPanel.vue";
 import SwitchoverPanel from "../components/procedure/SwitchoverPanel.vue";
+import UpdateAgentPanel from "../components/procedure/UpdateAgentPanel.vue";
 import { useTexts } from "../i18n/index.js";
 import { UiButton, UiCard, UiDialog, UiIcon, UiSkeleton, useNarrow } from "../kit/index.js";
 import RestoreSummary from "../components/RestoreSummary.vue";
@@ -31,28 +33,38 @@ const { procedure, error, busy, cleaning, platform, masterKept, chainKeysAsked, 
 const { applying } = provideInstruction(page);
 const phone = useNarrow();
 /**
- * On a phone, the gestures that need a computer send the person to one: a switchover, a discard, and a restore that
- * waits for a step applied by hand or for the keys of its backups without a master key Pitrus keeps.
+ * On a phone, the gestures that need a computer send the person to one: a switchover, a discard, an agent's update,
+ * and a restore that waits for a step applied by hand or for the keys of its backups without a master key Pitrus keeps.
  */
 const onComputer = computed(() => {
   const shown = procedure.value;
   if (!phone.value || shown === undefined || ["finished", "cleaned-up"].includes(shown.state)) return false;
-  if (["copy-back-check", "copy-back", "repoint", "discard"].includes(shown.kind)) return true;
+  if (["update-agent", "copy-back-check", "copy-back", "repoint", "discard"].includes(shown.kind)) return true;
   return shown.kind === "restore" && (applying.value !== undefined || (chainKeysAsked.value && !masterKept.value));
 });
-/** What the clean-up says it leaves alone: a restore names its original and its backups. */
-const cleanUpIntro = computed(() => {
+/** What the clean-up says it does: a restore names its original and its backups, an agent's update its former version. */
+const cleanUpWords = computed(() => {
   const shown = procedure.value;
   const values = {
     platform: platform.value ?? t("procedure.platform"),
     database: shown?.subject.database ?? shown?.restored?.databaseName ?? "",
+    version: imageVersion(shown?.versions?.from ?? ""),
   };
-  return shown?.kind === "restore" ? t("procedure.cleanUpIntroRestore", values) : t("procedure.cleanUpIntro", values);
+  if (shown?.kind === "update-agent" && shown.state !== "ready") {
+    return {
+      title: t("procedure.goBack", values),
+      intro: t("procedure.goBackIntro", values),
+      confirm: t("procedure.goBackConfirm"),
+    };
+  }
+  const intro = shown?.kind === "restore" ? "procedure.cleanUpIntroRestore" : "procedure.cleanUpIntro";
+  return { title: t("procedure.cleanUpTitle"), intro: t(intro, values), confirm: t("procedure.cleanUpConfirm") };
 });
 
 /** The panel of each kind of procedure. */
 const PANELS = {
   "install-agent": InstallAgentPanel,
+  "update-agent": UpdateAgentPanel,
   activate: StepsPanel,
   deactivate: StepsPanel,
   restore: RestorePanel,
@@ -95,11 +107,11 @@ onBeforeUnmount(stop);
       :phone="phone"
     />
 
-    <UiDialog v-model:open="cleaning" :title="t('procedure.cleanUpTitle')" :description="cleanUpIntro">
+    <UiDialog v-model:open="cleaning" :title="cleanUpWords.title" :description="cleanUpWords.intro">
       <ErrorMessage :code="error" />
       <template #actions>
         <UiButton variant="ghost" :disabled="busy" @click="cleaning = false">{{ t("kit.cancel") }}</UiButton>
-        <UiButton variant="primary" :loading="busy" @click="cleanUp">{{ t("procedure.cleanUpConfirm") }}</UiButton>
+        <UiButton variant="primary" :loading="busy" @click="cleanUp">{{ cleanUpWords.confirm }}</UiButton>
       </template>
     </UiDialog>
   </template>

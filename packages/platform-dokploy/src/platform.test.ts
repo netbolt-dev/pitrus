@@ -33,6 +33,7 @@ describe("manual mode", () => {
       serverName: undefined,
       notCopied: [],
       agentImage: "busybox:1.37",
+      otherAgentImage: "busybox:1.36",
       rendered: CONTRACT_SETTINGS,
       copyStartup: (original) => original,
       file: CONTRACT_FILE,
@@ -134,6 +135,23 @@ describe("manual mode", () => {
     expect(named.values.server).toBe("north");
     // Without a place, the environment given to the adapter, if any.
     expect(platform.describe({ kind: "deploy-agent", agent }, {}).values.environment).toBe("<missing>");
+  });
+
+  it("has the person change the service of an agent already there, whole, for another version", () => {
+    const agent = {
+      name: resourceName({ purpose: "agent", owner: "s1" }),
+      server: PANEL_SERVER,
+      placeRef: placeRef("env-1"),
+      image: "agent:2",
+      settings: [{ name: "KEY", value: Secret.of("held") }],
+    };
+    const replaced = platform.describe({ kind: "deploy-agent", agent, replaces: true }, {});
+    expect(replaced.message).toBe("dokploy.replace-agent");
+    // The same values and files as for a new one: the whole compose file and environment take the place of the former.
+    expect(replaced).toEqual({
+      ...platform.describe({ kind: "deploy-agent", agent }, {}),
+      message: "dokploy.replace-agent",
+    });
   });
 
   it("has the person delete a job or the agent on the server the step names", () => {
@@ -239,6 +257,7 @@ describe("the platform contract's clean-up", () => {
         serverName: undefined,
         notCopied: [],
         agentImage: "busybox:1.37",
+        otherAgentImage: "busybox:1.36",
         rendered: CONTRACT_SETTINGS,
         copyStartup: (original) => original,
         file: CONTRACT_FILE,

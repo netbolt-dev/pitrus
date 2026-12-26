@@ -21,7 +21,7 @@ import { FAKE_COPY_BACK_FINDINGS, FakeEngine } from "../testing/fake-engine.js";
 import { type FakeDatabase, FakeInterruption, FakePlatform } from "../testing/fake-platform.js";
 import { MemoryObjectStorage } from "../testing/memory-object-storage.js";
 import { activatePlan, deactivatePlan } from "./activation.js";
-import { configureAgentPlan, installAgentPlan } from "./agent.js";
+import { configureAgentPlan, installAgentPlan, updateAgentPlan } from "./agent.js";
 import { procedureResourceName, VERSION_TASK } from "./common.js";
 import { describeCleanUp, describeProcedure } from "./describe.js";
 import { deleteBackupsPlan, discardPlan } from "./discard.js";
@@ -35,6 +35,7 @@ import {
 } from "./restore.js";
 import {
   agentConditionReached,
+  agentResumed,
   cleanUpProcedure,
   type Person,
   type ProcedureEvent,
@@ -100,6 +101,8 @@ class World {
   #stored: string | undefined;
   /** Whether the agent writes its state, and so whether the procedures that wait on it go on. */
   agentReports = true;
+  /** The sequence of the agent's last state: it writes one before each look of a procedure, unless told otherwise. */
+  sequence = 0;
 
   constructor(options: { readonly startup?: readonly string[]; readonly detached?: boolean } = {}) {
     this.platform = new FakePlatform({
@@ -182,12 +185,13 @@ class World {
       const listed = deployed.find((v) => v.name === name)?.value;
       return typeof listed === "string" ? listed.split(",").filter((id) => id.length > 0) : [];
     };
+    this.sequence += 1;
     return Promise.resolve({
       agent,
-      sequence: 1,
+      sequence: this.sequence,
       written: minute(10),
       databases: [
-        ...ids(DATABASES_VARIABLE).map((id) => ({ database: databaseId(id), chains: [] })),
+        ...ids(DATABASES_VARIABLE).map((id) => ({ database: databaseId(id), chains: [], retainedLogBytes: 0 })),
         ...ids(ABANDONED_VARIABLE).map((id) => ({ database: databaseId(id), chains: [], released: true as const })),
       ],
     });
@@ -303,6 +307,7 @@ class World {
       jobs: [...this.platform.jobs.keys()],
       agents: [...this.platform.agents.values()].map((agent) => ({
         name: agent.name,
+        image: agent.image,
         settings: agent.settings.map((v) => [v.name, v.value instanceof Secret ? v.value.reveal() : v.value]),
         deployed: agent.deployedSettings?.map((v) => [v.name, v.value instanceof Secret ? v.value.reveal() : v.value]),
       })),
@@ -379,10 +384,31 @@ async function restoreIn(
   });
 }
 
+/** An agent that follows the original in version 1, and the plan that has it run version 2. */
+async function updateIn(world: World): Promise<Plan> {
+  await runToEnd(
+    world,
+    configureAgentPlan({ id: procedureId("pfirst"), definition: agentDefinition(world, [ORDERS]) }),
+  );
+  return updateAgentPlan({
+    id: procedureId("pupdate"),
+    agent: AGENT,
+    definition: { ...agentDefinition(world, [ORDERS]), image: "agent:2" },
+    formerImage: "agent:1",
+    followed: [{ database: ORDERS, readsLog: true }],
+  });
+}
+
+/** Runs a procedure, and again while it waits for its agent, which writes its state meanwhile. */
+async function runThrough(plan: Plan, context: ShellContext): Promise<ProcedureResult> {
+  const result = await runProcedure(plan, context);
+  return result.state === "waiting" ? runProcedure(plan, context) : result;
+}
+
 /** Runs a procedure to its end, without interruption, in a world. */
 async function runToEnd(world: World, plan: Plan, mode: "key" | "manual" = "key"): Promise<ProcedureProgress> {
   world.forget();
-  const result = await runProcedure(plan, world.contextFor(plan, mode));
+  const result = await runThrough(plan, world.contextFor(plan, mode));
   if (result.state !== "finished") throw new Error(`${plan.procedure} did not finish: ${JSON.stringify(result)}`);
   return result.progress;
 }
@@ -449,6 +475,18 @@ const scenarios: readonly Scenario[] = [
     async plan(world) {
       await runToEnd(world, configureAgentPlan({ id: procedureId("pfirst"), definition: agentDefinition(world, []) }));
       return configureAgentPlan({ id: procedureId("pconfigure"), definition: agentDefinition(world, [ORDERS]) });
+    },
+  },
+  {
+    name: "replace an agent's version",
+    plan: (world) => updateIn(world),
+    check(world) {
+      const [agent] = world.platform.agents.values();
+      expect(agent?.image).toBe("agent:2");
+      // The same service, deployed once more: its volume, where the agent keeps what it has not stored yet, stays.
+      expect(world.platform.agents.size).toBe(1);
+      expect(agent?.deployments).toBe(2);
+      expect(world.original.restarts).toBe(0);
     },
   },
   {
@@ -619,7 +657,7 @@ describe.each(scenarios)("$name", (scenario) => {
       const reference = newWorld(scenario);
       const referencePlan = await scenario.plan(reference);
       reference.forget();
-      const finished = await runProcedure(referencePlan, reference.contextFor(referencePlan, mode));
+      const finished = await runThrough(referencePlan, reference.contextFor(referencePlan, mode));
       expect(finished.state).toBe("finished");
       if (finished.state !== "finished") return;
       scenario.check?.(reference, finished.progress, mode);
@@ -635,11 +673,11 @@ describe.each(scenarios)("$name", (scenario) => {
         world.interrupter.arm(budget);
         let first: ProcedureResult;
         try {
-          first = await runProcedure(plan, world.contextFor(plan, mode));
+          first = await runThrough(plan, world.contextFor(plan, mode));
         } catch (error) {
           expect(error).toBeInstanceOf(FakeInterruption);
           stoppedAt.add(world.interrupter.stoppedAt ?? -1);
-          const resumed = await runProcedure(plan, world.contextFor(plan, mode));
+          const resumed = await runThrough(plan, world.contextFor(plan, mode));
           expect(resumed.state).toBe("finished");
           expect(world.snapshot()).toEqual(expected);
           continue;
@@ -1680,6 +1718,87 @@ describe("planning", () => {
   });
 });
 
+describe("replacing an agent's version", () => {
+  const reported = (sequence: number, databases: AgentState["databases"]): AgentState => ({
+    agent: AGENT,
+    sequence,
+    written: minute(10),
+    databases,
+  });
+  const followsAgain = [{ database: ORDERS, chains: [], retainedLogBytes: 0 }];
+
+  it("waits until a state written after the deployment lists each database, with its log", async () => {
+    const world = new World();
+    const plan = await updateIn(world);
+    world.forget();
+    let state: AgentState | undefined;
+    const context = world.contextFor(plan, "key", { agentState: () => Promise.resolve(state) });
+    const look = async (next: AgentState | undefined) => {
+      state = next;
+      return (await runProcedure(plan, context)).state;
+    };
+    // A state that cannot be read proves nothing, and nothing is taken for the state the wait starts from.
+    expect(await look(undefined)).toBe("waiting");
+    expect(JSON.parse(world.stored() ?? "{}")).not.toHaveProperty("agentMarks");
+    // The last state of the former agent, which followed everything: still there after the deployment.
+    expect(await look(reported(7, followsAgain))).toBe("waiting");
+    expect(await look(reported(7, followsAgain))).toBe("waiting");
+    // The new agent writes, before it found the database, then before it could read its log.
+    expect(await look(reported(8, []))).toBe("waiting");
+    expect(await look(reported(9, [{ database: ORDERS, chains: [] }]))).toBe("waiting");
+    expect(await look(reported(10, followsAgain))).toBe("finished");
+    expect([...world.platform.agents.values()].map((agent) => agent.deployments)).toEqual([2]);
+  });
+
+  it("goes back from every point to the former version, once, and waits for it", async () => {
+    let marked = false;
+    for (let budget = 0; ; budget++) {
+      const world = new World();
+      const plan = await updateIn(world);
+      world.forget();
+      world.interrupter.arm(budget);
+      try {
+        await runThrough(plan, world.contextFor(plan, "key"));
+      } catch (error) {
+        expect(error).toBeInstanceOf(FakeInterruption);
+        if (world.interrupter.progress?.status === "finished") continue;
+        marked ||= (world.interrupter.progress?.agentMarks ?? []).length > 0;
+        expect((await cleanUpProcedure(plan, world.contextFor(plan, "key"))).state).toBe("waiting");
+        const result = await cleanUpProcedure(plan, world.contextFor(plan, "key"));
+        expect(result).toMatchObject({ state: "finished", progress: { status: "cleaned-up" } });
+        const [agent] = world.platform.agents.values();
+        expect(agent?.image).toBe("agent:1");
+        expect(agent?.deployments).toBeLessThanOrEqual(3);
+        continue;
+      }
+      break;
+    }
+    expect(marked).toBe(true);
+  });
+
+  it("goes back without waiting for a database that stopped answering meanwhile", async () => {
+    const world = new World();
+    const plan = await updateIn(world);
+    world.forget();
+    let sequence = 0;
+    const unread = { agentState: () => Promise.resolve(reported(++sequence, [{ database: ORDERS, chains: [] }])) };
+    for (let look = 0; look < 4; look++) {
+      expect((await runProcedure(plan, world.contextFor(plan, "key", unread))).state).toBe("waiting");
+    }
+    expect((await cleanUpProcedure(plan, world.contextFor(plan, "key", unread))).state).toBe("waiting");
+    expect((await cleanUpProcedure(plan, world.contextFor(plan, "key", unread))).state).toBe("finished");
+  });
+
+  it("asks a person for the service that is there, not for a new one", async () => {
+    const world = new World();
+    const plan = await updateIn(world);
+    const messages = (steps: ReturnType<typeof describeProcedure>) =>
+      steps.map((step) => (step.kind === "platform" ? step.instruction?.message : step.kind));
+    expect(messages(describeProcedure(plan, world.platform))).toEqual(["fake.replace-agent", "follow"]);
+    expect(messages(describeCleanUp(plan, world.platform))).toEqual(["fake.replace-agent", "follow"]);
+  });
+});
+
 describe("the condition an agent step waits for", () => {
   it("is read from the agent's state alone, without a key", () => {
     const agent = agentId("agent-one");
@@ -1708,5 +1827,14 @@ describe("the condition an agent step waits for", () => {
       true,
       true,
     ]);
+    const mark = { step: "resumed", sequence: 0 };
+    const listed = [{ database: ORDERS, readsLog: false }];
+    expect([tracked, none].map((one) => agentResumed(one, mark, listed))).toEqual([true, false]);
+    // Without a mark, any state could be the former agent's; and none is read from a state that is not there.
+    expect(agentResumed(tracked, undefined, listed)).toBe(false);
+    expect(agentResumed(undefined, mark, listed)).toBe(false);
+    expect(agentResumed(tracked, { step: "resumed", sequence: 1 }, listed)).toBe(false);
+    // An agent that follows no database has only to write.
+    expect(agentResumed(none, mark, [])).toBe(true);
   });
 });

@@ -1328,7 +1328,10 @@ export const fr: Messages = {
     effectData: "Vos bases, vos sauvegardes et vos réglages restent en place.",
     effectBackups: "Les sauvegardes continuent.",
     effectAway: "Pitrus est injoignable environ une minute, puis cette page se rouvre toute seule.",
-    effectAgents: "Les agents déjà installés gardent leur version.",
+    effectAgents: "Les agents gardent leur version. Vous mettez ensuite à jour chacun depuis la page Agents.",
+    agentsBehindOne: "1 agent tourne dans une version plus ancienne.",
+    agentsBehind: "{count} agents tournent dans une version plus ancienne.",
+    agentsAction: "Voir les agents",
     onComputer: "La mise à jour se fait sur un ordinateur : ouvrez cette page sur un écran plus large.",
     keyMissing: "La mise à jour a besoin d'une clé jetable de {platform} : remettez-en une d'abord.",
     start: "Mettre à jour vers {version}",
@@ -1397,6 +1400,25 @@ export const fr: Messages = {
     heartbeatCleared: "Adresse retirée.",
     storageKeyGiven: "L'agent prendra la clé de l'interface à son prochain geste.",
     footnote: "Pitrus installe l'agent d'un serveur à la première base protégée sur ce serveur.",
+    updateTo: "Version {version} disponible",
+    updateAction: "Mettre à jour",
+    updating: "Mise à jour en cours",
+    updateOnComputer: "Les agents se mettent à jour sur un ordinateur.",
+    updateTitle: "Mettre à jour l'agent sur {server}",
+    updateIntro: "De la version {from} à la version {to}.",
+    updateEffects: "Pendant la mise à jour",
+    updateEffectDatabases: "Vos bases continuent de tourner : aucune ne redémarre.",
+    updateEffectLog:
+      "L'agent s'arrête un moment. Les bases gardent leur journal pour lui, et il reprend où il en était.",
+    updateEffectBackup: "Une sauvegarde complète en cours recommence depuis le début.",
+    updateEffectBack: "Si la nouvelle version ne prend pas le relais, vous pourrez revenir à l'ancienne.",
+    updateSilent:
+      "Cet agent ne donne plus de nouvelles. La mise à jour peut le relancer ; sinon, lisez ses journaux sur {platform}.",
+    updateLogRetained:
+      "Gardent déjà beaucoup de journal pour l'agent : {names}. Si vous le pouvez, attendez qu'il ait rattrapé son retard : au-delà de sa limite, une base abandonne son journal.",
+    updateFirstBackup:
+      "Première sauvegarde complète pas encore terminée : {names}. La mise à jour la recommence depuis le début.",
+    updateConfirm: "Mettre à jour l'agent",
   },
   databases: {
     title: "Bases",
@@ -1656,6 +1678,39 @@ export const fr: Messages = {
     cleanUpIntro:
       "Retire ce que ce geste a créé sur {platform}, puis l'abandonne. Rien de ce qu'il n'a pas créé n'est touché.",
     cleanUpConfirm: "Nettoyer",
+    kindUpdateAgent: "Mise à jour d'un agent",
+    stepDeployVersion: "Nouvelle version déployée",
+    stepResumed: "L'agent suit de nouveau toutes ses bases",
+    stepDeployFormer: "Ancienne version déployée",
+    stepResumedFormer: "L'agent a retrouvé ses bases",
+    runningUpdateAgent: "Installation de la version {version} de l'agent",
+    goBack: "Revenir à la version {version}",
+    goBackResume: "Reprendre le retour",
+    goBackIntro:
+      "Pitrus déploie de nouveau la version {version} de l'agent sur {platform}, avec les mêmes réglages. Vos bases continuent de tourner.",
+    goBackConfirm: "Revenir",
+    goingBackTitle: "Retour à la version {version}",
+    stateGoingBack: "Retour en cours",
+    stateWentBack: "Ancienne version remise",
+    wentBackTitle: "L'agent tourne de nouveau dans la version {version}",
+    wentBack: "Il a retrouvé ses bases. Vous pourrez réessayer la mise à jour depuis la page Agents.",
+    updatedTitle: "L'agent tourne dans la version {version}",
+    updated: "Il suit toutes les bases qu'il suivait, et les sauvegardes continuent.",
+    waitingNewTitle: "En attente de la nouvelle version",
+    waitingNew:
+      "L'agent reprend toutes les bases qu'il suivait : comptez une à deux minutes. Les bases gardent leur journal pour lui en attendant. Cette page se met à jour toute seule.",
+    waitingFormerTitle: "En attente de l'ancienne version",
+    waitingFormer: "L'agent retrouve ses bases : comptez une à deux minutes. Cette page se met à jour toute seule.",
+    lateTitle: "L'agent n'a pas encore pris le relais",
+    lateNew:
+      "Au bout de cinq minutes, la nouvelle version ne suit toujours pas toutes les bases. Revenez à la version {version}, ou lisez les journaux de l'agent sur {platform}.",
+    lateFormer:
+      "Au bout de cinq minutes, l'agent n'a toujours pas retrouvé ses bases. Lisez ses journaux sur {platform}.",
+    interruptedUpdate:
+      "Si {platform} n'a pas pu déployer la nouvelle version, l'agent tourne toujours dans l'ancienne : son dernier déploiement y dit pourquoi. Reprenez ensuite, ou revenez en arrière.",
+    interruptedGoBack:
+      "Le dernier déploiement de l'agent sur {platform} peut dire pourquoi. Reprenez ensuite le retour.",
+    toAgents: "Voir les agents",
     finished: "Le geste est terminé.",
     noteSecretCommandInFile:
       "{setting} est réglé dans un fichier de configuration de la base : une copie restaurée démarrerait sans lui.",
@@ -1909,6 +1964,8 @@ export const fr: Messages = {
       deleteJob: "Supprimez le service compose nommé ci-dessous, avec ses volumes.",
       deployAgent:
         "Créez un service compose avec le nom et la description ci-dessous, sur le serveur ci-dessous, choisi dans la liste « Select a Server » de la fenêtre (« Dokploy », marqué « Default », si aucun n'est indiqué ; la liste n'apparaît que si Dokploy a des serveurs distants), dans l'emplacement ci-dessous, collez son fichier compose et son environnement, puis déployez-le.",
+      replaceAgent:
+        "Ouvrez le service compose de l'agent, nommé ci-dessous : n'en créez pas un autre et ne le supprimez pas, car son volume garde ce que l'agent n'a pas encore envoyé. Remplacez tout son fichier compose par celui ci-dessous et, dans l'onglet Environment, tout son environnement par celui ci-dessous. Enregistrez, déployez, et signalez l'étape une fois le déploiement terminé.",
       deleteAgent: "Supprimez le service compose de l'agent nommé ci-dessous, avec ses volumes.",
       deleteDatabase:
         "Arrêtez la base, déployez le travail d'effacement ci-dessous sur son serveur, attendez qu'il se termine, supprimez-le avec ses volumes, puis supprimez la base.",
@@ -1930,6 +1987,7 @@ export const fr: Messages = {
       runJobWithDataVolumeTitle: "Préparez le volume, puis lancez le travail",
       deleteJobTitle: "Supprimez le service du travail",
       deployAgentTitle: "Créez le service de l'agent, puis déployez-le",
+      replaceAgentTitle: "Modifiez le service de l'agent, puis déployez-le",
       deleteAgentTitle: "Supprimez le service de l'agent",
       deleteDatabaseTitle: "Videz la base, puis supprimez-la",
       stopDatabaseTitle: "Arrêtez la base",
@@ -2306,6 +2364,7 @@ export const fr: Messages = {
         "Mode à la main choisi sans relire les noms des serveurs : la plateforme n'a pas répondu, ou a refusé la clé",
       mainPasswordHandedOver: "Mot de passe principal d'une base remis",
       procedurePlannedTarget: "Geste prévu : {kind}, à {date}",
+      procedurePlannedVersions: "Geste prévu : {kind}, de la version {from} à la version {to}",
       chainKeysHandedOver: "Clés de chaîne d'une restauration remises jusqu'au {date}",
       restoredDatabaseKept: "Base restaurée gardée jusqu'au {date}",
       unknown: "Action inconnue : {action}",
@@ -2509,6 +2568,7 @@ export const fr: Messages = {
     toBusyProcedure: "Ouvrir le geste en cours",
     agent_busy: "Un geste est déjà en cours sur cet agent : terminez-le ou nettoyez-le d'abord.",
     agent_not_installed: "Aucun agent n'est encore installé sur le serveur de cette base : installez-en un d'abord.",
+    agent_up_to_date: "Cet agent tourne déjà dans la version à installer. Rechargez la page.",
     invalid_certificate: "Le certificat de l'agent ne correspond pas à la clé maîtresse ou à l'agent.",
     rescue_copy_refused: "La copie pour le fichier de secours n'a pas été faite avec la clé de cet agent.",
     wrong_signing_key: "Ce n'est pas la clé de signature de cet agent.",

@@ -8,12 +8,13 @@
 // (`confirmOwn`). What the engine noted of the database follows, each with its remedy.
 import { computed } from "vue";
 
+import { imageVersion } from "../../agent-version.js";
 import type { ProcedureView } from "../../api.js";
 import { useTexts } from "../../i18n/index.js";
 import type { MessageKey } from "../../i18n/messages.js";
 import { UiBanner, UiBulletList, UiButton, UiCard, UiCheckbox, UiText } from "../../kit/index.js";
 import { useProcedurePage } from "./context.js";
-import { BLOCKED } from "./words.js";
+import { BLOCKED, undoKey } from "./words.js";
 
 const props = withDefaults(
   defineProps<{
@@ -47,6 +48,7 @@ const startLabel = computed(() =>
 /** What a running procedure is doing, in a few words, by its kind. */
 const RUNNING = {
   "install-agent": "procedure.runningInstall",
+  "update-agent": "procedure.runningUpdateAgent",
   activate: "procedure.runningActivate",
   deactivate: "procedure.runningDeactivate",
   restore: "procedure.runningRestore",
@@ -87,22 +89,46 @@ const interrupted = computed(() => {
   if (why === "platform_key_needed" || why === "signing_key_needed" || why === "chain_keys_needed") {
     return { title: t("procedure.stoppedTitle"), text: t("procedure.interruptedForKey") };
   }
-  return { title: t("procedure.interruptedTitle"), text: t("procedure.interruptedHint") };
+  const hint =
+    props.procedure.kind !== "update-agent"
+      ? "procedure.interruptedHint"
+      : props.procedure.goingBack
+        ? "procedure.interruptedGoBack"
+        : "procedure.interruptedUpdate";
+  return { title: t("procedure.interruptedTitle"), text: t(hint, { platform: platformName.value }) };
 });
+/** For the update of an agent, the version it goes back to: the one its clean-up deploys. */
+const former = computed(() => ({ version: imageVersion(props.procedure.versions?.from ?? "") }));
+const undoLabel = computed(() => t(undoKey(props.procedure), former.value));
+/** Undoes the procedure once the person agreed in the dialog, or goes on with a way back they agreed to. */
+function undo(): void {
+  if (props.procedure.goingBack) void run(false);
+  else cleaning.value = true;
+}
 const runningTitle = computed(() =>
-  t(RUNNING[props.procedure.kind], { platform: platformName.value, database: database.value }),
+  t(RUNNING[props.procedure.kind], {
+    platform: platformName.value,
+    database: database.value,
+    version: imageVersion(props.procedure.versions?.to ?? ""),
+  }),
 );
 /** The title of a procedure at work: what it does, or its clean-up. */
-const busyTitle = computed(() =>
-  props.procedure.state === "cleaning-up" ? t("procedure.cleaningUpTitle") : runningTitle.value,
-);
+const busyTitle = computed(() => {
+  if (props.procedure.state !== "cleaning-up") return runningTitle.value;
+  return props.procedure.goingBack ? t("procedure.goingBackTitle", former.value) : t("procedure.cleaningUpTitle");
+});
 /** What the engine noted of the database at the steps done, each with its remedy. */
 const notes = computed(() => props.procedure.finished.flatMap((step) => step.notes ?? []));
-const cleanedUpText = computed(() =>
-  props.procedure.kind === "restore"
-    ? t("procedure.cleanedUpRestore", { database: database.value })
-    : t("procedure.cleanedUp"),
-);
+const cleanedUp = computed(() => {
+  if (props.procedure.goingBack) {
+    return { title: t("procedure.wentBackTitle", former.value), text: t("procedure.wentBack") };
+  }
+  const text =
+    props.procedure.kind === "restore"
+      ? t("procedure.cleanedUpRestore", { database: database.value })
+      : t("procedure.cleanedUp");
+  return { title: t("procedure.cleanedUpTitle"), text };
+});
 </script>
 
 <template>
@@ -121,9 +147,7 @@ const cleanedUpText = computed(() =>
       >
         {{ startLabel }}
       </UiButton>
-      <UiButton v-if="cleanable" variant="ghost" :disabled="busy" @click="cleaning = true">{{
-        t("procedure.cleanUp")
-      }}</UiButton>
+      <UiButton v-if="cleanable" variant="ghost" :disabled="busy" @click="undo">{{ undoLabel }}</UiButton>
     </template>
   </UiCard>
 
@@ -144,9 +168,7 @@ const cleanedUpText = computed(() =>
       <UiButton v-if="resumable" variant="secondary" :loading="busy" data-testid="procedure-run" @click="run(false)">
         {{ t("procedure.resume") }}
       </UiButton>
-      <UiButton v-if="cleanable" variant="ghost" :disabled="busy" @click="cleaning = true">{{
-        t("procedure.cleanUp")
-      }}</UiButton>
+      <UiButton v-if="cleanable" variant="ghost" :disabled="busy" @click="undo">{{ undoLabel }}</UiButton>
     </template>
   </UiCard>
 
@@ -168,9 +190,7 @@ const cleanedUpText = computed(() =>
       >
         {{ startLabel }}
       </UiButton>
-      <UiButton v-if="cleanable" variant="ghost" :disabled="busy" @click="cleaning = true">{{
-        t("procedure.cleanUp")
-      }}</UiButton>
+      <UiButton v-if="cleanable" variant="ghost" :disabled="busy" @click="undo">{{ undoLabel }}</UiButton>
     </template>
   </UiCard>
 
@@ -188,9 +208,7 @@ const cleanedUpText = computed(() =>
         ]"
       />
       <template #actions>
-        <UiButton v-if="cleanable" variant="primary" :disabled="busy" @click="cleaning = true">{{
-          t("procedure.cleanUp")
-        }}</UiButton>
+        <UiButton v-if="cleanable" variant="primary" :disabled="busy" @click="undo">{{ undoLabel }}</UiButton>
         <UiButton v-if="resumable" variant="ghost" :loading="busy" data-testid="procedure-run" @click="run(false)">
           {{ t("procedure.resume") }}
         </UiButton>
@@ -217,9 +235,7 @@ const cleanedUpText = computed(() =>
       >
         {{ t("procedure.resume") }}
       </UiButton>
-      <UiButton v-if="cleanable" variant="ghost" :disabled="busy" @click="cleaning = true">{{
-        t("procedure.cleanUp")
-      }}</UiButton>
+      <UiButton v-if="cleanable" variant="ghost" :disabled="busy" @click="undo">{{ undoLabel }}</UiButton>
     </template>
   </UiCard>
 
@@ -239,9 +255,13 @@ const cleanedUpText = computed(() =>
       >
         {{ t("procedure.resume") }}
       </UiButton>
-      <UiButton v-if="cleanable" variant="ghost" :disabled="busy" @click="cleaning = true">{{
-        t("procedure.cleanUp")
-      }}</UiButton>
+      <UiButton
+        v-if="cleanable"
+        :variant="procedure.goingBack && !keyAsked ? 'primary' : 'ghost'"
+        :disabled="busy"
+        @click="undo"
+        >{{ undoLabel }}</UiButton
+      >
     </template>
   </UiCard>
 
@@ -260,9 +280,7 @@ const cleanedUpText = computed(() =>
       >
         {{ t("procedure.resume") }}
       </UiButton>
-      <UiButton v-if="cleanable" variant="ghost" :disabled="busy" @click="cleaning = true">{{
-        t("procedure.cleanUp")
-      }}</UiButton>
+      <UiButton v-if="cleanable" variant="ghost" :disabled="busy" @click="undo">{{ undoLabel }}</UiButton>
     </template>
   </UiCard>
 
@@ -283,8 +301,8 @@ const cleanedUpText = computed(() =>
 
   <UiCard
     v-else-if="procedure.state === 'cleaned-up'"
-    :title="t('procedure.cleanedUpTitle')"
-    :description="cleanedUpText"
+    :title="cleanedUp.title"
+    :description="cleanedUp.text"
     data-testid="procedure-cleaned-up"
   >
     <template #actions>
@@ -295,7 +313,10 @@ const cleanedUpText = computed(() =>
       >
         {{ t("procedure.restoreAgain") }}
       </UiButton>
-      <UiButton :to="{ name: 'databases' }">{{ t("procedure.toDatabases") }}</UiButton>
+      <UiButton v-if="procedure.kind === 'update-agent'" :to="{ name: 'agents' }">{{
+        t("procedure.toAgents")
+      }}</UiButton>
+      <UiButton v-else :to="{ name: 'databases' }">{{ t("procedure.toDatabases") }}</UiButton>
     </template>
   </UiCard>
 

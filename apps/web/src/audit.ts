@@ -1,3 +1,4 @@
+import { imageVersion } from "./agent-version.js";
 import type { AuditEntry } from "./api.js";
 import type { MessageKey } from "./i18n/messages.js";
 
@@ -197,6 +198,16 @@ export function describeEntry(
         return {
           key: "audit.actions.procedurePlannedTarget",
           values: { kind: procedureKind(details.kind), date: dateTime(details.target) },
+        };
+      }
+      if (typeof details.from === "string" && typeof details.to === "string") {
+        return {
+          key: "audit.actions.procedurePlannedVersions",
+          values: {
+            kind: procedureKind(details.kind),
+            from: imageVersion(details.from),
+            to: imageVersion(details.to),
+          },
         };
       }
       return {

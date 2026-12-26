@@ -96,6 +96,7 @@ function clearFilters(): void {
 function procedureKind(value: unknown): string {
   const keys: Record<ProcedureKind, MessageKey> = {
     "install-agent": "procedure.kindInstall",
+    "update-agent": "procedure.kindUpdateAgent",
     activate: "procedure.kindActivate",
     deactivate: "procedure.kindDeactivate",
     restore: "procedure.kindRestore",

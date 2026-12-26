@@ -6,7 +6,15 @@ import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { postgresRef, PANEL_SERVER } from "../src/names.js";
 import { DokployPlatform } from "../src/platform.js";
 import { CONTRACT_FILE, CONTRACT_SETTINGS, fillTask, verifyTask } from "../test/postgres-tasks.js";
-import { createFixtures, deleteFixtures, type Fixtures, recordingFetch, SHELL_IMAGE, uniqueWord } from "./fixtures.js";
+import {
+  createFixtures,
+  deleteFixtures,
+  type Fixtures,
+  OTHER_SHELL_IMAGE,
+  recordingFetch,
+  SHELL_IMAGE,
+  uniqueWord,
+} from "./fixtures.js";
 import { liveLockFolder, readTestAccess, STEP_WORD } from "./test-dokploy.js";
 
 const access = readTestAccess();
@@ -74,6 +82,7 @@ describe("the platform contract, on the test Dokploy with the member's key", () 
       // The running fixture's settings openapi.json does not describe (EXISTING_UNDESCRIBED_SETTINGS) are copied too.
       notCopied: [],
       agentImage: SHELL_IMAGE,
+      otherAgentImage: OTHER_SHELL_IMAGE,
       rendered: CONTRACT_SETTINGS,
       // As a restore gives it: the image's entry point run as a command of its own, a variable left out.
       copyStartup: (original) => ({

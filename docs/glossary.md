@@ -60,7 +60,7 @@ no platform API key and no main password.
 French: _image de l'agent_. Spanish: _imagen del agente_.
 
 The container image of the agent, which carries the client tools of the engine. Jobs run on it too, or on the
-database image.
+database image. Its tag is the version of the agent, which an update of the agent changes (ADR 0059).
 
 ### Application
 
@@ -158,6 +158,10 @@ French: _mise à jour_. Spanish: _actualización_.
 The replacement of the [interface](#interface) by a newer version of Pitrus, which an administrator asks for from the
 interface itself (ADR 0058). It changes the [interface image](#interface-image) of Pitrus's own service on the platform,
 and leaves the agents as they are. It is not a [procedure](#procedure): the platform replaces the server that asks.
+
+The update of an [agent](#agent) is one: it deploys the agent's service again with the image this interface installs, and
+waits until the new version follows every database the former one followed (ADR 0059). **Going back** (French: _revenir à
+la version précédente_; Spanish: _volver a la versión anterior_) is its clean-up: the former image, deployed again.
 
 ### User journey
 

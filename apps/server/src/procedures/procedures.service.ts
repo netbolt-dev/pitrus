@@ -6,6 +6,8 @@ import {
   type AgentCondition,
   agentConditionReached,
   agentId as readAgentId,
+  agentResumed,
+  type AgentState,
   type AgentDatabaseSettings,
   type AgentDefinition,
   type AgentId,
@@ -23,7 +25,9 @@ import {
   copyBackPlan,
   databaseId as readDatabaseId,
   type DatabaseDetails,
+  type DatabaseState,
   type DatabaseSummary,
+  type FinishedStep,
   type FullBackupPace,
   deactivatePlan,
   databaseRef,
@@ -57,6 +61,7 @@ import {
   readVerifiedObject,
   REPOINT_POINT_OF_NO_RETURN,
   repointPlan,
+  RepositoryError,
   replicationPassword,
   requireCopyable,
   type ResourceName,
@@ -83,6 +88,7 @@ import {
   type TaskVariable,
   UnreadableImageError,
   UnreadableStartupError,
+  updateAgentPlan,
 } from "@pitrus/core";
 import { and, desc, eq, inArray, ne, notInArray } from "drizzle-orm";
 
@@ -107,6 +113,7 @@ import { PlatformKeyHolder } from "../keys/platform-key-holder.js";
 import type { SignedRescueCopy } from "../keys/sealed-forms.js";
 import { MonitoringService } from "../monitoring/monitoring.service.js";
 import { OutboundAddresses } from "../outbound/outbound-addresses.js";
+import { offeredImage } from "../registry/agent-image.js";
 import { AGENT_SCHEDULE } from "../registry/agent-schedule.js";
 import { ApiError, type ErrorCode } from "../security/api-error.js";
 import { SettingsService } from "../settings/settings.service.js";
@@ -266,6 +273,15 @@ interface RepointProcedureInput extends SwitchoverInput {
   readonly copyDetails?: ManualDetails;
 }
 
+/** What the update of an agent is computed from (docs/adr/0059), frozen when planned: an interface updated since keeps it. */
+interface UpdateInput {
+  /** The image the agent ran, which going back puts again, and the one it is to run. */
+  readonly from: string;
+  readonly to: string;
+  /** The databases the agent followed, which it must take up again. */
+  readonly followed: readonly { readonly database: string; readonly readsLog: boolean }[];
+}
+
 /** The procedures of a restored copy that switch over to it, or check that one can: one at a time per copy. */
 const SWITCHOVERS = ["copy-back-check", "copy-back", "repoint"] as const;
 
@@ -318,6 +334,7 @@ export interface ManualDetails {
  */
 const SHOWN_STEPS = {
   "install-agent": ["certificate", "deploy", "reporting"],
+  "update-agent": ["deploy", "resumed"],
   activate: ["check-before", "configure", "restart", "check-after", "account", "agent", "tracking"],
   deactivate: ["agent", "abandoned", "configure", "restart", "check-after"],
   restore: ["write-inputs", "create", "fill", "remove-inputs", "start", "open"],
@@ -338,6 +355,29 @@ const SHOWN_STEPS = {
     "tracking",
   ],
 } as const satisfies Record<ProcedureRow["kind"], readonly string[]>;
+
+/** The steps of the clean-up of an agent's update, which goes back to the former version: shown, as no other clean-up. */
+const GOING_BACK = ["deploy-former", "resumed-former"] as const;
+
+/** Whether the update of an agent goes back, or went back, to the former version: not when given up before it ran. */
+function goesBack(row: Pick<ProcedureRow, "kind" | "state" | "detail" | "progress">): boolean {
+  if (row.kind !== "update-agent") return false;
+  if (row.state === "cleaned-up") return row.progress !== null;
+  return row.state === "cleaning-up" || (row.detail as { phase?: Phase } | null)?.phase === "clean-up";
+}
+
+/**
+ * What going back has done: a clean-up keeps no list of its steps, but the wait for the former agent only starts once
+ * it is deployed.
+ */
+function doneGoingBack(row: Pick<ProcedureRow, "state" | "detail" | "progress">): FinishedStep[] {
+  const [deploy, resumed] = GOING_BACK;
+  if (row.state === "cleaned-up") return [{ id: deploy }, { id: resumed }];
+  const marks = (row.progress as ProcedureProgress | null)?.agentMarks ?? [];
+  const waits =
+    (row.detail as { step?: unknown } | null)?.step === resumed || marks.some((mark) => mark.step === resumed);
+  return waits ? [{ id: deploy }] : [];
+}
 
 /**
  * The steps a procedure shows: a deactivation that keeps the settings stops once the agent released the database, a
@@ -496,7 +536,7 @@ export interface ProcedureView {
   readonly createdBy: { readonly id: string; readonly name: string } | null;
   /**
    * What it is about, for its title: the database it acts on (the original, for a restore, a discard, the check of a
-   * copy back and a switchover), `null` for an agent's installation or a database since forgotten, with where the
+   * copy back and a switchover), `null` for an agent's installation or update, or a database since forgotten, with where the
    * platform shows it, empty until Pitrus read it, and its host name; and the name of the server it runs on, `null`
    * for the platform's own server, which the platform shows unnamed.
    */
@@ -506,6 +546,10 @@ export interface ProcedureView {
     readonly host: string | null;
     readonly server: string | null;
   };
+  /** For the update of an agent: the version it ran, and the one it is to run, by their images. */
+  readonly versions: { readonly from: string; readonly to: string } | null;
+  /** Whether the update of an agent goes back, or went back, to the former version. */
+  readonly goingBack: boolean;
   readonly createdAt: string;
   readonly updatedAt: string;
   /** When it finished, or its clean-up did; `null` while it is unfinished, or if it ended before this was kept. */
@@ -982,6 +1026,59 @@ export class ProceduresService implements OnModuleInit, OnModuleDestroy {
       this.audit.record("procedure_planned", actor, { procedureId: id, kind: "install-agent", agentId: agent });
     });
     return id;
+  }
+
+  /**
+   * Plans the update of an agent to the version this interface installs (docs/adr/0059). The databases it must take up
+   * again are those its state lists now, kept with the procedure: the new agent's own states say nothing of those it
+   * would have lost.
+   */
+  async planUpdate(actor: Actor, sessionToken: string, agentId: string): Promise<string> {
+    const agent = this.agentRow(agentId);
+    if (agent.state !== "installed") throw new ApiError("agent_not_installed");
+    if (this.config.agentImage === undefined) throw new ApiError("agent_image_missing");
+    const to = offeredImage(agent.image, this.config.agentImage);
+    if (to === undefined) throw new ApiError("agent_up_to_date");
+    // An agent the platform cannot place is refused now, rather than by a procedure that could only be given up.
+    await this.agentServer(agent, sessionToken, actor);
+    const followed = await this.followedBy(agent);
+    const id = procedureId(`u${newIdentifier(15)}`);
+    this.database.transaction((tx) => {
+      this.insertProcedure(tx, actor, id, "update-agent", agent.id, null, { from: agent.image, to, followed });
+      this.audit.record("procedure_planned", actor, {
+        procedureId: id,
+        kind: "update-agent",
+        agentId: agent.id,
+        from: agent.image,
+        to,
+      });
+    });
+    return id;
+  }
+
+  /**
+   * The databases an agent follows now, of those the registry protects: the only ones its next settings hold. Without
+   * a state to tell, or with one that does not verify, every protected database, asked for without its log.
+   */
+  private async followedBy(agent: AgentRow): Promise<UpdateInput["followed"]> {
+    let state: AgentState | undefined;
+    try {
+      state = await this.stateOf(agent);
+    } catch (error) {
+      if (error instanceof ApiError) throw error;
+      if (!(error instanceof RepositoryError)) throw new ApiError("storage_unreachable");
+    }
+    const rows = this.database
+      .select({ id: protectedDatabases.id })
+      .from(protectedDatabases)
+      .where(and(eq(protectedDatabases.agentId, agent.id), eq(protectedDatabases.state, "protected")))
+      .all();
+    if (state === undefined) return rows.map((row) => ({ database: row.id, readsLog: false }));
+    const listed = new Map<string, DatabaseState>(state.databases.map((one) => [one.database, one]));
+    return rows.flatMap((row) => {
+      const one = listed.get(row.id);
+      return one === undefined ? [] : [{ database: row.id, readsLog: one.retainedLogBytes !== undefined }];
+    });
   }
 
   /**
@@ -1660,8 +1757,9 @@ export class ProceduresService implements OnModuleInit, OnModuleDestroy {
     id: string,
     kind: ProcedureRow["kind"],
     agent: string,
-    database: string,
-    input: DatabaseInput | DiscardInput | SwitchoverInput | CopyBackProcedureInput | RepointProcedureInput,
+    database: string | null,
+    input:
+      DatabaseInput | DiscardInput | SwitchoverInput | CopyBackProcedureInput | RepointProcedureInput | UpdateInput,
   ): void {
     const now = this.clock.now().toISOString();
     try {
@@ -1737,7 +1835,9 @@ export class ProceduresService implements OnModuleInit, OnModuleDestroy {
    */
   async run(id: string, sessionToken: string, actor: Actor, acknowledged: boolean, automatic = false): Promise<void> {
     if (automatic && !(await this.waitIsOver(id))) return;
-    await this.start(id, sessionToken, actor, "run", acknowledged, automatic);
+    // An agent's update that goes back waits for its agent too, in its clean-up, which an automatic run goes on with.
+    const phase = automatic && goesBack(this.row(id)) ? "clean-up" : "run";
+    await this.start(id, sessionToken, actor, phase, acknowledged, automatic);
   }
 
   /** Whether a procedure that waits on its agent may go on, read from the agent's state alone. */
@@ -1746,17 +1846,31 @@ export class ProceduresService implements OnModuleInit, OnModuleDestroy {
     if (row.state !== "waiting" || this.runs.has(id)) return false;
     const until = (row.detail as { until?: unknown } | null)?.until;
     // A wait recorded before its condition was kept: a run reads it again.
-    if (until !== "reporting" && until !== "tracking" && until !== "abandoned") return true;
-    const agent = this.agentRow(row.agentId);
-    const bytes = await readObjectBytes(this.storage(), stateKey(readAgentId(agent.id)), STATE_LIMIT);
-    const state =
-      bytes === undefined
-        ? undefined
-        : readAgentState(bytes, parseVerifyingKey(agent.verifyingKey), readAgentId(agent.id));
+    if (until !== "reporting" && until !== "tracking" && until !== "abandoned" && until !== "resumed") return true;
+    const state = await this.stateOf(this.agentRow(row.agentId));
+    if (until === "resumed") {
+      const at = (row.detail as { step?: unknown } | null)?.step;
+      const mark = (row.progress as ProcedureProgress | null)?.agentMarks?.find((one) => one.step === at);
+      // Nothing to compare with yet: the run keeps the state it finds, as soon as there is one.
+      if (mark === undefined) return state !== undefined;
+      const followed = this.updateInput(row).followed.map((one) => ({
+        database: readDatabaseId(one.database),
+        // Going back asks for the databases alone, as its plan does.
+        readsLog: one.readsLog && !goesBack(row),
+      }));
+      return agentResumed(state, mark, followed);
+    }
     // A repoint waits for the agent to release the original, then to track the copy.
     const waited = row.kind === "repoint" && until === "tracking" ? this.repointInput(row).copyId : row.databaseId;
     const database = waited === null ? undefined : readDatabaseId(waited);
     return agentConditionReached(state, until, database);
+  }
+
+  /** The state an agent wrote last, its signature checked; none while it never wrote one. */
+  private async stateOf(agent: AgentRow, storage: ObjectStorage = this.storage()): Promise<AgentState | undefined> {
+    const id = readAgentId(agent.id);
+    const bytes = await readObjectBytes(storage, stateKey(id), STATE_LIMIT);
+    return bytes === undefined ? undefined : readAgentState(bytes, parseVerifyingKey(agent.verifyingKey), id);
   }
 
   /** Cleans up a procedure that did not finish, in the background, as `run` does. */
@@ -1908,6 +2022,10 @@ export class ProceduresService implements OnModuleInit, OnModuleDestroy {
           .run();
         if (row.kind === "install-agent") {
           tx.update(agents).set({ state: "installed", updatedAt: now }).where(eq(agents.id, row.agentId)).run();
+        } else if (row.kind === "update-agent") {
+          // From here on, every procedure deploys the agent, and runs its jobs, on the new version.
+          const { to } = this.updateInput(row);
+          tx.update(agents).set({ image: to, updatedAt: now }).where(eq(agents.id, row.agentId)).run();
         } else if (row.kind === "restore") {
           this.forgetChainKeys(row.id);
           const progress = result.progress;
@@ -2046,8 +2164,8 @@ export class ProceduresService implements OnModuleInit, OnModuleDestroy {
           .set({ state: "restored", updatedAt: now })
           .where(eq(restoredDatabases.id, input.restored))
           .run();
-      } else if (row.kind === "copy-back-check" || row.kind === "copy-back") {
-        // Neither changed the registry.
+      } else if (row.kind === "copy-back-check" || row.kind === "copy-back" || row.kind === "update-agent") {
+        // None changed the registry: an agent whose update went back runs the image it always had there.
       } else if (row.kind === "activate" && row.databaseId !== null) {
         tx.update(procedures).set({ databaseId: null }).where(eq(procedures.databaseId, row.databaseId)).run();
         tx.delete(protectedDatabases).where(eq(protectedDatabases.id, row.databaseId)).run();
@@ -2138,6 +2256,16 @@ export class ProceduresService implements OnModuleInit, OnModuleDestroy {
           agent: readAgentId(agent.id),
           certificate: new Uint8Array(Buffer.from(input.certificate, "base64")),
           definition: this.definition(agent, server, signingKey),
+        });
+      }
+      if (row.kind === "update-agent") {
+        const { from, to, followed } = this.updateInput(row);
+        return updateAgentPlan({
+          id,
+          agent: readAgentId(agent.id),
+          definition: this.definition({ ...agent, image: to }, server, signingKey),
+          formerImage: from,
+          followed: followed.map(({ database, readsLog }) => ({ database: readDatabaseId(database), readsLog })),
         });
       }
       const database = this.databaseRow(row.databaseId);
@@ -2250,6 +2378,10 @@ export class ProceduresService implements OnModuleInit, OnModuleDestroy {
       keptOff: frozen.keptOff,
       ...(frozen.fullBackupSeconds === null ? {} : { fullBackupSeconds: frozen.fullBackupSeconds }),
     });
+  }
+
+  private updateInput(row: ProcedureRow): UpdateInput {
+    return row.input as unknown as UpdateInput;
   }
 
   private repointInput(row: ProcedureRow): RepointProcedureInput {
@@ -2463,7 +2595,6 @@ export class ProceduresService implements OnModuleInit, OnModuleDestroy {
   ): ShellContext {
     const agent = this.agentRow(row.agentId);
     const storage = this.storage();
-    const verifyingKey = parseVerifyingKey(agent.verifyingKey);
     const stepwise = { ended: true };
     return {
       access: this.access(token, row, stepwise),
@@ -2480,10 +2611,7 @@ export class ProceduresService implements OnModuleInit, OnModuleDestroy {
         },
       },
       storage,
-      agentState: async (id) => {
-        const bytes = await readObjectBytes(storage, stateKey(id), STATE_LIMIT);
-        return bytes === undefined ? undefined : readAgentState(bytes, verifyingKey, id);
-      },
+      agentState: () => this.stateOf(agent, storage),
       acknowledged,
       ...(row.kind === "discard" ? { confirmation: (row.input as unknown as DiscardInput).confirmation } : {}),
       ...(confirmation === undefined ? {} : { confirmation }),
@@ -2692,13 +2820,13 @@ export class ProceduresService implements OnModuleInit, OnModuleDestroy {
       databaseId: row.databaseId,
       state: this.runs.has(id) ? (row.state === "cleaning-up" ? "cleaning-up" : "running") : row.state,
       detail: row.detail ?? null,
-      finished: (progress?.finished ?? []).map((step) => ({
+      finished: (goesBack(row) ? doneGoingBack(row) : (progress?.finished ?? [])).map((step) => ({
         id: step.id,
         ...(step.skipped === true ? { skipped: true } : {}),
         ...(step.left === true ? { left: true } : {}),
         ...(step.notes === undefined ? {} : { notes: plain(step.notes) }),
       })),
-      steps: stepsOf(row),
+      steps: goesBack(row) ? GOING_BACK : stepsOf(row),
       pending: pending === undefined ? null : this.shownPending(row, pending),
       restored,
       chainKeys:
@@ -2710,6 +2838,8 @@ export class ProceduresService implements OnModuleInit, OnModuleDestroy {
             },
       createdBy: this.authorOf(row),
       subject: this.subjectOf(row, restored),
+      versions: row.kind === "update-agent" ? { from: this.updateInput(row).from, to: this.updateInput(row).to } : null,
+      goingBack: goesBack(row),
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
       finishedAt: row.finishedAt,

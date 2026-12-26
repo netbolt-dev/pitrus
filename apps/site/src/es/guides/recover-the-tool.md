@@ -1,5 +1,5 @@
 ---
-sourceHash: 92b651377de13332
+sourceHash: 43f242e962cc066d
 ---
 
 # Recuperar Pitrus desde sus copias de seguridad de la herramienta {#recover-pitrus-from-its-tool-backups}
@@ -182,6 +182,10 @@ la versión anterior:
 
 Lo que se hizo entre la actualización y la reversión no está en esa copia de seguridad, como tras cualquier
 restauración.
+
+Los agentes no se tocan, y la versión anterior de Pitrus nunca ofrece devolver uno a una versión anterior. Un agente
+[actualizado](install.md#update-the-agents) entretanto sigue en su versión nueva, hasta la próxima operación que cambie
+sus bases de datos: la copia de seguridad indica su imagen anterior, que esa operación vuelve a desplegar.
 
 > [!WARNING]
 > Las versiones hasta la 1.1.0 solo conocen las llaves de acceso. Tras una reversión a una de ellas, las cuentas y las

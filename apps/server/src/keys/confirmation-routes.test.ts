@@ -62,7 +62,7 @@ const EXEMPT: Record<string, string> = {
   "POST /api/procedures/:id/run":
     "carries out only what was confirmed when the procedure was planned; it may match its agent with the server the platform shows under the agent's name, written to the audit log",
   "POST /api/procedures/:id/clean-up":
-    "only removes what the procedure created; it may match its agent with the server the platform shows under the agent's name, written to the audit log",
+    "only removes what the procedure created, or puts back the version an agent ran; it may match its agent with the server the platform shows under the agent's name, written to the audit log",
   "POST /api/procedures/:id/answers": "records what the person did on the platform, which the next run reads",
   "POST /api/manual/databases/check": "reads what the person entered, and changes nothing",
   "POST /api/protections/:id/main-password":

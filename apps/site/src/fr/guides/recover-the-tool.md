@@ -1,5 +1,5 @@
 ---
-sourceHash: 92b651377de13332
+sourceHash: 43f242e962cc066d
 ---
 
 # Remettre Pitrus en place depuis ses sauvegardes de l'outil {#recover-pitrus-from-its-tool-backups}
@@ -181,6 +181,10 @@ range comme une sauvegarde de l'outil du schéma précédent, avant toute autre.
 
 Ce qui a été fait entre la mise à jour et le retour en arrière ne se trouve pas dans cette sauvegarde, comme après
 toute restauration.
+
+Les agents ne sont pas touchés, et la version précédente de Pitrus ne propose jamais d'en ramener un en arrière. Un agent
+[mis à jour](install.md#update-the-agents) entre-temps continue de tourner dans sa nouvelle version, jusqu'au prochain
+geste qui change ses bases : la sauvegarde nomme son ancienne image, que ce geste déploie de nouveau.
 
 > [!WARNING]
 > Les versions jusqu'à la 1.1.0 ne connaissent que les passkeys. Après un retour à l'une d'elles, les comptes et les

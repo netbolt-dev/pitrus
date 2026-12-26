@@ -46,6 +46,7 @@ describe.each(SERVERS)("the fake platform keeps the platform contract, $where", 
     serverName: server?.serverName,
     notCopied: ["shared-memory-size", "container-log-driver"],
     agentImage: "agent:1",
+    otherAgentImage: "agent:2",
     rendered: { channel: "arguments", arguments: ["--log=on"] },
     copyStartup: (original) =>
       original.channel === "arguments" ? { ...original, arguments: [...original.arguments, "--copy=on"] } : original,

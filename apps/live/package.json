@@ -28,6 +28,7 @@
     "s16": "pnpm build:packages && pnpm -w turbo run build --filter=@pitrus/server --filter=@pitrus/web --output-logs=errors-only && vitest run --config vitest.live.config.ts live/s16",
     "s17": "pnpm build:packages && pnpm -w turbo run build --filter=@pitrus/server --filter=@pitrus/web --output-logs=errors-only && PITRUS_LIVE_PREFIX=${PITRUS_LIVE_PREFIX:-s17-} vitest run --config vitest.live.config.ts live/s17",
     "s18": "pnpm build:packages && pnpm -w turbo run build --filter=@pitrus/server --filter=@pitrus/web --output-logs=errors-only && PITRUS_LIVE_PREFIX=${PITRUS_LIVE_PREFIX:-s18-} vitest run --config vitest.live.config.ts live/s18",
+    "update-agent": "pnpm build:packages && pnpm -w turbo run build --filter=@pitrus/server --filter=@pitrus/web --output-logs=errors-only && PITRUS_LIVE_PREFIX=${PITRUS_LIVE_PREFIX:-s59-} vitest run --config vitest.live.config.ts live/update-agent",
     "s22": "pnpm build:packages && PITRUS_LIVE_PREFIX=${PITRUS_LIVE_PREFIX:-s22-} vitest run --config vitest.live.config.ts live/s22",
     "journeys": "pnpm build:packages && PITRUS_LIVE_PREFIX=${PITRUS_LIVE_PREFIX:-s23-} vitest run --config vitest.live.config.ts live/journeys"
   },

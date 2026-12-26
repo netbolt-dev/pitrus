@@ -94,7 +94,7 @@ function render(step: PlanStep, platform: Platform, known: KnownDatabases): Rend
         ...base,
         kind: "follow",
         agent: step.agent,
-        ...(step.database === undefined ? {} : { database: step.database }),
+        ...(step.until === "resumed" || step.database === undefined ? {} : { database: step.database }),
         until: step.until,
       };
   }

@@ -37,6 +37,7 @@ afterEach(stopServer);
 const BY_BROWSER = [
   "POST /api/agents",
   "POST /api/agents/:id/server",
+  "POST /api/agents/:id/update",
   "POST /api/procedures/:id/copy-back",
   "POST /api/protections",
   "POST /api/restored/:id/repoint",

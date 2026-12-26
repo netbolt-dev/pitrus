@@ -5,6 +5,7 @@
 // gave; and the report that the step is done. Its values and files are under the step (ProcedureInstructionValues).
 import { computed, ref } from "vue";
 
+import { imageVersion } from "../../agent-version.js";
 import { api, type ManualReport } from "../../api.js";
 import { useTexts } from "../../i18n/index.js";
 import {
@@ -21,11 +22,19 @@ import { errorCode } from "../../passkeys.js";
 import { useProcedurePage } from "./context.js";
 import { factHintKey, factKey, factsTyped, type InstructionLogs } from "./instruction.js";
 import { useInstruction } from "./instruction-state.js";
+import { undoKey } from "./words.js";
 
 const props = defineProps<{ logs?: InstructionLogs | undefined }>();
 const { t } = useTexts();
-const { id, error, busy, agreedStep, cleanable, cleaning, platform, load, run } = useProcedurePage();
+const { id, procedure, error, busy, agreedStep, cleanable, cleaning, platform, load, run } = useProcedurePage();
 const { applying, text, title, hasSecrets, forget } = useInstruction();
+
+/** The button that gives the procedure up: none on the way back to an agent's former version, which only goes on. */
+const undo = computed(() => {
+  const shown = procedure.value;
+  if (shown === undefined || !cleanable.value || shown.goingBack) return undefined;
+  return t(undoKey(shown), { version: imageVersion(shown.versions?.from ?? "") });
+});
 
 /** The answer to the check of a step, which the person gives: none until they choose, so that no click declares it. */
 const checkAnswer = ref<"" | "yes" | "no" | "failed">("");
@@ -158,9 +167,7 @@ async function report(): Promise<void> {
       >
         {{ t("instruction.done") }}
       </UiButton>
-      <UiButton v-if="cleanable" variant="ghost" :disabled="busy" @click="cleaning = true">{{
-        t("procedure.cleanUp")
-      }}</UiButton>
+      <UiButton v-if="undo" variant="ghost" :disabled="busy" @click="cleaning = true">{{ undo }}</UiButton>
     </template>
   </UiCard>
 </template>
