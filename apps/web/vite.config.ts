@@ -6,13 +6,14 @@ import { defineConfig } from "vitest/config";
 import { thirdPartyLicenses } from "./build/licenses.ts";
 
 /**
- * The address of the project's website, read from the one place that names it (apps/site/.vitepress/site.ts,
- * docs/adr/0051) as text, the way the site reads the interface's stylesheet: no program imports another.
+ * An address of the project, its website or its repository, read from the one place that names it
+ * (apps/site/.vitepress/site.ts, docs/adr/0051) as text, the way the site reads the interface's stylesheet: no program
+ * imports another.
  */
-function siteUrl(): string {
+function projectUrl(name: "SITE_URL" | "REPOSITORY_URL"): string {
   const source = readFileSync(new URL("../site/.vitepress/site.ts", import.meta.url), "utf8");
-  const found = /export const SITE_URL = "(https:\/\/[^"]+)";/u.exec(source)?.[1];
-  if (found === undefined) throw new Error("apps/site/.vitepress/site.ts no longer exports SITE_URL as a string.");
+  const found = new RegExp(`export const ${name} = "(https://[^"]+)";`, "u").exec(source)?.[1];
+  if (found === undefined) throw new Error(`apps/site/.vitepress/site.ts no longer exports ${name} as a string.`);
   return found;
 }
 
@@ -26,9 +27,10 @@ export default defineConfig({
     __INTLIFY_PROD_DEVTOOLS__: false,
     __VUE_PROD_DEVTOOLS__: false,
     __VUE_PROD_HYDRATION_MISMATCH_DETAILS__: false,
-    // The address of the project's website, from the one place that names it (docs/adr/0051): the screens link to
-    // its guides.
-    __PITRUS_SITE_URL__: JSON.stringify(siteUrl()),
+    // The addresses of the project's website and of its repository, from the one place that names them (docs/adr/0051):
+    // the screens link to the guides, and to the notes of a version (docs/adr/0058).
+    __PITRUS_SITE_URL__: JSON.stringify(projectUrl("SITE_URL")),
+    __PITRUS_REPOSITORY_URL__: JSON.stringify(projectUrl("REPOSITORY_URL")),
   },
   build: {
     // Small assets stay files: the content security policy allows images from the origin and data: URLs only.

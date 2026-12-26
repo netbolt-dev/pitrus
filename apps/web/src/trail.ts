@@ -28,6 +28,7 @@ const PARENTS: Record<string, SectionName> = {
   "security-add": "settings",
   "security-password": "settings",
   "security-totp": "settings",
+  update: "settings",
 };
 
 function isSection(route: string): route is SectionName {

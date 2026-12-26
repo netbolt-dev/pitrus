@@ -42,6 +42,7 @@ const BY_BROWSER = [
   "POST /api/restored/:id/repoint",
   "POST /api/restores",
   "POST /api/settings/alert-channel/trial",
+  "POST /api/update",
   "PUT /api/databases/:id/name",
 ];
 const TO_FILL = [

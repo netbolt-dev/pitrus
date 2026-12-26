@@ -63,5 +63,6 @@ Each rule is checked by `apps/live/src/catalog.test.ts`, part of `pnpm check`, u
 After each release, in a commit of its own, since the digest exists only once the images are published:
 
 - the digest of the image line: that of the release's interface image, which the release workflow builds after the
-  agent's image, passing that image's digest as the build argument `PITRUS_AGENT_IMAGE`;
+  agent's image, passing that image's digest as the build argument `PITRUS_AGENT_IMAGE`, and the release's version as
+  `PITRUS_VERSION`;
 - `version` in `meta.json` and the image's tag, together (R8).

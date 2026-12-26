@@ -141,6 +141,10 @@ export interface AuditDetailsByAction {
   chain_keys_handed_over: { readonly procedureId: string; readonly chains: number; readonly expiresAt: string };
   /** The date until which Pitrus proposes to keep a restored copy was moved; nothing is deleted by it. */
   restored_database_kept: { readonly procedureId: string; readonly keepUntil: string };
+  /** An administrator had the platform run a newer version of Pitrus in the place of this one (docs/adr/0058). */
+  update_started: { readonly from: string; readonly to: string };
+  /** The version asked for did not take the place of this one, which still runs. */
+  update_failed: { readonly to: string };
 }
 
 /** The procedures the audit log names. */
@@ -205,6 +209,8 @@ export const AUDIT_ACTIONS = [
   "main_password_handed_over",
   "chain_keys_handed_over",
   "restored_database_kept",
+  "update_started",
+  "update_failed",
 ] as const satisfies readonly AuditAction[];
 
 /** The kinds of action the audit log is filtered by: sign-ins, accounts, keys, procedures, settings. */
@@ -268,6 +274,8 @@ export const AUDIT_KIND_OF = {
   heartbeat_address_changed: "settings",
   agent_storage_key_changed: "settings",
   agent_server_names_unread: "settings",
+  update_started: "settings",
+  update_failed: "settings",
 } as const satisfies Record<AuditAction, AuditKind>;
 
 /** The actions of a kind. */

@@ -1,5 +1,5 @@
 ---
-sourceHash: 55692485585ea3c1
+sourceHash: 92b651377de13332
 ---
 
 # Recuperar Pitrus desde sus copias de seguridad de la herramienta {#recover-pitrus-from-its-tool-backups}
@@ -171,7 +171,8 @@ Antes de que una actualización cambie los datos de la herramienta, la nueva ver
 los guarda como una copia de seguridad de la herramienta con el esquema anterior, antes que ninguna otra. Para volver a
 la versión anterior:
 
-1. **Detenga Pitrus**, en Dokploy, y vuelva a poner su imagen en la versión anterior.
+1. **Detenga Pitrus**, en Dokploy, y vuelva a poner su imagen en la versión anterior, en el archivo compose de su
+   servicio: el mismo que cambia una [actualización desde la interfaz](install.md#update-pitrus).
 2. **Dele unos datos de la herramienta vacíos**: una restauración solo se ejecuta en una instalación sin cuenta. En los
    ajustes del servicio en Dokploy, monte un volumen nuevo y vacío en la ruta a la que apunta `PITRUS_DATABASE`, y
    conserve el volumen antiguo hasta que termine la reversión.

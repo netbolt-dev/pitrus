@@ -102,6 +102,8 @@ export interface ComposeService {
   readonly name: string;
   readonly appName: string;
   readonly description: string | undefined;
+  /** Where Dokploy takes the compose file from: `raw`, the file it holds; otherwise a Git provider. */
+  readonly sourceType: string | undefined;
   readonly composeFile: string;
   readonly env: string;
   readonly environmentId: string;
@@ -248,6 +250,7 @@ function composeOf(value: Json): ComposeService {
     name: text(value, "name"),
     appName: text(value, "appName"),
     description: optionalText(value, "description"),
+    sourceType: optionalText(value, "sourceType"),
     composeFile: optionalText(value, "composeFile") ?? "",
     env: optionalText(value, "env") ?? "",
     environmentId: text(value, "environmentId"),

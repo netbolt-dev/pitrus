@@ -80,6 +80,8 @@ export const QUIET_ACTIONS = [
   "keys_unlocked",
   "platform_key_handed_over",
   "platform_key_released",
+  "update_started",
+  "update_failed",
 ] as const;
 
 /** What the overview shows of the tool backups. */

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // The settings, one section each, in the order a first installation takes them: the access to the platform and its
 // key, the storage, who deletes old backups, the protection of the history, the alert channel, the security of one's own
-// account, which has its pages, and the master key. The list beside them says the state of each. Every change asks for
+// account, which has its pages, the master key, and the version of Pitrus, which has its page. The list beside them says the state of each. Every change asks for
 // a confirmation.
 import { computed, onMounted, ref } from "vue";
 
@@ -135,6 +135,14 @@ const sections = computed<NavItem[]>(() => {
       tone: "ok",
     });
   }
+  const newer = state.installation?.updateAvailable != null;
+  items.push({
+    id: "version",
+    label: t("update.nav"),
+    ...(newer
+      ? { state: t("update.available"), tone: "info" }
+      : { state: state.installation?.version ?? t("update.fromSources"), tone: "none" }),
+  });
   return items;
 });
 
@@ -168,6 +176,11 @@ onMounted(load);
         :uncovered-agents="keys.agentsWithoutRescueCopy"
         @changed="load"
       />
+      <UiSection id="version" :title="t('update.title')" :description="t('update.lead')">
+        <div class="actions">
+          <UiButton size="sm" icon="download" :to="{ name: 'update' }">{{ t("update.open") }}</UiButton>
+        </div>
+      </UiSection>
     </div>
   </div>
   <UiSkeleton v-else-if="!error" :lines="6" />

@@ -248,6 +248,19 @@ export function describeEntry(
       return { key: "audit.actions.agentServerNamesUnread", values: {} };
     case "agent_server_renamed":
       return { key: "audit.actions.agentServerRenamed", values: {} };
+    case "update_started":
+      return {
+        key: "audit.actions.updateStarted",
+        values: {
+          from: typeof details.from === "string" ? details.from : "",
+          to: typeof details.to === "string" ? details.to : "",
+        },
+      };
+    case "update_failed":
+      return {
+        key: "audit.actions.updateFailed",
+        values: { to: typeof details.to === "string" ? details.to : "" },
+      };
     case "database_renamed":
       return {
         key: "audit.actions.databaseRenamed",

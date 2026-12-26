@@ -151,7 +151,8 @@ lost database stay whole in the bucket, readable with the master key.
 Before an upgrade changes the tool data, the new version keeps it as it was and stores it as a tool backup of the
 earlier schema, before any other. To go back to the previous version:
 
-1. **Stop Pitrus**, in Dokploy, and set its image back to the previous version.
+1. **Stop Pitrus**, in Dokploy, and set its image back to the previous version, in the compose file of its service: the
+   same file an [update from the interface](install.md#update-pitrus) changes.
 2. **Give it an empty tool data**: a restore runs on an installation without an account only. In the settings of the
    service in Dokploy, mount a new, empty volume where `PITRUS_DATABASE` points, and keep the old volume until the
    rollback is done.

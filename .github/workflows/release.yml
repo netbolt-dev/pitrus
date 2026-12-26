@@ -150,4 +150,7 @@ jobs:
           image: server
           tag: ${{ needs.release-please.outputs.tag }}
           token: ${{ github.token }}
-          build-args: PITRUS_AGENT_IMAGE=${{ needs.agent.outputs.reference }}
+          # Its own version, which the interface compares with the published ones (docs/adr/0058).
+          build-args: |
+            PITRUS_AGENT_IMAGE=${{ needs.agent.outputs.reference }}
+            PITRUS_VERSION=${{ needs.release-please.outputs.tag }}

@@ -399,6 +399,23 @@ export interface PlatformRelease {
  */
 export type RenameOutcome = "renamed" | "unseen" | "created-by-pitrus" | "not-taken";
 
+/**
+ * How the change of the image Pitrus itself runs on ended, seen by the process it was to replace. The platform says it
+ * deployed the new image, although this process still runs; the deployment failed, and the service has its former
+ * definition back; or the platform did not say in time.
+ */
+export type OwnImageEnd = "deployed" | "failed" | "late";
+
+/**
+ * What came of asking the platform to run Pitrus itself on another image. Asked: the platform replaces this process,
+ * which learns how it ended only if it is still there. Otherwise nothing changed: the key does not see the service this
+ * process runs in; the platform holds no definition of it in which the image can be changed alone; or the platform kept
+ * the former definition without an error.
+ */
+export type OwnImageUpdate =
+  | { readonly state: "asked"; readonly ended: Promise<OwnImageEnd> }
+  | { readonly state: "unseen" | "not-editable" | "not-taken" };
+
 /** What a session with the platform can do, with a platform API key. */
 export interface PlatformSession {
   /** The release of the platform, and whether the adapter supports it. */
@@ -425,6 +442,14 @@ export interface PlatformSession {
    * effect, read back before it answers.
    */
   renameDatabase(database: DatabaseRef, name: string): Promise<RenameOutcome>;
+
+  /**
+   * Has the platform run Pitrus's own service on another image of the same repository, and nothing else of it changed
+   * (docs/adr/0058). `container`: the identifier of the container this process runs in, by which the platform finds the
+   * service, whatever its name. Not a step of a procedure: the platform replaces the process that asks, so nothing is
+   * left to resume; a deployment that fails leaves the process, which puts the former definition back.
+   */
+  updateOwnImage(container: string, image: string): Promise<OwnImageUpdate>;
 
   /** A job's tasks and their states, or `undefined` if there is no job of that name. */
   readJob(name: ResourceName): Promise<JobReport | undefined>;

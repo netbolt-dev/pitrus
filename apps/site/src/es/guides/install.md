@@ -1,5 +1,5 @@
 ---
-sourceHash: e2e051f5a2592b1a
+sourceHash: 48636b9506de763e
 ---
 
 # Instalar Pitrus {#install-pitrus}
@@ -233,7 +233,8 @@ Con una clave, Pitrus necesita primero una cuenta propia en Dokploy, un **miembr
    necesita acceso a Docker, a los archivos de Traefik, a las claves SSH ni a los proveedores de Git, ni ningún permiso
    sobre sus aplicaciones. Un miembro no puede concederse permisos a sí mismo: una base de datos creada más adelante
    debe asignársele de la misma manera para que Pitrus la vea. Las bases de datos que crea Pitrus (las copias
-   restauradas) se le asignan de inmediato.
+   restauradas) se le asignan de inmediato. Asígnele también el servicio del propio Pitrus: es lo que permite a Pitrus
+   [actualizarse](#update-pitrus).
 3. Con la sesión iniciada como ese miembro, cree una clave de API, con **Enable Rate Limiting** desactivado y **Total
    Request Limit** vacío: una clave limitada en número de solicitudes detiene una operación a medio camino. Para el
    modo desechable, dé en cambio una caducidad a cada clave, y créela cuando una operación la pida.
@@ -361,6 +362,29 @@ podría hacer un ladrón en cada nivel.
 Una instalación actualizada desde una versión en la que nadie hizo esta elección está en el nivel estricto, y sigue así
 hasta que alguien lo cambie.
 
+### Actualizar Pitrus {#update-pitrus}
+
+Pitrus busca sus versiones nuevas cuatro veces al día. Cuando hay una, **Actualización disponible** aparece al pie del
+menú, en todas las páginas. Ese enlace lleva a **Versión de Pitrus**, que también está en **Ajustes**, **Versión**:
+
+1. Lea **Qué cambia esta versión**: una versión puede pedirle que haga algo antes.
+2. Haga clic en **Actualizar a** la versión nueva. Pitrus cambia la imagen de su propio servicio en Dokploy, y nada más
+   de ese servicio, y lo despliega. Pide su inicio de sesión igual que una restauración.
+3. Espere en la página: Pitrus no responde durante un minuto aproximadamente; después, la página se vuelve a abrir sola,
+   en la versión nueva.
+
+Sus bases de datos, sus copias de seguridad y sus ajustes siguen en su sitio, y las copias de seguridad continúan
+mientras tanto. Si Dokploy no puede desplegar la versión nueva, la anterior sigue en marcha y la página lo dice. Para
+volver atrás después de una actualización, consulte
+[revertir una actualización](recover-the-tool.md#rolling-back-an-upgrade).
+
+- **La primera vez**, Pitrus puede decir que su clave no ve el servicio en el que funciona: en Dokploy, abra los permisos
+  de su miembro y dele acceso al servicio de Pitrus. Se hace una sola vez.
+- **A mano**, o si la imagen del servicio no viene de su archivo compose en Dokploy, la página da la línea que hay que
+  poner en ese archivo.
+- **Los agentes ya instalados conservan su versión**: solo se actualiza la interfaz.
+- Una actualización se rechaza mientras haya una operación en curso, y se hace en un ordenador.
+
 ## A continuación {#next}
 
 - [Proteger una base de datos](protect.md).
@@ -376,17 +400,18 @@ Pitrus lee estas variables al arrancar. Cambie una en la pestaña **Environment*
 desplegar el servicio. Un valor que Pitrus no puede leer lo detiene: su página, **Pitrus no puede arrancar**, indica el
 ajuste, y los logs del servicio dicen qué cambiar.
 
-| Variable             | Qué hace                                                                                                                                                                                                             | Valor por defecto                                                        |
-| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| `PITRUS_ORIGIN`      | La dirección que abren los usuarios: un esquema y un host, y un puerto si hace falta, sin ruta. Debe ser `https://` y un nombre de dominio, nunca una dirección IP; el HTTP sin cifrar solo funciona en `localhost`. | Ninguno: obligatoria. La plantilla pone `http://` y el dominio generado. |
-| `PITRUS_SETUP_TOKEN` | Se pide para crear la primera cuenta, o para restaurar Pitrus desde sus copias de seguridad de la herramienta. Al menos 32 caracteres.                                                                               | Ninguno. La plantilla genera 64 caracteres hexadecimales aleatorios.     |
-| `PITRUS_TRUST_PROXY` | Los proxies que pueden indicar la dirección de un cliente: direcciones IP, subredes, las palabras `loopback`, `linklocal` y `uniquelocal`, o nombres de host, separados por comas.                                   | `loopback`. La plantilla pone `dokploy-traefik`, en el archivo compose.  |
-| `PITRUS_RP_ID`       | El dominio al que están ligadas las llaves de acceso: el host de `PITRUS_ORIGIN`, o un dominio del que forma parte. Consérvelo: una llave de acceso solo responde en su dominio.                                     | El host de `PITRUS_ORIGIN`.                                              |
-| `PITRUS_DATABASE`    | El archivo de los datos de la herramienta, la base de datos propia de Pitrus. Manténgalo en el volumen que la plantilla monta en `/var/lib/pitrus`.                                                                  | `/var/lib/pitrus/pitrus.sqlite`, definido por la imagen.                 |
-| `PITRUS_AGENT_IMAGE` | La imagen de los agentes que instala Pitrus, con su etiqueta. Sin ella, Pitrus no instala ningún agente.                                                                                                             | El agente de la misma versión, definido al construir la imagen.          |
-| `PITRUS_HOST`        | La dirección en la que escucha el servidor.                                                                                                                                                                          | `0.0.0.0`                                                                |
-| `PITRUS_PORT`        | El puerto en el que escucha el servidor. El dominio del servicio se dirige a este puerto: cambie ambos a la vez.                                                                                                     | `3000`                                                                   |
-| `PITRUS_WEB_ROOT`    | La carpeta de la interfaz web construida. Déjela como la define la imagen.                                                                                                                                           | `/app/web`, definido por la imagen.                                      |
+| Variable               | Qué hace                                                                                                                                                                                                             | Valor por defecto                                                        |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| `PITRUS_ORIGIN`        | La dirección que abren los usuarios: un esquema y un host, y un puerto si hace falta, sin ruta. Debe ser `https://` y un nombre de dominio, nunca una dirección IP; el HTTP sin cifrar solo funciona en `localhost`. | Ninguno: obligatoria. La plantilla pone `http://` y el dominio generado. |
+| `PITRUS_SETUP_TOKEN`   | Se pide para crear la primera cuenta, o para restaurar Pitrus desde sus copias de seguridad de la herramienta. Al menos 32 caracteres.                                                                               | Ninguno. La plantilla genera 64 caracteres hexadecimales aleatorios.     |
+| `PITRUS_TRUST_PROXY`   | Los proxies que pueden indicar la dirección de un cliente: direcciones IP, subredes, las palabras `loopback`, `linklocal` y `uniquelocal`, o nombres de host, separados por comas.                                   | `loopback`. La plantilla pone `dokploy-traefik`, en el archivo compose.  |
+| `PITRUS_RP_ID`         | El dominio al que están ligadas las llaves de acceso: el host de `PITRUS_ORIGIN`, o un dominio del que forma parte. Consérvelo: una llave de acceso solo responde en su dominio.                                     | El host de `PITRUS_ORIGIN`.                                              |
+| `PITRUS_DATABASE`      | El archivo de los datos de la herramienta, la base de datos propia de Pitrus. Manténgalo en el volumen que la plantilla monta en `/var/lib/pitrus`.                                                                  | `/var/lib/pitrus/pitrus.sqlite`, definido por la imagen.                 |
+| `PITRUS_AGENT_IMAGE`   | La imagen de los agentes que instala Pitrus, con su etiqueta. Sin ella, Pitrus no instala ningún agente.                                                                                                             | El agente de la misma versión, definido al construir la imagen.          |
+| `PITRUS_CHECK_UPDATES` | `false` impide que Pitrus busque por sí solo sus versiones nuevas. **Comprobar ahora**, en la página de la versión, sigue haciéndolo.                                                                                | `true`                                                                   |
+| `PITRUS_HOST`          | La dirección en la que escucha el servidor.                                                                                                                                                                          | `0.0.0.0`                                                                |
+| `PITRUS_PORT`          | El puerto en el que escucha el servidor. El dominio del servicio se dirige a este puerto: cambie ambos a la vez.                                                                                                     | `3000`                                                                   |
+| `PITRUS_WEB_ROOT`      | La carpeta de la interfaz web construida. Déjela como la define la imagen.                                                                                                                                           | `/app/web`, definido por la imagen.                                      |
 
 Tres plazos de la supervisión también son ajustes. Cada uno es una duración, como `90s`, `5m` o `1h`, dentro de unos
 límites; un valor fuera de sus límites detiene a Pitrus, que indica cuáles son.

@@ -83,6 +83,7 @@ describe("the server of the services the tools deploy", () => {
         "apps/live/src/installation.ts",
         "apps/live/src/large-database.ts",
         "packages/platform-dokploy/live/fixtures.ts",
+        "packages/platform-dokploy/live/own-image.live.ts",
         "packages/platform-dokploy/live/test-dokploy.ts",
       ].sort(),
     );

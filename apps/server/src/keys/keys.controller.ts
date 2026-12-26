@@ -26,6 +26,7 @@ import { SignedInGuard } from "../security/signed-in.guard.js";
 import { authenticationResponse, parse } from "../security/validation.js";
 import { SettingsService } from "../settings/settings.service.js";
 import { PLATFORM_NAME, platformApiKey, sealedPlatformKey } from "../settings/settings.js";
+import { UpdateService } from "../update/update.service.js";
 import { Confirmations, Confirmed, WithoutConfirmation } from "./confirmations.js";
 import { KeyOpeningPolicy } from "./key-opening-policy.js";
 import { type Actor, KeysService, type NewCopy } from "./keys.service.js";
@@ -96,6 +97,7 @@ export class InstallationController {
     @Inject(KeyOpeningPolicy) private readonly keyOpening: KeyOpeningPolicy,
     @Inject(AccountsService) private readonly accounts: AccountsService,
     @Inject(SettingsService) private readonly settings: SettingsService,
+    @Inject(UpdateService) private readonly updates: UpdateService,
   ) {}
 
   @Get()
@@ -117,6 +119,9 @@ export class InstallationController {
       remembered: request.account.browserKey !== null,
       // What this account may confirm with (docs/adr/0057).
       waysIn: this.accounts.waysIn(request.account.id),
+      version: this.config.version ?? null,
+      // The newer version of Pitrus every page tells of (docs/adr/0058).
+      updateAvailable: this.updates.offered()?.version ?? null,
     };
   }
 }

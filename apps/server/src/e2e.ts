@@ -10,7 +10,7 @@
 // bucket named `refused-bucket`, which it does not have; the platform takes its key and no other; and a message is sent
 // to any address, but one that holds `refused`.
 //
-// It plays one of four scenes, chosen by PITRUS_E2E_SCENE:
+// It plays one of five scenes, chosen by PITRUS_E2E_SCENE:
 // - The end-to-end tests' (the default). Two databases stand on the platform, `orders` and `billing`, and `archive` on
 //   another server; `orders` sets in its files a setting that runs a command. Once a database is tracked, the fake
 //   agent writes two chains of it, sealed to the master public key of its settings: a full backup an hour ago and a log
@@ -22,6 +22,9 @@
 // - A server that reaches nothing (`trials-only`, apps/web/e2e/interface.spec.ts and others): the adapters of a
 //   deployed server, whose addresses do not exist in these tests, but for the trials, answered as above, which the
 //   first visit needs to go on.
+// - A newer version of Pitrus (`updates`, apps/web/e2e/update.spec.ts): the end-to-end tests' scene, with version 1.3.0
+//   to install (docs/adr/0058). Asked a first time, the platform does not see the service of Pitrus; a second time, the
+//   deployment fails; then the server stops for a moment, and starts again in that version, on the same tool data.
 // - The screenshots of the public site (`screenshots`, apps/web/e2e/screenshots.spec.ts): the product in a healthy
 //   state. Three databases of PostgreSQL 17, `shop`, `crm` and `analytics`, stand in one place of the platform's own
 //   server, none with a setting that runs a command. Once a database is tracked, the fake agent writes a chain a night for the last
@@ -77,9 +80,10 @@ import { DokployKeyRefused } from "@pitrus/platform-dokploy";
 import { S3StorageError } from "@pitrus/storage-s3";
 
 import { createApp } from "./app.js";
-import { readConfig } from "./config.js";
+import { type Config, readConfig } from "./config.js";
 import { defaultMonitoringPorts, type MonitoringPorts } from "./monitoring/monitoring.ports.js";
 import { productionPorts, type ProcedurePorts } from "./procedures/ports.js";
+import type { UpdatePorts } from "./update/ports.js";
 
 /** Whether the entry plays the scene of the site's screenshots, rather than the end-to-end tests'. */
 const SCREENSHOTS = process.env.PITRUS_E2E_SCENE === "screenshots";
@@ -87,6 +91,8 @@ const SCREENSHOTS = process.env.PITRUS_E2E_SCENE === "screenshots";
 const SAME_NAMES = process.env.PITRUS_E2E_SCENE === "same-names";
 /** Whether the adapters of a deployed server answer, but for the trials of the settings. */
 const TRIALS_ONLY = process.env.PITRUS_E2E_SCENE === "trials-only";
+/** Whether a newer version of Pitrus waits to be installed. */
+const UPDATES = process.env.PITRUS_E2E_SCENE === "updates";
 /** The key the platform takes. */
 const PLATFORM_KEY = Secret.of(process.env.PITRUS_E2E_PLATFORM_KEY ?? "e2e-platform-key");
 /** The version of the engine the databases run, and which wrote their chains. */
@@ -503,12 +509,59 @@ const monitoring: MonitoringPorts = {
         ? deployed.monitoring.storage(access, rule)
         : storage,
 };
-const app = await createApp(config, { ports, monitoring });
+/** The container the server runs in, by which the fake platform finds its service. */
+const CONTAINER = "e2e000000000";
+const image = (version: string) => `registry.example.invalid/pitrus/pitrus-server:${version}@sha256:${"0".repeat(64)}`;
+const NEWER = "1.3.0";
+const updates: UpdatePorts = {
+  latest: () => Promise.resolve(UPDATES ? { version: NEWER, image: image(NEWER) } : undefined),
+  container: CONTAINER,
+};
+const listen = async (running: Config) => {
+  const started = await createApp(running, { ports, monitoring, updates });
+  await started.listen(running.port, running.host);
+  return started;
+};
+if (UPDATES) {
+  platform.ownService = { container: CONTAINER, image: image(config.version ?? "") };
+  const after = (milliseconds: number) => new Promise((resolve) => setTimeout(resolve, milliseconds));
+  /** The platform replaces the server: nothing answers for a while, then the new version does. */
+  const replace = async (): Promise<void> => {
+    await after(1_500);
+    const closed = app.close();
+    app.getHttpServer().closeAllConnections();
+    await closed;
+    await after(3_000);
+    app = await listen({ ...config, version: NEWER });
+  };
+  let asked = 0;
+  const open = platform.open.bind(platform);
+  platform.open = (apiKey) => {
+    const session = open(apiKey);
+    return {
+      ...session,
+      updateOwnImage: (container, wanted) => {
+        asked += 1;
+        platform.ownImageRefusal = asked === 1 ? "unseen" : undefined;
+        platform.ownImageEnd = async () => {
+          if (asked === 2) {
+            await after(1_500);
+            return "failed";
+          }
+          await replace();
+          // The process that asked is gone by then.
+          return new Promise(() => undefined);
+        };
+        return session.updateOwnImage(container, wanted);
+      },
+    };
+  };
+}
+let app = await listen(config);
 setInterval(() => {
   writeStates().catch((error: unknown) => {
     // On the error output, which the end-to-end tests show: the message of a fake carries no secret.
     process.stderr.write(`The fake agent could not write a state: ${String(error)}\n`);
   });
 }, 500);
-await app.listen(config.port, config.host);
 new Logger("Pitrus").log(`End-to-end server listening on ${config.host}:${String(config.port)}`);

@@ -11,6 +11,7 @@ import {
   type JobDefinition,
   type JobReport,
   type Observation,
+  type OwnImageUpdate,
   type PlatformSession,
   type PlatformStep,
   type RenameOutcome,
@@ -83,6 +84,10 @@ export class KeepingSession implements PlatformSession {
 
   renameDatabase(database: DatabaseRef, name: string): Promise<RenameOutcome> {
     return this.session.renameDatabase(database, name);
+  }
+
+  updateOwnImage(container: string, image: string): Promise<OwnImageUpdate> {
+    return this.session.updateOwnImage(container, image);
   }
 
   readDatabaseLogs(database: DatabaseHandle, lines: number): Promise<readonly string[]> {

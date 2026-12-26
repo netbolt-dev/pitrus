@@ -29,6 +29,8 @@ import {
   type ManualInstruction,
   type NotCopiedSetting,
   type Observation,
+  type OwnImageEnd,
+  type OwnImageUpdate,
   type Pending,
   type PlaceRef,
   placeRef,
@@ -236,6 +238,15 @@ export class FakePlatform implements Platform {
   readonly servers = new Map<ServerRef, string>();
   /** The release its sessions report: a test makes it one the adapter does not support. */
   release: PlatformRelease = { name: "fake-1", supported: true };
+  /** Pitrus's own service, by the container it runs in and its image: none by default, as when the key misses it. */
+  ownService: { readonly container: string; image: string } | undefined;
+  /** What asking for another image of that service answers in place of "asked", which changes nothing. */
+  ownImageRefusal: Exclude<OwnImageUpdate["state"], "asked"> | undefined;
+  /**
+   * How a change of that image ends, for the process that asked: never by default, as on a real platform, which
+   * replaces that process.
+   */
+  ownImageEnd: () => Promise<OwnImageEnd> = () => new Promise(() => undefined);
   readonly #apiKey: Secret | undefined;
   readonly #engine: FakeEngine | undefined;
   readonly #agentCommand: FakePlatformOptions["agentCommand"];
@@ -427,6 +438,18 @@ export class FakePlatform implements Platform {
         if (database.createdByPitrus) return Promise.resolve("created-by-pitrus");
         database.name = name;
         return Promise.resolve("renamed");
+      },
+      updateOwnImage: (container, image) => {
+        const own = this.ownService;
+        if (own?.container !== container) return Promise.resolve({ state: "unseen" });
+        if (this.ownImageRefusal !== undefined) return Promise.resolve({ state: this.ownImageRefusal });
+        const former = own.image;
+        own.image = image;
+        const ended = this.ownImageEnd().then((end) => {
+          if (end === "failed") own.image = former;
+          return end;
+        });
+        return Promise.resolve({ state: "asked", ended });
       },
       readDatabaseLogs: (handle, lines) => Promise.resolve(this.find(handle)?.logs.slice(-lines) ?? []),
       readJob: (name) => {

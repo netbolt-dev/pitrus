@@ -185,6 +185,40 @@ function parts(observed: Observation): number {
   return observed.state === "unknown" ? 1 : 0;
 }
 
+describe("the own service of a FakePlatform", () => {
+  const NEWER = "registry.example/pitrus:2";
+
+  function running() {
+    const made = setUp();
+    const own = { container: "c0de", image: "registry.example/pitrus:1" };
+    made.platform.ownService = own;
+    return { ...made, own };
+  }
+
+  it("is found by its container alone", async () => {
+    const { session, own } = running();
+    expect(await session.updateOwnImage("beef", NEWER)).toEqual({ state: "unseen" });
+    expect(own.image).toBe("registry.example/pitrus:1");
+  });
+
+  it("takes the image, and its former one again when the test has it fail", async () => {
+    const { platform, session, own } = running();
+    expect((await session.updateOwnImage("c0de", NEWER)).state).toBe("asked");
+    expect(own.image).toBe(NEWER);
+    platform.ownImageEnd = () => Promise.resolve("failed");
+    const update = await session.updateOwnImage("c0de", "registry.example/pitrus:3");
+    expect(update.state === "asked" ? await update.ended : update.state).toBe("failed");
+    expect(own.image).toBe(NEWER);
+  });
+
+  it("answers the refusal a test asks for", async () => {
+    const { platform, session, own } = running();
+    platform.ownImageRefusal = "not-editable";
+    expect(await session.updateOwnImage("c0de", NEWER)).toEqual({ state: "not-editable" });
+    expect(own.image).toBe("registry.example/pitrus:1");
+  });
+});
+
 describe("FakePlatform", () => {
   it("resumes a procedure interrupted at any part of any step, and ends as an uninterrupted one", async () => {
     const reference = setUp();

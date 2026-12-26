@@ -19,6 +19,8 @@ import {
   type JobReport,
   type NotCopiedSetting,
   type Observation,
+  type OwnImageEnd,
+  type OwnImageUpdate,
   placeRef,
   type PlatformSession,
   type PlatformStep,
@@ -68,6 +70,7 @@ import {
   STARTED_MARK,
   startedByPitrus,
 } from "./names.js";
+import { imageRepository, withImage } from "./own-image.js";
 import { POSTGRES_ENGINE, POSTGRES_PORT } from "./postgres.js";
 import {
   type Absent,
@@ -131,6 +134,8 @@ function sameContent(a: Mount, b: Mount): boolean {
 }
 
 const JOB_TITLE = "Pitrus";
+/** The length of the identifier Docker lists a container by, the start of the whole one, and names its host after. */
+const SHORT_CONTAINER_ID = 12;
 const SETTINGS_DIGEST = "pitrus-settings ";
 
 function pending(remaining: readonly StepPart[]): Observation {
@@ -346,6 +351,32 @@ export class DokploySession implements PlatformSession {
     await this.#client.post("postgres.update", { postgresId: database.postgresId, name });
     // Dokploy drops a field it does not take without an error: only the name read back tells.
     return (await this.#reread(database)).name === name ? "renamed" : "not-taken";
+  }
+
+  async updateOwnImage(container: string, image: string): Promise<OwnImageUpdate> {
+    await this.version();
+    const service = await this.#ownService(container, imageRepository(image));
+    if (service === undefined) return { state: "unseen" };
+    // Dokploy runs the file it holds only when it is the source: it reads the others from their Git repository.
+    const composeFile = service.sourceType === "raw" ? withImage(service.composeFile, image) : undefined;
+    if (composeFile === undefined) return { state: "not-editable" };
+    const { composeId } = service;
+    const before = await this.#deploymentsOf(service);
+    if (composeFile !== service.composeFile) {
+      await this.#client.post("compose.update", { composeId, composeFile });
+      const read = await this.#read.compose(composeId);
+      if (typeof read === "string" || read.composeFile !== composeFile) return { state: "not-taken" };
+    }
+    try {
+      await this.#client.post("compose.deploy", { composeId, title: JOB_TITLE, description: `pitrus-image ${image}` });
+    } catch (error) {
+      // An answer lost on its way may be that of a deployment that goes on: its end tells. Any other is a refusal.
+      if (!passingFailure(error)) {
+        await this.#putBack(service, composeFile);
+        throw error;
+      }
+    }
+    return { state: "asked", ended: this.#endOfOwnUpdate(service, composeFile, before) };
   }
 
   async readDatabaseLogs(handle: DatabaseHandle, lines: number): Promise<readonly string[]> {
@@ -1137,24 +1168,71 @@ export class DokploySession implements PlatformSession {
 
   /** Deploys a compose service and waits for the deployment, which Dokploy runs from a queue. */
   async #deployCompose(compose: ComposeService, description: string): Promise<void> {
-    const { deployMs, pollMs } = this.#options.timings;
-    const before = new Set((await this.#read.deployments(compose.composeId)).map((item) => item.deploymentId));
+    const before = await this.#deploymentsOf(compose);
     await this.#client.post("compose.deploy", { composeId: compose.composeId, title: JOB_TITLE, description });
+    const status = await this.#endOfDeployment(compose, before);
+    if (status === undefined) throw new Error("The deployment of a compose service did not end in time.");
+    if (status !== "done") throw new Error(`The deployment of a compose service ended with ${status}.`);
+  }
+
+  async #deploymentsOf(compose: ComposeService): Promise<ReadonlySet<string>> {
+    return new Set((await this.#read.deployments(compose.composeId)).map((item) => item.deploymentId));
+  }
+
+  /** The status the deployment asked for ends with, or `undefined` if it did not end in time. */
+  async #endOfDeployment(compose: ComposeService, before: ReadonlySet<string>): Promise<string | undefined> {
+    const { deployMs, pollMs } = this.#options.timings;
     const deadline = this.#options.now() + deployMs;
     for (;;) {
       await this.#options.sleep(pollMs);
       // Dokploy keeps a limited number of deployments: the new one is the one not there before.
       const latest = (await this.#read.deployments(compose.composeId)).find((item) => !before.has(item.deploymentId));
-      if (latest !== undefined && latest.status !== "running") {
-        if (latest.status !== "done") {
-          throw new Error(`The deployment of a compose service ended with ${latest.status}.`);
-        }
-        return;
-      }
-      if (this.#options.now() > deadline) {
-        throw new Error("The deployment of a compose service did not end in time.");
-      }
+      if (latest !== undefined && latest.status !== "running") return latest.status;
+      if (this.#options.now() > deadline) return undefined;
     }
+  }
+
+  /**
+   * The compose service whose container this process runs in, among those the key sees. Docker names a container's host
+   * after the start of its identifier, which Dokploy lists: no name is guessed, and another Pitrus on the same Dokploy
+   * is never taken for this one. The services that name the image are looked at first, since each look asks the Docker
+   * of its server.
+   */
+  async #ownService(container: string, repository: string): Promise<ComposeService | undefined> {
+    if (container.length < SHORT_CONTAINER_ID) return undefined;
+    const runsThis = async (compose: ComposeService) =>
+      (await this.#read.containers(compose)).some(
+        ({ containerId: id }) =>
+          id.length >= SHORT_CONTAINER_ID && (id.startsWith(container) || container.startsWith(id)),
+      );
+    const others: ComposeService[] = [];
+    for (const item of (await this.#read.list()).compose) {
+      const compose = await this.#read.compose(item.id);
+      // Its agents and its jobs are other programs.
+      if (typeof compose === "string" || createdByPitrus(compose.description)) continue;
+      if (!compose.composeFile.includes(repository)) others.push(compose);
+      else if (await runsThis(compose)) return compose;
+    }
+    for (const compose of others) {
+      if (await runsThis(compose)) return compose;
+    }
+    return undefined;
+  }
+
+  /** How the deployment that replaces this process ended, for as long as it is there to see it. */
+  async #endOfOwnUpdate(former: ComposeService, written: string, before: ReadonlySet<string>): Promise<OwnImageEnd> {
+    const status = await this.#endOfDeployment(former, before);
+    if (status === undefined) return "late";
+    if (status === "done") return "deployed";
+    await this.#putBack(former, written);
+    return "failed";
+  }
+
+  /** Gives a service the compose file it had, unless someone changed it since: a later deployment then changes nothing. */
+  async #putBack(former: ComposeService, written: string): Promise<void> {
+    const now = await this.#read.compose(former.composeId);
+    if (typeof now === "string" || now.composeFile !== written) return;
+    await this.#client.post("compose.update", { composeId: former.composeId, composeFile: former.composeFile });
   }
 
   /**

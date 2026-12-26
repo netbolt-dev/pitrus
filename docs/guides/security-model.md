@@ -139,6 +139,10 @@ forgot.
 - Every address the server calls (the Dokploy panel, the storage, the alert channel) is checked when it is saved and at
   each connection: never a loopback, link-local or metadata address, plain `http:` only to private addresses, and no
   redirect followed.
+- The server looks for its new versions in the public registry of its image, without an account, and sends nothing about
+  your installation. `PITRUS_CHECK_UPDATES=false` keeps it from doing so by itself.
+- An update from the interface installs the image that registry names, pinned by its digest: you trust the publisher of
+  Pitrus as you did when you installed it. Nothing is installed without the click of an administrator.
 
 ## The proxy in front of Pitrus
 

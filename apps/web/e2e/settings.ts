@@ -109,6 +109,16 @@ export const SUITES = [
     env: { PITRUS_ORIGIN: "http://pitrus-0a1b2c-203-0-113-5.sslip.io" },
     every: true,
   },
+  // The update of Pitrus from its interface (docs/adr/0058): a newer version waits, and the server is replaced by it.
+  {
+    prefix: "update-",
+    file: "update.spec.ts",
+    portOffset: 55,
+    webRoot: "dist",
+    entry: "dist-e2e/e2e.js",
+    env: { PITRUS_E2E_SCENE: "updates", PITRUS_VERSION: "1.2.0" },
+    every: true,
+  },
   // Each screen in each language, none with a text left in English or past its place, against the development entry.
   {
     prefix: "screens-",

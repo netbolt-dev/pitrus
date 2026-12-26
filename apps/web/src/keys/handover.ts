@@ -6,7 +6,7 @@
 import { api, ApiFailure, type ErrorCode, type ProcedureView } from "../api.js";
 import { vaultState } from "./browser-vault.js";
 import { handOverChainKeys, handOverSealedPlatformKey, handOverSigningKey } from "./flows.js";
-import { reopenKeys } from "./unlock.js";
+import { lightConfirmation, reopenKeys, unlockKeys } from "./unlock.js";
 
 /** Whether this browser opens the keys without a passkey. */
 export async function remembersKeys(): Promise<boolean> {
@@ -77,4 +77,26 @@ export async function withKeys<T>(
       given.add(failure.code);
     }
   }
+}
+
+/**
+ * Runs a gesture that destroys nothing on the platform, such as a rename (docs/adr/0056) or an update of Pitrus
+ * (docs/adr/0058). `sealed`: Pitrus keeps the platform's key sealed; `keyNeeded`: the server lacked it when the page was
+ * read. One gesture of the person then opens the key and confirms.
+ */
+export async function withPlatformKey<T>(
+  action: (confirmation?: string) => Promise<T>,
+  { sealed, keyNeeded }: { readonly sealed: boolean; readonly keyNeeded: boolean },
+): Promise<T> {
+  if (!sealed || !keyNeeded) {
+    try {
+      return await withKeys(action, { confirmation: await lightConfirmation() });
+    } catch (failure) {
+      // Held when the page was read, forgotten since: the person opens it now.
+      if (!sealed || !(failure instanceof ApiFailure) || failure.code !== "platform_key_needed") throw failure;
+    }
+  }
+  const keys = await unlockKeys();
+  await handOverSealedPlatformKey(keys);
+  return withKeys(action, { confirmation: keys.confirmation });
 }

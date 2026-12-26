@@ -217,7 +217,8 @@ With a key, Pitrus first needs an account of its own on Dokploy, a **dedicated m
    access to the projects and environments that hold the databases to protect (or to those databases alone). It needs
    no access to Docker, to Traefik files, to SSH keys or to Git providers, and no right on your applications. A member
    cannot give itself rights: a database created later must be given to it the same way before Pitrus sees it. The
-   databases Pitrus creates (restored copies) are given to it at once.
+   databases Pitrus creates (restored copies) are given to it at once. Give it the service of Pitrus itself too: that
+   is what lets Pitrus [update itself](#update-pitrus).
 3. Signed in as that member, create an API key, with **Enable Rate Limiting** off and **Total Request Limit** empty: a
    key limited in requests stops a procedure midway. For the disposable mode, give each key an expiry instead, and
    create it when a procedure asks for it.
@@ -333,6 +334,27 @@ confirmation takes a new code: two in a row may wait for the next one, half a mi
 
 An installation updated from a version where nobody made this choice is strict, and stays so until someone changes it.
 
+### Update Pitrus
+
+Pitrus looks for its new versions four times a day. When there is one, **Update available** shows at the bottom of the
+menu, on every page. It leads to **Version of Pitrus**, also found in **Settings**, **Version**:
+
+1. Read **What this version changes**: a version may ask you to do something first.
+2. Click **Update to** the new version. Pitrus changes the image of its own service in Dokploy, and nothing else of it,
+   then deploys it. It asks for your sign-in as a restore does.
+3. Wait on the page: Pitrus is out of reach for about a minute, then the page opens again by itself, in the new version.
+
+Your databases, your backups and your settings stay in place, and the backups go on meanwhile. If Dokploy cannot deploy
+the new version, the former one keeps running and the page says so. To go back after an update, see
+[rolling back an upgrade](recover-the-tool.md#rolling-back-an-upgrade).
+
+- **The first time**, Pitrus may say that its key does not see the service Pitrus runs in: in Dokploy, open the
+  permissions of its member and give it access to the service of Pitrus. This is done once.
+- **By hand**, or if the image of the service comes from somewhere else than its compose file in Dokploy, the page gives
+  the line to put in that file.
+- **The agents already installed keep their version**: the update is that of the interface alone.
+- An update is refused while a procedure is under way, and is made on a computer.
+
 ## Next
 
 - [Protect a database](protect.md).
@@ -348,17 +370,18 @@ Pitrus reads these variables when it starts. Change one in the **Environment** t
 deploy the service again. A value Pitrus cannot read stops it: its page, **Pitrus cannot start**, names the setting,
 and the log of the service says what to change.
 
-| Variable             | What it does                                                                                                                                                                            | Default                                                               |
-| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| `PITRUS_ORIGIN`      | The address people open: a scheme and a host, and a port if needed, without a path. It must be `https://` and a domain name, never an IP address; plain HTTP works on `localhost` only. | None: required. The template sets `http://` and the generated domain. |
-| `PITRUS_SETUP_TOKEN` | Asked to create the first account, or to restore Pitrus from its tool backups. At least 32 characters.                                                                                  | None. The template generates 64 random hexadecimal characters.        |
-| `PITRUS_TRUST_PROXY` | The proxies that may tell the address of a client: IP addresses, subnets, the words `loopback`, `linklocal` and `uniquelocal`, or host names, separated by commas.                      | `loopback`. The template sets `dokploy-traefik`, in the compose file. |
-| `PITRUS_RP_ID`       | The domain the passkeys are bound to: the host of `PITRUS_ORIGIN`, or a domain it belongs to. Keep it: a passkey answers only on its domain.                                            | The host of `PITRUS_ORIGIN`.                                          |
-| `PITRUS_DATABASE`    | The file of the tool data, Pitrus's own database. Keep it in the volume the template mounts at `/var/lib/pitrus`.                                                                       | `/var/lib/pitrus/pitrus.sqlite`, set by the image.                    |
-| `PITRUS_AGENT_IMAGE` | The image of the agents Pitrus installs, with its tag. Without it, Pitrus installs no agent.                                                                                            | The agent of the same release, set when the image is built.           |
-| `PITRUS_HOST`        | The address the server listens on.                                                                                                                                                      | `0.0.0.0`                                                             |
-| `PITRUS_PORT`        | The port the server listens on. The domain of the service is routed to this port: change both together.                                                                                 | `3000`                                                                |
-| `PITRUS_WEB_ROOT`    | The folder of the built web interface. Leave it as the image sets it.                                                                                                                   | `/app/web`, set by the image.                                         |
+| Variable               | What it does                                                                                                                                                                            | Default                                                               |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| `PITRUS_ORIGIN`        | The address people open: a scheme and a host, and a port if needed, without a path. It must be `https://` and a domain name, never an IP address; plain HTTP works on `localhost` only. | None: required. The template sets `http://` and the generated domain. |
+| `PITRUS_SETUP_TOKEN`   | Asked to create the first account, or to restore Pitrus from its tool backups. At least 32 characters.                                                                                  | None. The template generates 64 random hexadecimal characters.        |
+| `PITRUS_TRUST_PROXY`   | The proxies that may tell the address of a client: IP addresses, subnets, the words `loopback`, `linklocal` and `uniquelocal`, or host names, separated by commas.                      | `loopback`. The template sets `dokploy-traefik`, in the compose file. |
+| `PITRUS_RP_ID`         | The domain the passkeys are bound to: the host of `PITRUS_ORIGIN`, or a domain it belongs to. Keep it: a passkey answers only on its domain.                                            | The host of `PITRUS_ORIGIN`.                                          |
+| `PITRUS_DATABASE`      | The file of the tool data, Pitrus's own database. Keep it in the volume the template mounts at `/var/lib/pitrus`.                                                                       | `/var/lib/pitrus/pitrus.sqlite`, set by the image.                    |
+| `PITRUS_AGENT_IMAGE`   | The image of the agents Pitrus installs, with its tag. Without it, Pitrus installs no agent.                                                                                            | The agent of the same release, set when the image is built.           |
+| `PITRUS_CHECK_UPDATES` | `false` keeps Pitrus from looking for its new versions by itself. **Check now**, on the page of the version, still does.                                                                | `true`                                                                |
+| `PITRUS_HOST`          | The address the server listens on.                                                                                                                                                      | `0.0.0.0`                                                             |
+| `PITRUS_PORT`          | The port the server listens on. The domain of the service is routed to this port: change both together.                                                                                 | `3000`                                                                |
+| `PITRUS_WEB_ROOT`      | The folder of the built web interface. Leave it as the image sets it.                                                                                                                   | `/app/web`, set by the image.                                         |
 
 Three delays of the monitoring are settings too. Each is a duration, such as `90s`, `5m` or `1h`, within bounds; a
 value out of its bounds stops Pitrus, which names the bounds.

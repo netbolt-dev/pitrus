@@ -151,6 +151,14 @@ French: _données de l'outil_. Spanish: _datos de la herramienta_.
 
 What the interface keeps for itself (accounts, settings, sealed keys, audit log), in a single SQLite file.
 
+### Update
+
+French: _mise à jour_. Spanish: _actualización_.
+
+The replacement of the [interface](#interface) by a newer version of Pitrus, which an administrator asks for from the
+interface itself (ADR 0058). It changes the [interface image](#interface-image) of Pitrus's own service on the platform,
+and leaves the agents as they are. It is not a [procedure](#procedure): the platform replaces the server that asks.
+
 ### User journey
 
 French: _parcours (utilisateur)_. Spanish: _recorrido (del usuario)_.
