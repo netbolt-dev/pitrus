@@ -578,7 +578,9 @@ describe("the capture", () => {
     })().catch((error: unknown) => {
       failure = error;
     });
-    await new Promise((resolve) => setTimeout(resolve, 400));
+    // The third start comes past the restart window, since each pg_receivewal runs as long as the window: the capture
+    // goes on because it receives. Waited for, however slow the machine; a capture that gives up ends the wait.
+    while (receivers < 3 && failure === undefined) await new Promise((resolve) => setTimeout(resolve, 5));
     await capture.stop();
     await reading;
     expect(failure).toBeUndefined();
