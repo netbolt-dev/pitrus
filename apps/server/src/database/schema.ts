@@ -35,6 +35,41 @@ export const passkeys = sqliteTable(
   (table) => [index("passkeys_account_id").on(table.accountId)],
 );
 
+/**
+ * The password of an account, one at most (docs/adr/0057): what checks the answer of the browser, which alone sees the
+ * password. The salt and the costs are those of the copy of the account key it opens.
+ */
+export const passwords = sqliteTable("passwords", {
+  accountId: text("account_id")
+    .primaryKey()
+    .references(() => accounts.id, { onDelete: "cascade" }),
+  /** The account's name as a sign-in compares it (`comparedName`): one account only for a name that has a password. */
+  comparedName: text("compared_name").notNull().unique(),
+  /** The salt and the costs of Argon2id. */
+  salt: text("salt").notNull(),
+  t: integer("t").notNull(),
+  m: integer("m").notNull(),
+  p: integer("p").notNull(),
+  /** `pitrus-sign-pub1...`: the public half of the key the browser derives from the password. */
+  verifyingKey: text("verifying_key").notNull(),
+  createdAt: text("created_at").notNull(),
+});
+
+/**
+ * The secret of the TOTP codes asked after the password (docs/adr/0057), kept readable as the storage's secret key is
+ * (docs/adr/0012): the server checks the codes alone. The API gives it once, when it is made.
+ */
+export const totpSecrets = sqliteTable("totp_secrets", {
+  accountId: text("account_id")
+    .primaryKey()
+    .references(() => passwords.accountId, { onDelete: "cascade" }),
+  /** 160 bits, in base32. */
+  secret: text("secret").notNull(),
+  /** The last step of thirty seconds whose code was accepted: no code serves twice. */
+  lastStep: integer("last_step").notNull(),
+  createdAt: text("created_at").notNull(),
+});
+
 export const recoveryCodes = sqliteTable(
   "recovery_codes",
   {
@@ -55,7 +90,7 @@ export const sessions = sqliteTable(
     accountId: text("account_id")
       .notNull()
       .references(() => accounts.id, { onDelete: "cascade" }),
-    method: text("method", { enum: ["passkey", "recovery_code", "registration"] }).notNull(),
+    method: text("method", { enum: ["passkey", "password", "recovery_code", "registration"] }).notNull(),
     createdAt: text("created_at").notNull(),
     lastSeenAt: text("last_seen_at").notNull(),
     /** Absolute end of the session, whatever its activity. */
@@ -70,17 +105,32 @@ export const sessions = sqliteTable(
   (table) => [index("sessions_account_id").on(table.accountId)],
 );
 
-/** A WebAuthn ceremony under way: its challenge and what it will create, for a few minutes, used once. */
+/** A ceremony under way, of a passkey or of a password: its challenge and what it will create, used once. */
 export const ceremonies = sqliteTable("ceremonies", {
   tokenHash: text("token_hash").primaryKey(),
   /** `unlock`: an administrator confirms with a passkey before receiving the sealed keys (docs/adr/0011). */
-  kind: text("kind", { enum: ["setup", "invitation", "passkey", "sign_in", "unlock"] }).notNull(),
+  kind: text("kind", {
+    enum: [
+      "setup",
+      "invitation",
+      "passkey",
+      "sign_in",
+      "unlock",
+      // With a password (docs/adr/0057): an account created, its sign-in, then the code that ends it.
+      "setup_password",
+      "invitation_password",
+      "password_sign_in",
+      "totp_sign_in",
+    ],
+  }).notNull(),
   challenge: text("challenge").notNull(),
   /** The account the ceremony registers a passkey for, or creates. */
   accountId: text("account_id"),
   accountName: text("account_name"),
   userHandle: text("user_handle"),
   invitationId: text("invitation_id"),
+  /** The TOTP secret shown to the person, kept only once a code proves that their application holds it. */
+  totpSecret: text("totp_secret"),
   expiresAt: text("expires_at").notNull(),
 });
 
@@ -103,6 +153,11 @@ export const installation = sqliteTable("installation", {
   id: integer("id").primaryKey(),
   /** 128 random bits, base64url. Not a secret. */
   installationId: text("installation_id").notNull(),
+  /**
+   * What the salts of the names that have no password derive from (docs/adr/0057), so that such a name answers like the
+   * others: made the first time it is needed.
+   */
+  nameSecret: text("name_secret"),
   createdAt: text("created_at").notNull(),
 });
 

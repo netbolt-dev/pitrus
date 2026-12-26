@@ -12,6 +12,8 @@ import {
 } from "./accounts/accounts.controller.js";
 import { AccountsService } from "./accounts/accounts.service.js";
 import { CeremoniesService } from "./accounts/ceremonies.service.js";
+import { PasswordAttempts } from "./accounts/password-attempts.js";
+import { PasswordsService } from "./accounts/passwords.service.js";
 import { WebAuthnService } from "./accounts/webauthn.service.js";
 import { AuditLogController } from "./audit/audit-log.controller.js";
 import { AuditLogService } from "./audit/audit-log.service.js";
@@ -85,6 +87,8 @@ export class AppModule {
         { provide: APP_GUARD, useClass: ThrottlerGuard },
         AccountsService,
         CeremoniesService,
+        PasswordsService,
+        PasswordAttempts,
         WebAuthnService,
         SessionsService,
         KeyOpeningPolicy,

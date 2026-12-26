@@ -25,6 +25,13 @@ const WRITES = new Set<RequestMethod>([
 const EXEMPT: Record<string, string> = {
   "POST /api/setup/options": "creates the first account: there is no session yet",
   "POST /api/setup/verify": "creates the first account: there is no session yet",
+  "POST /api/setup/password/options": "creates the first account: there is no session yet",
+  "POST /api/setup/password/verify": "creates the first account: there is no session yet",
+  "POST /api/invitations/password/options": "accepts an invitation: there is no session yet",
+  "POST /api/invitations/password/verify": "accepts an invitation: there is no session yet",
+  "POST /api/sign-in/password/options": "signs in: there is no session yet",
+  "POST /api/sign-in/password/verify": "signs in: there is no session yet",
+  "POST /api/sign-in/password/code": "signs in: there is no session yet",
   "POST /api/invitations/check": "checks an invitation: there is no session yet",
   "POST /api/invitations/options": "accepts an invitation: there is no session yet",
   "POST /api/invitations/verify": "accepts an invitation: there is no session yet",

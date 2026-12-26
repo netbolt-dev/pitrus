@@ -231,3 +231,10 @@ form), and the server checks the signature with the agent's verifying key. The b
 when it installs an agent and when it opens the keys, so nothing more is asked of the person. Before it seals, the
 browser also checks the master public key the server gives against the master key kept for this administrator, when
 there is one.
+
+**2026-12-26, with the password.** The list of the most common passwords holds the pieces they are made of, not whole
+passwords. Few leaked passwords have twelve characters or more, and those are nearly all built the same way: common
+words, a run of the keyboard or of the alphabet, a character repeated, a year or a few digits, letters written as digits.
+The browser refuses a password made of such pieces only, and one made of them with the account's name, `pitrus` or the
+address. The list ships in the code, in the languages of the interface, and refuses `Password2026!` as well as the
+variants no list would hold.

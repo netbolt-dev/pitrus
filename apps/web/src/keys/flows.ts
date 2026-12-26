@@ -27,7 +27,9 @@ import {
   type KeyOpening,
   type KeysOverview,
   type NewCopy,
+  type NewPasswordAccount,
   type PasskeyInfo,
+  type PasswordSetup,
   type PlatformAccessMode,
 } from "../api.js";
 import { createPasskeyWithPrf } from "../passkeys.js";
@@ -35,6 +37,7 @@ import { newAgentId } from "./agent-id.js";
 import { forgetVault, prepareBrowser, type VaultContext } from "./browser-vault.js";
 import { utf8 } from "./encoding.js";
 import { readMasterKey } from "./master-key-file.js";
+import { makePassword } from "./password.js";
 import { type PossessionAction, proveHolding } from "./possession.js";
 import { takePrfOutput } from "./prf.js";
 import { rescueCopyOf } from "./rescue-copies.js";
@@ -133,6 +136,37 @@ export async function createAccount(
     };
   } finally {
     prfOutput?.fill(0);
+  }
+}
+
+/**
+ * Creates an account with a password (docs/adr/0057): the password's key, the account key it opens and, when the choice
+ * asks for one, the TOTP code go in one request. `totp_refused` leaves the setup as it is: another code may be given.
+ */
+export async function createAccountWithPassword(
+  setup: PasswordSetup,
+  password: string,
+  code: string | undefined,
+  verify: (account: NewPasswordAccount) => Promise<CreatedAccount>,
+): Promise<{ readonly created: CreatedAccount; readonly accountKey: PrivateKey }> {
+  const browser = await prepareBrowser();
+  const pair = await ageStreamEncryption.generateKeyPair();
+  const text = utf8(pair.privateKey.reveal());
+  try {
+    const made = await makePassword(password, text, setup);
+    const created = await verify({
+      password: made.password,
+      accountKey: { publicKey: pair.publicKey, sealed: made.sealed },
+      code,
+      browserKey: browser?.publicKey,
+    });
+    if (created.vaultHalf !== null) {
+      await browser?.adopt();
+    }
+    await rememberAccountKey(pair.privateKey, created.vaultHalf, setup);
+    return { created, accountKey: pair.privateKey };
+  } finally {
+    text.fill(0);
   }
 }
 

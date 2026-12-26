@@ -4,6 +4,7 @@ import type { Request, Response } from "express";
 import { z } from "zod";
 
 import { Confirmations, Confirmed, WithoutConfirmation } from "../keys/confirmations.js";
+import { sealedCopy } from "../keys/sealed-forms.js";
 import { browserKey, BrowserProofs, WithoutBrowserProof } from "../security/browser-proof.js";
 import { CEREMONY_COOKIE, clearedCookieOptions, cookieOptions, SESSION_COOKIE } from "../security/cookies.js";
 import { cookie, type SignedInRequest } from "../security/request.js";
@@ -14,16 +15,23 @@ import {
   AccountsService,
   type CreatedAccount,
   type OpenedSession,
+  PASSWORD_SETUP_LIFETIME,
   type RemovedAccount,
+  type SignedInSession,
   type StartedCeremony,
 } from "./accounts.service.js";
 import { CEREMONY_LIFETIME } from "./ceremonies.service.js";
+import { newPassword, passwordSignature, totpCodeText } from "./passwords.service.js";
 
 /** The routes that try a secret: ten attempts a minute from one address. */
 export const ATTEMPTS = { default: { limit: 10, ttl: 60_000 } };
 
-export function startCeremony<Options>(response: Response, started: StartedCeremony<Options>): Options {
-  response.cookie(CEREMONY_COOKIE, started.ceremonyToken, cookieOptions(CEREMONY_LIFETIME));
+export function startCeremony<Options>(
+  response: Response,
+  started: StartedCeremony<Options>,
+  lifetime = CEREMONY_LIFETIME,
+): Options {
+  response.cookie(CEREMONY_COOKIE, started.ceremonyToken, cookieOptions(lifetime));
   return started.options;
 }
 
@@ -53,6 +61,28 @@ function openCreated(response: Response, created: CreatedAccount, confirmations:
     vaultHalf: created.session.vaultHalf,
     ...confirmations.issue(created.account.id, created.session.token),
   };
+}
+
+/** The answer to a sign-in: with the server's half of the vault and the sealed keys, for a browser that keeps them. */
+function openSignedIn(response: Response, opened: SignedInSession) {
+  return { ...openSession(response, opened), vaultHalf: opened.session.vaultHalf, keys: opened.keys };
+}
+
+/** An account created with a password: its key, sealed for it, and the code of its TOTP when it has one. */
+const newPasswordAccount = z.strictObject({
+  password: newPassword,
+  accountKey: z.strictObject({ publicKey: z.string().min(1).max(4096), sealed: sealedCopy }),
+  code: totpCodeText.optional(),
+  browserKey: browserKey.optional(),
+});
+
+/** The cookie of a ceremony under way, left in the browser: a TOTP code typed wrong is typed again. */
+function keptCeremony(request: Request): string | undefined {
+  return cookie(request, CEREMONY_COOKIE);
+}
+
+function endCeremony(response: Response): void {
+  response.clearCookie(CEREMONY_COOKIE, clearedCookieOptions());
 }
 
 @Controller("api")
@@ -88,6 +118,26 @@ export class SetupController {
   async verify(@Body() body: unknown, @Req() request: Request, @Res({ passthrough: true }) response: Response) {
     const { credential } = parse(z.object({ credential: registrationResponse }), body);
     const created = await this.accounts.finishSetup(ceremonyToken(request, response), credential, request.ip);
+    return openCreated(response, created, this.confirmations);
+  }
+
+  /** The same with a password (docs/adr/0057): what its account key is sealed for, and its TOTP secret, shown once. */
+  @Post("password/options")
+  @HttpCode(200)
+  @WithoutConfirmation("creates the first account: there is no session yet")
+  passwordOptions(@Body() body: unknown, @Req() request: Request, @Res({ passthrough: true }) response: Response) {
+    const input = parse(z.strictObject({ setupToken: secret, name: accountName, totp: z.boolean() }), body);
+    const started = this.accounts.startPasswordSetup(input.setupToken, input.name, input.totp, request.ip);
+    return startCeremony(response, started, PASSWORD_SETUP_LIFETIME);
+  }
+
+  @Post("password/verify")
+  @HttpCode(200)
+  @WithoutConfirmation("creates the first account: there is no session yet")
+  passwordVerify(@Body() body: unknown, @Req() request: Request, @Res({ passthrough: true }) response: Response) {
+    const input = parse(newPasswordAccount, body);
+    const created = this.accounts.finishPasswordSetup(keptCeremony(request), input, request.ip);
+    endCeremony(response);
     return openCreated(response, created, this.confirmations);
   }
 }
@@ -140,6 +190,27 @@ export class InvitationsController {
     );
     return openCreated(response, created, this.confirmations);
   }
+
+  @Post("password/options")
+  @HttpCode(200)
+  @Throttle(ATTEMPTS)
+  @WithoutConfirmation("accepts an invitation: there is no session yet")
+  passwordOptions(@Body() body: unknown, @Res({ passthrough: true }) response: Response) {
+    const input = parse(z.strictObject({ token: secret, name: accountName, totp: z.boolean() }), body);
+    const started = this.accounts.startPasswordInvitation(input.token, input.name, input.totp);
+    return startCeremony(response, started, PASSWORD_SETUP_LIFETIME);
+  }
+
+  @Post("password/verify")
+  @HttpCode(200)
+  @Throttle(ATTEMPTS)
+  @WithoutConfirmation("accepts an invitation: there is no session yet")
+  passwordVerify(@Body() body: unknown, @Req() request: Request, @Res({ passthrough: true }) response: Response) {
+    const input = parse(newPasswordAccount, body);
+    const created = this.accounts.finishPasswordInvitation(keptCeremony(request), input, request.ip);
+    endCeremony(response);
+    return openCreated(response, created, this.confirmations);
+  }
 }
 
 @Controller("api")
@@ -185,7 +256,43 @@ export class SessionController {
       request.ip,
       input.browserKey,
     );
-    return { ...openSession(response, opened), vaultHalf: opened.session.vaultHalf, keys: opened.keys };
+    return openSignedIn(response, opened);
+  }
+
+  /** What the browser answers with a name and a password: the same for a name that has no account (docs/adr/0057). */
+  @Post("sign-in/password/options")
+  @HttpCode(200)
+  @Throttle(ATTEMPTS)
+  @WithoutConfirmation("signs in: there is no session yet")
+  passwordOptions(@Body() body: unknown, @Res({ passthrough: true }) response: Response) {
+    const { name } = parse(z.strictObject({ name: z.string().min(1).max(256) }), body);
+    return startCeremony(response, this.accounts.startPasswordSignIn(name));
+  }
+
+  /** Signs in, or answers that the TOTP code is still to give. */
+  @Post("sign-in/password/verify")
+  @HttpCode(200)
+  @Throttle(ATTEMPTS)
+  @WithoutConfirmation("signs in: there is no session yet")
+  signInWithPassword(@Body() body: unknown, @Req() request: Request, @Res({ passthrough: true }) response: Response) {
+    const input = parse(z.strictObject({ signature: passwordSignature, browserKey: browserKey.optional() }), body);
+    const token = ceremonyToken(request, response);
+    const opened = this.accounts.finishPasswordSignIn(token, input.signature, request.ip, input.browserKey);
+    if ("ceremonyToken" in opened) {
+      return startCeremony(response, { options: { codeAwaited: true as const }, ceremonyToken: opened.ceremonyToken });
+    }
+    return openSignedIn(response, opened);
+  }
+
+  @Post("sign-in/password/code")
+  @HttpCode(200)
+  @Throttle(ATTEMPTS)
+  @WithoutConfirmation("signs in: there is no session yet")
+  signInWithCode(@Body() body: unknown, @Req() request: Request, @Res({ passthrough: true }) response: Response) {
+    const input = parse(z.strictObject({ code: totpCodeText, browserKey: browserKey.optional() }), body);
+    const opened = this.accounts.finishTotpSignIn(keptCeremony(request), input.code, request.ip, input.browserKey);
+    endCeremony(response);
+    return openSignedIn(response, opened);
   }
 
   @Post("sign-in/recovery-code")

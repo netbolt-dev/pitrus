@@ -1281,7 +1281,16 @@ the sealed keys.
 French: _phrase de passe_. Spanish: _frase de contraseña_.
 
 An unlock method: what opens an administrator's account key when their passkey cannot, because the device does not
-support the PRF extension of WebAuthn. At least 12 characters; Pitrus cannot recover it.
+support the PRF extension of WebAuthn. At least 12 characters; Pitrus cannot recover it. The passphrase of an account
+that signs in with it is its [password](#password).
+
+### Password
+
+French: _mot de passe_. Spanish: _contraseña_.
+
+A way to sign in, with the account's name: one at most per account. It also opens the account key, as the
+[passphrase](#passphrase) it is. It never leaves the browser: the server checks the answer of the password key, an Ed25519
+key derived from it, and cannot reset it.
 
 ### Possession proof
 
@@ -1327,7 +1336,8 @@ a passkey adds a copy; changing the passphrase replaces its copy; no change over
 
 French: _session_. Spanish: _sesión_.
 
-What keeps a person signed in to the interface after a passkey or a recovery code, until sign-out or until it expires.
+What keeps a person signed in to the interface after a passkey, a password or a recovery code, until sign-out or until it
+expires.
 A cookie holds it; the tool data keeps only its hash. At the simple level it is bound to the browser that opened it, which
 signs each change.
 
@@ -1345,6 +1355,13 @@ French: _refus de démarrer_. Spanish: _negativa a arrancar_.
 What the server does when its settings are wrong, such as an origin over plain HTTP: it opens no tool data and runs
 nothing, but keeps listening and serves a page that names the setting and says how to fix it (ADR 0038). Every other
 route of the API answers that the server refused to start.
+
+### TOTP
+
+French: _TOTP_. Spanish: _TOTP_.
+
+The code of six digits an application shows for thirty seconds (RFC 6238), asked after the password. Each code serves
+once. It protects the sign-in, not the backups: no code takes part in the encryption.
 
 ### Trusted proxy
 

@@ -21,6 +21,7 @@ import {
   ceremonies,
   invitations,
   passkeys,
+  passwords,
   recoveryCodes,
   sealedSecrets,
   sealedSigningKeys,
@@ -28,14 +29,21 @@ import {
 import { ApiError } from "../security/api-error.js";
 import { KeyOpeningPolicy } from "../keys/key-opening-policy.js";
 import { KeysService, type UnlockMaterial } from "../keys/keys.service.js";
+import type { SealedCopy } from "../keys/sealed-forms.js";
 import { type NewSession, SessionsService, type SessionMethod } from "../security/sessions.service.js";
 import { hashToken, newId, newToken } from "../tokens.js";
 import { CeremoniesService, type Ceremony, type StartedCeremony } from "./ceremonies.service.js";
+import { PasswordAttempts } from "./password-attempts.js";
+import { comparedName, type NewPassword, type PasswordOptions, PasswordsService } from "./passwords.service.js";
 import { hashRecoveryCode, isRecoveryCodeShaped, newRecoveryCode, RECOVERY_CODE_COUNT } from "./recovery-codes.js";
+import { newTotpSecret, totpAddress } from "./totp.js";
 import { type NewCredential, WebAuthnService } from "./webauthn.service.js";
 
 /** How long an invitation link stays valid. */
 export const INVITATION_LIFETIME = 72 * 60 * 60 * 1000;
+
+/** How long a person has to choose a password, and to install an application that shows TOTP codes. */
+export const PASSWORD_SETUP_LIFETIME = 60 * 60 * 1000;
 
 type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 
@@ -63,9 +71,32 @@ export interface OpenedSession {
   readonly session: NewSession;
 }
 
-/** A session opened by a passkey: bound to a browser that remembers the keys, it comes with their sealed forms. */
-export interface PasskeySession extends OpenedSession {
+/** A session opened by a sign-in: bound to a browser that remembers the keys, it comes with their sealed forms. */
+export interface SignedInSession extends OpenedSession {
   readonly keys: UnlockMaterial | null;
+}
+
+/** What an account created with a password starts from: what its key is sealed for, and its TOTP secret, shown once. */
+export interface PasswordSetup {
+  readonly accountId: string;
+  readonly installationId: string;
+  readonly totp: { readonly secret: string; readonly address: string } | null;
+}
+
+/**
+ * An account created with a password (docs/adr/0057): the password, its code when the choice asks for one, and the
+ * account key in one request, so that none exists with half of its protection.
+ */
+export interface NewPasswordAccount {
+  readonly password: NewPassword;
+  readonly accountKey: { readonly publicKey: string; readonly sealed: SealedCopy };
+  readonly code?: string | undefined;
+  readonly browserKey?: string | undefined;
+}
+
+/** After the password of an account that has a TOTP: the code is still to come. */
+export interface CodeAwaited {
+  readonly ceremonyToken: string;
 }
 
 /** A session opened by creating an account, with the recovery codes shown once. */
@@ -79,8 +110,8 @@ export function sameSecret(given: string, expected: string): boolean {
 }
 
 /**
- * Accounts: the first one created with the setup token, the others by invitation; signing in with a passkey or a
- * recovery code. Every outcome that matters goes to the audit log.
+ * Accounts: the first one created with the setup token, the others by invitation; signing in with a passkey, a password
+ * or a recovery code. Every outcome that matters goes to the audit log.
  */
 @Injectable()
 export class AccountsService {
@@ -94,6 +125,8 @@ export class AccountsService {
     @Inject(AuditLogService) private readonly audit: AuditLogService,
     @Inject(KeysService) private readonly keys: KeysService,
     @Inject(KeyOpeningPolicy) private readonly keyOpening: KeyOpeningPolicy,
+    @Inject(PasswordsService) private readonly passwords: PasswordsService,
+    @Inject(PasswordAttempts) private readonly attempts: PasswordAttempts,
   ) {}
 
   hasAccounts(): boolean {
@@ -111,6 +144,11 @@ export class AccountsService {
     name: string,
     ipAddress: string | undefined,
   ): Promise<StartedCeremony<PublicKeyCredentialCreationOptionsJSON>> {
+    this.checkSetupToken(setupToken, ipAddress);
+    return this.startRegistration("setup", { name, existing: [] });
+  }
+
+  private checkSetupToken(setupToken: string, ipAddress: string | undefined): void {
     if (this.hasAccounts()) {
       throw new ApiError("setup_done");
     }
@@ -121,7 +159,6 @@ export class AccountsService {
       this.audit.record("setup_refused", { account: null, ipAddress }, {});
       throw new ApiError("invalid_setup_token");
     }
-    return this.startRegistration("setup", { name, existing: [] });
   }
 
   async finishSetup(
@@ -131,10 +168,39 @@ export class AccountsService {
   ): Promise<CreatedAccount> {
     const { ceremony, credential } = await this.finishRegistration(ceremonyToken, "setup", response);
     return this.database.transaction((tx) => {
-      if (tx.select({ id: accounts.id }).from(accounts).limit(1).get() !== undefined) {
-        throw new ApiError("setup_done");
-      }
-      return this.createAccount(tx, ceremony, credential, "setup_token", ipAddress);
+      this.checkNoAccount(tx);
+      const { accountName, userHandle } = ceremony;
+      const account = this.insertAccount(tx, { id: newId(), name: accountName ?? "", userHandle: userHandle ?? "" });
+      this.insertPasskey(tx, account.id, credential);
+      return this.openCreated(tx, account, "setup_token", ipAddress);
+    });
+  }
+
+  private checkNoAccount(tx: Transaction): void {
+    if (tx.select({ id: accounts.id }).from(accounts).limit(1).get() !== undefined) {
+      throw new ApiError("setup_done");
+    }
+  }
+
+  /** The first account, with a password (docs/adr/0057). */
+  startPasswordSetup(
+    setupToken: string,
+    name: string,
+    totp: boolean,
+    ipAddress: string | undefined,
+  ): StartedCeremony<PasswordSetup> {
+    this.checkSetupToken(setupToken, ipAddress);
+    return this.startPassword("setup_password", { name, totp });
+  }
+
+  finishPasswordSetup(
+    ceremonyToken: string | undefined,
+    input: NewPasswordAccount,
+    ipAddress: string | undefined,
+  ): CreatedAccount {
+    return this.finishPassword(ceremonyToken, "setup_password", input, (tx, account) => {
+      this.checkNoAccount(tx);
+      return this.insertWithPassword(tx, account, input, "setup_token", ipAddress);
     });
   }
 
@@ -153,7 +219,7 @@ export class AccountsService {
   }
 
   /** Refuses an invitation that no longer opens (unknown, used or expired), before the person types their name. */
-  checkInvitation(invitationToken: string): void {
+  checkInvitation(invitationToken: string): string {
     const invitation = this.database
       .select({ id: invitations.id })
       .from(invitations)
@@ -162,21 +228,15 @@ export class AccountsService {
     if (invitation === undefined) {
       throw new ApiError("invalid_invitation");
     }
+    return invitation.id;
   }
 
   async startInvitation(
     invitationToken: string,
     name: string,
   ): Promise<StartedCeremony<PublicKeyCredentialCreationOptionsJSON>> {
-    const invitation = this.database
-      .select({ id: invitations.id })
-      .from(invitations)
-      .where(this.openInvitation(hashToken(invitationToken)))
-      .get();
-    if (invitation === undefined) {
-      throw new ApiError("invalid_invitation");
-    }
-    return this.startRegistration("invitation", { name, existing: [], invitationId: invitation.id });
+    const invitationId = this.checkInvitation(invitationToken);
+    return this.startRegistration("invitation", { name, existing: [], invitationId });
   }
 
   async finishInvitation(
@@ -187,25 +247,41 @@ export class AccountsService {
   ): Promise<CreatedAccount> {
     const { ceremony, credential } = await this.finishRegistration(ceremonyToken, "invitation", response);
     return this.database.transaction((tx) => {
-      const accountId = newId();
-      const created = this.createAccount(
-        tx,
-        { ...ceremony, accountId },
-        credential,
-        "invitation",
-        ipAddress,
-        browserKey,
-      );
-      const used = tx
-        .update(invitations)
-        .set({ usedAt: this.clock.now().toISOString(), usedBy: accountId })
-        .where(and(eq(invitations.id, ceremony.invitationId ?? ""), this.openInvitation()))
-        .returning({ id: invitations.id })
-        .get();
-      if (used === undefined) {
-        // Thrown inside the transaction: the account is not kept.
-        throw new ApiError("invalid_invitation");
-      }
+      const { accountName, userHandle } = ceremony;
+      const account = this.insertAccount(tx, { id: newId(), name: accountName ?? "", userHandle: userHandle ?? "" });
+      this.insertPasskey(tx, account.id, credential);
+      this.useInvitation(tx, ceremony.invitationId, account.id);
+      return this.openCreated(tx, account, "invitation", ipAddress, browserKey);
+    });
+  }
+
+  /** Uses an invitation up. Thrown inside the transaction, a refusal keeps nothing of the account. */
+  private useInvitation(tx: Transaction, invitationId: string | null, accountId: string): void {
+    const used = tx
+      .update(invitations)
+      .set({ usedAt: this.clock.now().toISOString(), usedBy: accountId })
+      .where(and(eq(invitations.id, invitationId ?? ""), this.openInvitation()))
+      .returning({ id: invitations.id })
+      .get();
+    if (used === undefined) {
+      throw new ApiError("invalid_invitation");
+    }
+  }
+
+  /** An invited administrator's account, with a password (docs/adr/0057). */
+  startPasswordInvitation(invitationToken: string, name: string, totp: boolean): StartedCeremony<PasswordSetup> {
+    const invitationId = this.checkInvitation(invitationToken);
+    return this.startPassword("invitation_password", { name, totp, invitationId });
+  }
+
+  finishPasswordInvitation(
+    ceremonyToken: string | undefined,
+    input: NewPasswordAccount,
+    ipAddress: string | undefined,
+  ): CreatedAccount {
+    return this.finishPassword(ceremonyToken, "invitation_password", input, (tx, account, invitationId) => {
+      const created = this.insertWithPassword(tx, account, input, "invitation", ipAddress);
+      this.useInvitation(tx, invitationId, account.id);
       return created;
     });
   }
@@ -234,7 +310,7 @@ export class AccountsService {
     response: AuthenticationResponseJSON,
     ipAddress: string | undefined,
     browserKey?: string,
-  ): Promise<PasskeySession> {
+  ): Promise<SignedInSession> {
     const ceremony = this.ceremonies.take(ceremonyToken, "sign_in");
     if (ceremony === undefined) {
       throw new ApiError("ceremony_expired");
@@ -267,12 +343,105 @@ export class AccountsService {
       .where(eq(passkeys.id, found.passkey.id))
       .run();
     this.audit.record("signed_in", { account, ipAddress }, { method: "passkey" });
-    const opened = this.openSession(account, "passkey", browserKey);
+    return this.openWithKeys(account, "passkey", ipAddress, browserKey, found.passkey.id);
+  }
+
+  /** Opens a session, with the sealed forms of the keys when it is bound to a browser that remembers them. */
+  private openWithKeys(
+    account: AccountRef,
+    method: "passkey" | "password",
+    ipAddress: string | undefined,
+    browserKey: string | undefined,
+    credentialId: string | null,
+  ): SignedInSession {
+    const opened = this.openSession(account, method, browserKey);
     const remembered = opened.session.vaultHalf !== null;
-    return {
-      ...opened,
-      keys: remembered ? this.keys.materialAfterSignIn({ account, ipAddress }, found.passkey.id) : null,
-    };
+    return { ...opened, keys: remembered ? this.keys.materialAfterSignIn({ account, ipAddress }, credentialId) : null };
+  }
+
+  /**
+   * What the browser answers to sign in with a name and a password (docs/adr/0057): the same for a name that has no
+   * account. The name is held back after several failures, whoever made them.
+   */
+  startPasswordSignIn(name: string): StartedCeremony<PasswordOptions> {
+    const compared = comparedName(name);
+    this.attempts.check(compared);
+    const options = this.passwords.options(compared);
+    const ceremonyToken = this.ceremonies.start("password_sign_in", options.challenge, { accountName: compared });
+    return { options, ceremonyToken };
+  }
+
+  /** Signs in once the password key answered, or asks for the TOTP code of an account that has one. */
+  finishPasswordSignIn(
+    ceremonyToken: string | undefined,
+    signature: string,
+    ipAddress: string | undefined,
+    browserKey?: string,
+  ): SignedInSession | CodeAwaited {
+    const ceremony = this.ceremonies.take(ceremonyToken, "password_sign_in");
+    if (ceremony?.accountName == null) {
+      throw new ApiError("ceremony_expired");
+    }
+    const name = ceremony.accountName;
+    this.attempts.check(name);
+    const account = this.passwords.verify(name, "sign-in", ceremony.challenge, signature);
+    if (account === undefined) {
+      this.attempts.fail(name);
+      this.audit.record("sign_in_failed", { account: this.accountNamed(name), ipAddress }, { method: "password" });
+      throw new ApiError("password_refused");
+    }
+    if (this.passwords.of(account.id)?.totp === true) {
+      const data = { accountId: account.id, accountName: name };
+      return { ceremonyToken: this.ceremonies.start("totp_sign_in", newToken(), data) };
+    }
+    this.attempts.clear(name);
+    this.audit.record("signed_in", { account, ipAddress }, { method: "password" });
+    return this.openWithKeys(account, "password", ipAddress, browserKey, null);
+  }
+
+  /** Ends a sign-in with the TOTP code, after the password: a code typed wrong is typed again, without the password. */
+  finishTotpSignIn(
+    ceremonyToken: string | undefined,
+    code: string,
+    ipAddress: string | undefined,
+    browserKey?: string,
+  ): SignedInSession {
+    const ceremony = this.ceremonies.peek(ceremonyToken, "totp_sign_in");
+    const account = this.accountById(ceremony?.accountId ?? "");
+    if (ceremony?.accountName == null || account === undefined) {
+      throw new ApiError("ceremony_expired");
+    }
+    const name = ceremony.accountName;
+    this.attempts.check(name);
+    if (!this.passwords.acceptCode(account.id, code)) {
+      this.attempts.fail(name);
+      this.audit.record("sign_in_failed", { account, ipAddress }, { method: "password_totp" });
+      throw new ApiError("totp_refused");
+    }
+    this.ceremonies.take(ceremonyToken, "totp_sign_in");
+    this.attempts.clear(name);
+    this.audit.record("signed_in", { account, ipAddress }, { method: "password_totp" });
+    return this.openWithKeys(account, "password", ipAddress, browserKey, null);
+  }
+
+  private accountById(id: string): AccountRef | undefined {
+    return this.database
+      .select({ id: accounts.id, name: accounts.name })
+      .from(accounts)
+      .where(eq(accounts.id, id))
+      .get();
+  }
+
+  /** The account a refused sign-in named, for the audit log. */
+  private accountNamed(name: string): AccountRef | null {
+    return (
+      this.database
+        .select({ id: accounts.id, name: accounts.name })
+        .from(passwords)
+        .innerJoin(accounts, eq(accounts.id, passwords.accountId))
+        .where(eq(passwords.comparedName, name))
+        .get() ?? null
+    );
   }
 
   signInWithRecoveryCode(code: string, ipAddress: string | undefined): OpenedSession {
@@ -516,25 +685,92 @@ export class AccountsService {
     return { ceremony, credential };
   }
 
-  private createAccount(
+  /**
+   * Starts the creation of an account with a password: the identifier its key will be sealed for, and the TOTP secret to
+   * show when the choice asks for one. It leaves the time to install an application.
+   */
+  private startPassword(
+    kind: "setup_password" | "invitation_password",
+    user: { readonly name: string; readonly totp: boolean; readonly invitationId?: string },
+  ): StartedCeremony<PasswordSetup> {
+    if (this.passwords.nameTaken(this.database, user.name)) {
+      throw new ApiError("name_taken");
+    }
+    const accountId = newId();
+    const secret = user.totp ? newTotpSecret() : null;
+    const ceremonyToken = this.ceremonies.start(
+      kind,
+      newToken(),
+      { accountId, accountName: user.name, invitationId: user.invitationId ?? null, totpSecret: secret },
+      PASSWORD_SETUP_LIFETIME,
+    );
+    const host = new URL(this.config.origin).hostname;
+    return {
+      options: {
+        accountId,
+        installationId: this.keys.installationId(),
+        totp: secret === null ? null : { secret, address: totpAddress(secret, user.name, host) },
+      },
+      ceremonyToken,
+    };
+  }
+
+  /** Creates the account in one transaction. A TOTP code typed wrong leaves the ceremony as it is, to type another. */
+  private finishPassword(
+    ceremonyToken: string | undefined,
+    kind: "setup_password" | "invitation_password",
+    input: NewPasswordAccount,
+    create: (tx: Transaction, account: AccountRef, invitationId: string | null) => CreatedAccount,
+  ): CreatedAccount {
+    const ceremony = this.ceremonies.peek(ceremonyToken, kind);
+    if (ceremony?.accountId == null || ceremony.accountName === null) {
+      throw new ApiError("ceremony_expired");
+    }
+    const account = { id: ceremony.accountId, name: ceremony.accountName };
+    const secret = ceremony.totpSecret;
+    const created = this.database.transaction((tx) => {
+      const opened = create(tx, account, ceremony.invitationId);
+      if (secret !== null) {
+        this.passwords.setTotp(tx, account.id, secret, input.code ?? "");
+      }
+      return opened;
+    });
+    this.ceremonies.take(ceremonyToken, kind);
+    return created;
+  }
+
+  private insertWithPassword(
     tx: Transaction,
-    ceremony: Ceremony,
-    credential: NewCredential,
+    account: AccountRef,
+    { password, accountKey, browserKey }: NewPasswordAccount,
+    via: "setup_token" | "invitation",
+    ipAddress: string | undefined,
+  ): CreatedAccount {
+    this.insertAccount(tx, { ...account, userHandle: randomBytes(32).toString("base64url") });
+    this.passwords.set(tx, account, password, accountKey.sealed);
+    const created = this.openCreated(tx, account, via, ipAddress, browserKey);
+    const copy = { method: "passphrase" as const, sealed: accountKey.sealed };
+    this.keys.insertAccountKey(tx, { account, ipAddress }, accountKey.publicKey, copy);
+    return created;
+  }
+
+  private insertAccount(
+    tx: Transaction,
+    { id, name, userHandle }: AccountRef & { readonly userHandle: string },
+  ): AccountRef {
+    const createdAt = this.clock.now().toISOString();
+    tx.insert(accounts).values({ id, name, role: "administrator", userHandle, createdAt }).run();
+    return { id, name };
+  }
+
+  /** What follows any creation: the recovery codes, the audit log and the first session. */
+  private openCreated(
+    tx: Transaction,
+    account: AccountRef,
     via: "setup_token" | "invitation",
     ipAddress: string | undefined,
     browserKey?: string,
   ): CreatedAccount {
-    const account = { id: ceremony.accountId ?? newId(), name: ceremony.accountName ?? "" };
-    tx.insert(accounts)
-      .values({
-        id: account.id,
-        name: account.name,
-        role: "administrator",
-        userHandle: ceremony.userHandle ?? "",
-        createdAt: this.clock.now().toISOString(),
-      })
-      .run();
-    this.insertPasskey(tx, account.id, credential);
     const recoveryCodes = this.insertRecoveryCodes(tx, account.id);
     this.audit.record("account_created", { account, ipAddress }, { via });
     return { ...this.openSession(account, "registration", browserKey), recoveryCodes };

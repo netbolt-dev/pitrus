@@ -42,7 +42,7 @@ const WITHOUT_PROOF = [
 ];
 
 /** The routes that write before any session. */
-const WITHOUT_SESSION = /^POST \/api\/(?:setup|sign-in|invitations\/(?:check|options|verify))/u;
+const WITHOUT_SESSION = /^POST \/api\/(?:setup|sign-in|invitations\/(?:check|options|verify|password))/u;
 
 interface Route {
   readonly name: string;

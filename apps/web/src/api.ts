@@ -9,7 +9,7 @@ import { shallowRef } from "vue";
 
 import type { en } from "./i18n/en.js";
 import { withoutPrfOutput } from "./keys/prf.js";
-import type { SealedCopy } from "./keys/sealing.js";
+import type { Argon2Kdf, SealedCopy } from "./keys/sealing.js";
 
 export type ErrorCode = keyof (typeof en)["errors"];
 
@@ -32,6 +32,10 @@ const SERVER_CODES = new Set<string>([
   "passkey_refused",
   "unknown_passkey",
   "invalid_recovery_code",
+  "password_refused",
+  "totp_refused",
+  "sign_in_held",
+  "name_taken",
   "passkey_not_found",
   "last_passkey",
   "last_unlock_method",
@@ -176,6 +180,8 @@ export const spentConfirmation = shallowRef<ErrorCode>();
 export const busyProcedure = shallowRef<string>();
 /** The field of the request that the last `invalid_request` named, by its name in the request, which the form shows. */
 export const refusedField = shallowRef<string>();
+/** The seconds before the name of the last `sign_in_held` may try again (docs/adr/0057), which the message says. */
+export const heldFor = shallowRef<number>();
 
 /** A request to the server; its error comes back as an {@link ApiFailure} with a code. */
 export async function request<T>(
@@ -211,15 +217,17 @@ export async function request<T>(
   };
   const failureOf = async (refusal: Response) =>
     (await refusal.json().catch(() => undefined)) as
-      { code?: unknown; procedureId?: unknown; field?: unknown } | undefined;
+      { code?: unknown; procedureId?: unknown; field?: unknown; retryAfter?: unknown } | undefined;
   let response = await send(false);
-  let payload = response.ok || response.status === 429 ? undefined : await failureOf(response);
+  let payload = response.ok ? undefined : await failureOf(response);
   if (payload?.code === "browser_proof_required") {
     // Another tab bound the session, or signed in again, since this page last asked: signed again, once.
     response = await send(true);
-    payload = response.ok || response.status === 429 ? undefined : await failureOf(response);
+    payload = response.ok ? undefined : await failureOf(response);
   }
-  if (response.status === 429) {
+  if (response.status === 429 && payload?.code === "sign_in_held") {
+    heldFor.value = typeof payload.retryAfter === "number" ? payload.retryAfter : undefined;
+  } else if (response.status === 429) {
     throw new ApiFailure("too_many_attempts");
   }
   if (!response.ok) {
@@ -647,7 +655,7 @@ export interface Refusal {
 
 export interface Session {
   readonly account: AccountRef;
-  readonly method: "passkey" | "recovery_code" | "registration";
+  readonly method: "passkey" | "password" | "recovery_code" | "registration";
 }
 
 export interface CreatedAccount {
@@ -659,8 +667,39 @@ export interface CreatedAccount {
   readonly vaultHalf: string | null;
 }
 
-/** A sign-in by a passkey; bound to this browser, it comes with the sealed forms of the keys (docs/adr/0054). */
-export interface PasskeySignIn {
+/** What the server gives to answer with a password: how to derive the keys, and what to sign (docs/adr/0057). */
+export interface PasswordOptions {
+  readonly kdf: Argon2Kdf;
+  readonly installationId: string;
+  readonly challenge: string;
+}
+
+/** What the server keeps of a password: never the password, nor anything that opens a copy or signs in with it. */
+export interface NewPassword {
+  readonly salt: string;
+  readonly t: number;
+  readonly m: number;
+  readonly p: number;
+  readonly verifyingKey: string;
+}
+
+/** What an account created with a password starts from (docs/adr/0057); the TOTP secret is shown once. */
+export interface PasswordSetup {
+  readonly accountId: string;
+  readonly installationId: string;
+  readonly totp: { readonly secret: string; readonly address: string } | null;
+}
+
+/** An account created with a password: with its key, sealed for it, and the code of its TOTP when it has one. */
+export interface NewPasswordAccount {
+  readonly password: NewPassword;
+  readonly accountKey: { readonly publicKey: string; readonly sealed: SealedCopy };
+  readonly code?: string | undefined;
+  readonly browserKey?: string | undefined;
+}
+
+/** A sign-in; bound to this browser, it comes with the sealed forms of the keys (docs/adr/0054). */
+export interface SignedIn {
   readonly account: AccountRef;
   readonly vaultHalf: string | null;
   readonly keys: SealedAccount | null;
@@ -769,7 +808,8 @@ export interface SignedRescueCopy {
 
 /** The same with the sealed copies of the account key: for the passkey that answered, and for the passphrase. */
 export interface SealedAccount extends SealedKeys {
-  readonly credentialId: string;
+  /** The passkey that answered; null when a password did. */
+  readonly credentialId: string | null;
   readonly passkeyCopy: SealedCopy | null;
   readonly passphraseCopy: SealedCopy | null;
 }
@@ -975,6 +1015,10 @@ export const api = {
     request<PublicKeyCredentialCreationOptionsJSON>("POST", "/api/setup/options", { setupToken, name }),
   setupVerify: (credential: RegistrationResponseJSON) =>
     request<CreatedAccount>("POST", "/api/setup/verify", { credential: withoutPrfOutput(credential) }),
+  setupPasswordOptions: (setupToken: string, name: string, totp: boolean) =>
+    request<PasswordSetup>("POST", "/api/setup/password/options", { setupToken, name, totp }),
+  setupPasswordVerify: (account: NewPasswordAccount) =>
+    request<CreatedAccount>("POST", "/api/setup/password/verify", account),
 
   checkInvitation: (token: string) => request<undefined>("POST", "/api/invitations/check", { token }),
   invitationOptions: (token: string, name: string) =>
@@ -985,12 +1029,25 @@ export const api = {
       credential: withoutPrfOutput(credential),
       browserKey,
     }),
+  invitationPasswordOptions: (token: string, name: string, totp: boolean) =>
+    request<PasswordSetup>("POST", "/api/invitations/password/options", { token, name, totp }),
+  invitationPasswordVerify: (account: NewPasswordAccount) =>
+    request<CreatedAccount>("POST", "/api/invitations/password/verify", account),
   createInvitation: (confirmation: string) =>
     request<{ token: string; expiresAt: string }>("POST", "/api/invitations", {}, confirmation),
 
   signInOptions: () => request<PublicKeyCredentialRequestOptionsJSON>("POST", "/api/sign-in/options", {}),
   signInVerify: (credential: AuthenticationResponseJSON, browserKey?: string) =>
-    request<PasskeySignIn>("POST", "/api/sign-in/verify", { credential: withoutPrfOutput(credential), browserKey }),
+    request<SignedIn>("POST", "/api/sign-in/verify", { credential: withoutPrfOutput(credential), browserKey }),
+  passwordSignInOptions: (name: string) => request<PasswordOptions>("POST", "/api/sign-in/password/options", { name }),
+  /** Signs in, or says that the TOTP code of the account is still to give. */
+  passwordSignInVerify: (signature: string, browserKey?: string) =>
+    request<SignedIn | { readonly codeAwaited: true }>("POST", "/api/sign-in/password/verify", {
+      signature,
+      browserKey,
+    }),
+  passwordSignInCode: (code: string, browserKey?: string) =>
+    request<SignedIn>("POST", "/api/sign-in/password/code", { code, browserKey }),
   signInWithRecoveryCode: (code: string) =>
     request<{ account: AccountRef }>("POST", "/api/sign-in/recovery-code", { code }),
   signOut: () => request<undefined>("POST", "/api/sign-out", {}),

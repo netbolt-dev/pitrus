@@ -17,13 +17,23 @@ import {
 } from "@pitrus/core";
 import { startAuthentication } from "@simplewebauthn/browser";
 
-import { api, ApiFailure, type NewCopy, type PasskeyInfo, type SealedAccount, type SealedKeys } from "../api.js";
+import {
+  api,
+  ApiFailure,
+  type ErrorCode,
+  type NewCopy,
+  type PasskeyInfo,
+  type SealedAccount,
+  type SealedKeys,
+  type SignedIn,
+} from "../api.js";
 import { runPasskey } from "../passkeys.js";
 import { state } from "../session.js";
 import {
   closeInVault,
   forgetVault,
   openVault,
+  type PreparedBrowser,
   prepareBrowser,
   type VaultContext,
   vaultState,
@@ -31,9 +41,10 @@ import {
 import { randomBytes, toBase64url, utf8 } from "./encoding.js";
 import { MasterKeyRefused } from "./master-key-file.js";
 import { askPassphrase, closePassphrasePrompt } from "./passphrase-prompt.js";
+import { answerWithPassword } from "./password.js";
 import { takePrfOutput, withPrfInput } from "./prf.js";
 import { coverAgents } from "./rescue-copies.js";
-import { open, type Opener, type SealContext, seal, WrongOpenerError } from "./sealing.js";
+import { open, type Opener, type SealContext, seal, type Stretched, WrongOpenerError } from "./sealing.js";
 
 /** The installation and the account of the session, which every sealed form is bound to. */
 export function keyContext(): { installationId: string; accountId: string } {
@@ -256,22 +267,35 @@ async function openWithPassphrase(copy: NewCopy["sealed"], context: SealContext)
   throw new ApiFailure("wrong_passphrase");
 }
 
-/** The account key, opened with the PRF output of the passkey that answered, or else with the passphrase. */
-async function openAccountKey(
+/** What the person's gesture gave to open the account key: the passkey's PRF output, or the password they typed. */
+type Gesture = { readonly prfOutput: Uint8Array | undefined } | { readonly stretched: Stretched };
+
+async function openWithGesture(
   sealed: SealedAccount,
-  prfOutput: Uint8Array | undefined,
+  gesture: Gesture,
   account: VaultContext,
-): Promise<PrivateKey> {
-  let bytes: Uint8Array | undefined;
-  if (prfOutput !== undefined && sealed.passkeyCopy !== null) {
-    const context = { ...account, protectorId: sealed.credentialId };
-    bytes = await open(sealed.passkeyCopy, { prfOutput }, context).catch((failure: unknown) => {
-      if (failure instanceof WrongOpenerError) {
-        return undefined;
-      }
-      throw failure;
-    });
+): Promise<Uint8Array | undefined> {
+  try {
+    if ("stretched" in gesture) {
+      const context = { ...account, protectorId: "passphrase" };
+      return sealed.passphraseCopy === null ? undefined : await open(sealed.passphraseCopy, gesture, context);
+    }
+    const { prfOutput } = gesture;
+    if (prfOutput === undefined || sealed.passkeyCopy === null || sealed.credentialId === null) {
+      return undefined;
+    }
+    return await open(sealed.passkeyCopy, { prfOutput }, { ...account, protectorId: sealed.credentialId });
+  } catch (failure) {
+    if (failure instanceof WrongOpenerError) {
+      return undefined;
+    }
+    throw failure;
   }
+}
+
+/** The account key, opened with what the gesture gave, or else with the passphrase. */
+async function openAccountKey(sealed: SealedAccount, gesture: Gesture, account: VaultContext): Promise<PrivateKey> {
+  let bytes = await openWithGesture(sealed, gesture, account);
   try {
     if (bytes === undefined && sealed.passphraseCopy !== null) {
       bytes = await openWithPassphrase(sealed.passphraseCopy, { ...account, protectorId: "passphrase" });
@@ -348,7 +372,7 @@ export async function unlockKeys(): Promise<UnlockedKeys> {
     if (browser !== undefined && material.vaultHalf !== null) {
       await browser.adopt();
     }
-    const key = await openAccountKey(material, prfOutput, keyContext());
+    const key = await openAccountKey(material, { prfOutput }, keyContext());
     await rememberAccountKey(key, material.vaultHalf);
     return opened(key, material, keyContext(), material.confirmation);
   } finally {
@@ -371,26 +395,71 @@ export async function signInWithPasskey(): Promise<void> {
   );
   const { answer, prfOutput } = takePrfOutput(raw);
   try {
-    const { vaultHalf, keys } = await api.signInVerify(answer, browser?.publicKey);
-    if (browser === undefined || vaultHalf === null) {
-      return;
-    }
-    await browser.adopt();
-    if (keys === null) {
-      return;
-    }
-    const account = await api.installation();
-    await openAccountKey(keys, prfOutput, account).then(
-      async (key) => {
-        await rememberAccountKey(key, vaultHalf, account);
-        opened(key, keys, account);
-      },
-      (failure: unknown) => {
-        if (!(failure instanceof ApiFailure)) throw failure;
-      },
-    );
+    await openSignedIn(await api.signInVerify(answer, browser?.publicKey), browser, { prfOutput });
   } finally {
     prfOutput?.fill(0);
+  }
+}
+
+/** Opens the account key with the gesture that signed in, when the server bound the session to this browser. */
+async function openSignedIn(
+  { vaultHalf, keys }: SignedIn,
+  browser: PreparedBrowser | undefined,
+  gesture: Gesture,
+): Promise<void> {
+  if (browser === undefined || vaultHalf === null) {
+    return;
+  }
+  await browser.adopt();
+  if (keys === null) {
+    return;
+  }
+  const account = await api.installation();
+  await openAccountKey(keys, gesture, account).then(
+    async (key) => {
+      await rememberAccountKey(key, vaultHalf, account);
+      opened(key, keys, account);
+    },
+    (failure: unknown) => {
+      if (!(failure instanceof ApiFailure)) throw failure;
+    },
+  );
+}
+
+/**
+ * Signs in with a name and a password, which stays here (docs/adr/0057): it answers a challenge and, at the simple
+ * level, opens the account key too. An account with a TOTP then gives its code, asked with the error of the one before;
+ * `askCode` rejects when the person gives up.
+ */
+export async function signInWithPassword(
+  name: string,
+  password: string,
+  askCode: (error?: ErrorCode) => Promise<string>,
+): Promise<void> {
+  const [options, browser] = await Promise.all([api.passwordSignInOptions(name), prepareBrowser()]);
+  const { signature, stretched } = await answerWithPassword(password, "sign-in", options);
+  try {
+    const answer = await api.passwordSignInVerify(signature, browser?.publicKey);
+    const signedIn = "codeAwaited" in answer ? await signInWithCode(askCode, browser?.publicKey) : answer;
+    await openSignedIn(signedIn, browser, { stretched });
+  } finally {
+    stretched.root.fill(0);
+  }
+}
+
+async function signInWithCode(
+  askCode: (error?: ErrorCode) => Promise<string>,
+  browserKey: string | undefined,
+): Promise<SignedIn> {
+  let error: ErrorCode | undefined;
+  for (;;) {
+    const code = await askCode(error);
+    try {
+      return await api.passwordSignInCode(code, browserKey);
+    } catch (failure) {
+      if (!(failure instanceof ApiFailure && failure.code === "totp_refused")) throw failure;
+      error = failure.code;
+    }
   }
 }
 

@@ -1115,16 +1115,22 @@ The tool can read all the data of the databases and replace it: it is treated as
     how; whoever controls the server of the interface takes the keys at the next visit of a page rather than at the next
     gesture.
 - **The way to sign in, at each person's choice** ([ADR 0057](adr/0057-let-each-person-choose-how-they-sign-in.md),
-  decided on 2026-12-26, **not built yet**: until it ships, a passkey is the only way in):
+  decided on 2026-12-26, **being built**: the server and the browser know the password and its code; until the screens
+  offer them, a passkey is the only way in):
   - A passkey, advised; a password and a TOTP code; or a password alone, shown as weak. Each administrator chooses for
     their own account, whose protection is that of its weakest way in. An account keeps at least one.
   - The password is the passphrase of the account: it signs in and opens the keys. It never leaves the browser, which
     derives from it (Argon2id, then HKDF) the key that opens the sealed copy and an Ed25519 key that answers the
-    server's challenge. The server keeps the salt, the costs and the verifying key, and cannot reset the password.
+    server's challenge. The server keeps the salt, the costs and the verifying key, and cannot reset the password. The
+    browser refuses fewer than 12 characters, the most common passwords, and one made of the account's name, of `pitrus`
+    or of the address; it also refuses to answer under lower costs than its own.
   - The TOTP secret stays readable in the tool data, since the server checks the codes: the code protects the sign-in,
     not the backups, which the password alone protects from a copy of the disk.
-  - A password, with its code, confirms wherever a passkey does. Attempts are limited per name as well as per address,
-    and a name the server does not know gets the same answers as the others.
+  - The code is asked once the password is right, serves once, and the sealed keys leave the server after both. An
+    account made with a password comes with its code and its account key in one request.
+  - A password, with its code, confirms wherever a passkey does. Attempts are limited per name as well as per address:
+    after five failures in a row, a wait of 30 seconds that doubles up to 15 minutes, which only a complete sign-in
+    clears. A name the server does not know gets the same answers as the others, waits included.
   - The rescue file gives back everything but the platform API key, thanks to the copy of each agent's signing key
     sealed to the master key (below, already built).
 - **An administrator's departure**: another administrator removes their account, with a confirmation and the account's

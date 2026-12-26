@@ -8,8 +8,9 @@ import { closeInVault, prepareBrowser, setBound, useVaultStore, vaultState } fro
 import { MemoryStore } from "./browser-vault.test-support.js";
 import { randomBytes, toBase64url, utf8 } from "./encoding.js";
 import { answerPassphrase, cancelPassphrase, passphrasePrompt } from "./passphrase-prompt.js";
+import { makePassword } from "./password.js";
 import { seal } from "./sealing.js";
-import { lightConfirmation, signInWithPasskey, unlockKeys } from "./unlock.js";
+import { lightConfirmation, signInWithPasskey, signInWithPassword, unlockKeys } from "./unlock.js";
 
 vi.mock("@simplewebauthn/browser", async (load) => ({
   ...(await load<typeof import("@simplewebauthn/browser")>()),
@@ -17,11 +18,20 @@ vi.mock("@simplewebauthn/browser", async (load) => ({
   startAuthentication: vi.fn(),
 }));
 
+/** Costs far below the real ones, so that the tests do not wait on Argon2id: password.test.ts runs the real ones. */
+vi.mock("@pitrus/core", async (load) => ({
+  ...(await load<typeof import("@pitrus/core")>()),
+  PASSWORD_COSTS: { t: 2, m: 64, p: 2 },
+}));
+
 vi.mock("../api.js", async (load) => ({
   ...(await load<typeof import("../api.js")>()),
   api: {
     signInOptions: vi.fn(),
     signInVerify: vi.fn(),
+    passwordSignInOptions: vi.fn(),
+    passwordSignInVerify: vi.fn(),
+    passwordSignInCode: vi.fn(),
     unlockOptions: vi.fn(),
     unlockVerify: vi.fn(),
     confirm: vi.fn(),
@@ -142,6 +152,74 @@ describe("signing in at the simple level", () => {
     signInAnswers(null);
     await signInWithPasskey();
     expect(vi.mocked(api.signInVerify).mock.calls[0]?.[1]).toBeUndefined();
+  });
+});
+
+describe("signing in with a password", () => {
+  const PASSWORD = "seven lanterns over the quay";
+  const options = { installationId: ACCOUNT.installationId, challenge: toBase64url(randomBytes(32)) };
+
+  /** What the server answers for an account whose password seals its key. */
+  async function passwordAccount(): Promise<SealedAccount> {
+    const text = utf8(pair.privateKey.reveal());
+    const { password, sealed: copy } = await makePassword(PASSWORD, text, ACCOUNT);
+    const { salt, t, m, p } = password;
+    vi.mocked(api.passwordSignInOptions).mockResolvedValue({ ...options, kdf: { name: "argon2id", salt, t, m, p } });
+    vi.mocked(api.installation).mockResolvedValue(installation("simple"));
+    return { ...sealed, credentialId: null, passkeyCopy: null, passphraseCopy: copy };
+  }
+
+  beforeEach(() => {
+    vi.stubGlobal("location", { origin: "https://pitrus.example.test" });
+  });
+
+  it("opens the keys with the password typed once, after the code, asked again when it is wrong", async () => {
+    const keys = await passwordAccount();
+    vi.mocked(api.passwordSignInVerify).mockResolvedValue({ codeAwaited: true });
+    vi.mocked(api.passwordSignInCode)
+      .mockRejectedValueOnce(new ApiFailure("totp_refused"))
+      .mockResolvedValue({ account: { id: "ada", name: "Ada" }, vaultHalf: HALF, keys });
+    const askCode = vi.fn((error?: string) => Promise.resolve(error === undefined ? "111111" : "222222"));
+    await signInWithPassword("Ada", PASSWORD, askCode);
+
+    expect(askCode.mock.calls).toEqual([[undefined], ["totp_refused"]]);
+    const browserKey = (await vaultState())?.publicKey;
+    expect(vi.mocked(api.passwordSignInCode).mock.calls).toEqual([
+      ["111111", browserKey],
+      ["222222", browserKey],
+    ]);
+    expect(await vaultState()).toMatchObject({ holdsKey: true });
+    expect(passphrasePrompt.open).toBe(false);
+    // Neither the password nor what it derives goes to the server.
+    const sent = JSON.stringify([
+      vi.mocked(api.passwordSignInOptions).mock.calls,
+      vi.mocked(api.passwordSignInVerify).mock.calls,
+    ]);
+    expect(sent).not.toContain("lanterns");
+  });
+
+  it("stops at a refusal: no code is asked, and this browser keeps nothing", async () => {
+    await passwordAccount();
+    vi.mocked(api.passwordSignInVerify).mockRejectedValue(new ApiFailure("password_refused"));
+    const askCode = vi.fn(() => Promise.resolve(""));
+    await expect(signInWithPassword("Ada", "another one entirely", askCode)).rejects.toMatchObject({
+      code: "password_refused",
+    });
+    expect(askCode).not.toHaveBeenCalled();
+    expect(await vaultState()).toBeUndefined();
+  });
+
+  it("answers nothing to a server that asks for lower costs", async () => {
+    await passwordAccount();
+    const salt = toBase64url(randomBytes(16));
+    vi.mocked(api.passwordSignInOptions).mockResolvedValue({
+      ...options,
+      kdf: { name: "argon2id", salt, t: 1, m: 64, p: 2 },
+    });
+    await expect(signInWithPassword("Ada", PASSWORD, () => Promise.resolve(""))).rejects.toMatchObject({
+      code: "password_costs_refused",
+    });
+    expect(api.passwordSignInVerify).not.toHaveBeenCalled();
   });
 });
 

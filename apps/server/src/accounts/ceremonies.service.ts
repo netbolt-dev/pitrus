@@ -7,7 +7,7 @@ import { DATABASE } from "../database/database.module.js";
 import { ceremonies } from "../database/schema.js";
 import { hashToken, newToken } from "../tokens.js";
 
-/** How long a person has between the options of a ceremony and its answer. */
+/** How long a person has between the options of a ceremony and its answer, unless the ceremony says otherwise. */
 export const CEREMONY_LIFETIME = 5 * 60 * 1000;
 
 export type Ceremony = typeof ceremonies.$inferSelect;
@@ -20,7 +20,10 @@ export interface StartedCeremony<Options> {
   readonly ceremonyToken: string;
 }
 
-/** WebAuthn ceremonies under way. The browser holds the token in a cookie; each ceremony is used once. */
+/**
+ * The ceremonies under way, of a passkey or of a password (docs/adr/0057). The browser holds the token in a cookie; each
+ * ceremony is used once.
+ */
 @Injectable()
 export class CeremoniesService {
   constructor(
@@ -29,13 +32,13 @@ export class CeremoniesService {
   ) {}
 
   /** Records a ceremony and returns its token, for the cookie. */
-  start(kind: CeremonyKind, challenge: string, data: CeremonyData = {}): string {
+  start(kind: CeremonyKind, challenge: string, data: CeremonyData = {}, lifetime = CEREMONY_LIFETIME): string {
     const token = newToken();
     const now = this.clock.now();
     this.database.delete(ceremonies).where(lt(ceremonies.expiresAt, now.toISOString())).run();
     this.database
       .insert(ceremonies)
-      .values({ ...data, tokenHash: hashToken(token), kind, challenge, expiresAt: later(now, CEREMONY_LIFETIME) })
+      .values({ ...data, tokenHash: hashToken(token), kind, challenge, expiresAt: later(now, lifetime) })
       .run();
     return token;
   }
@@ -51,5 +54,21 @@ export class CeremoniesService {
       return undefined;
     }
     return ceremony;
+  }
+
+  /**
+   * Looks at a ceremony without using it up: a TOTP code typed wrong is typed again, without the password. Whoever ends
+   * it calls {@link take}.
+   */
+  peek(token: string | undefined, kind: CeremonyKind): Ceremony | undefined {
+    if (token === undefined) {
+      return undefined;
+    }
+    const ceremony = this.database
+      .select()
+      .from(ceremonies)
+      .where(eq(ceremonies.tokenHash, hashToken(token)))
+      .get();
+    return ceremony?.kind !== kind || ceremony.expiresAt <= this.clock.now().toISOString() ? undefined : ceremony;
   }
 }

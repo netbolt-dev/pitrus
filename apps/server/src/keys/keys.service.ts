@@ -128,8 +128,8 @@ export interface SealedKeys {
 
 /** What the browser receives after an unlock: the sealed forms it opens, and nothing it could not seal itself. */
 export interface UnlockMaterial extends SealedKeys {
-  /** The passkey that confirmed. */
-  readonly credentialId: string;
+  /** The passkey that confirmed; null when a password did. */
+  readonly credentialId: string | null;
   /** The copy of the account key sealed for that passkey, if it has one. */
   readonly passkeyCopy: SealedCopy | null;
   readonly passphraseCopy: SealedCopy | null;
@@ -272,14 +272,19 @@ export class KeysService {
 
   /** Records the account key of an administrator, with its first sealed copy. */
   createAccountKey(actor: Actor, publicKey: string, copy: NewCopy): void {
-    const key = this.publicKey(publicKey);
     this.database.transaction((tx) => {
-      if (this.accountKeyOf(tx, actor.account.id) !== undefined) {
-        throw new ApiError("account_key_exists");
-      }
-      tx.insert(accountKeys).values({ accountId: actor.account.id, publicKey: key, createdAt: this.now() }).run();
-      this.putCopy(tx, actor.account.id, copy);
+      this.insertAccountKey(tx, actor, publicKey, copy);
     });
+  }
+
+  /** The same, in the transaction that creates the account with a password (docs/adr/0057). */
+  insertAccountKey(tx: Transaction, actor: Actor, publicKey: string, copy: NewCopy): void {
+    const key = this.publicKey(publicKey);
+    if (this.accountKeyOf(tx, actor.account.id) !== undefined) {
+      throw new ApiError("account_key_exists");
+    }
+    tx.insert(accountKeys).values({ accountId: actor.account.id, publicKey: key, createdAt: this.now() }).run();
+    this.putCopy(tx, actor.account.id, copy);
     this.audit.record("account_key_created", actor, { method: copy.method });
   }
 
@@ -418,10 +423,10 @@ export class KeysService {
   }
 
   /**
-   * The sealed forms after a sign-in that opens the keys (docs/adr/0054): its passkey has just confirmed. Null for an
-   * account that has no key yet.
+   * The sealed forms after a sign-in that opens the keys (docs/adr/0054): its passkey has just confirmed, or its
+   * password, without a credential ID then. Null for an account that has no key yet.
    */
-  materialAfterSignIn(actor: Actor, credentialId: string): UnlockMaterial | null {
+  materialAfterSignIn(actor: Actor, credentialId: string | null): UnlockMaterial | null {
     const material = this.material(actor.account.id, credentialId);
     if (material === undefined) {
       return null;
@@ -443,7 +448,7 @@ export class KeysService {
     return sealed;
   }
 
-  private material(accountId: string, credentialId: string): UnlockMaterial | undefined {
+  private material(accountId: string, credentialId: string | null): UnlockMaterial | undefined {
     const sealed = this.sealedKeys(accountId);
     if (sealed === undefined) {
       return undefined;
@@ -457,7 +462,12 @@ export class KeysService {
       const stored = copies.find((row) => row.protectorId === protectorId)?.sealed;
       return stored === undefined ? null : sealedCopy.parse(JSON.parse(stored));
     };
-    return { ...sealed, credentialId, passkeyCopy: copy(credentialId), passphraseCopy: copy(PASSPHRASE) };
+    return {
+      ...sealed,
+      credentialId,
+      passkeyCopy: credentialId === null ? null : copy(credentialId),
+      passphraseCopy: copy(PASSPHRASE),
+    };
   }
 
   private sealedKeys(accountId: string): SealedKeys | undefined {

@@ -4,7 +4,8 @@
 
 import type { KeyOpeningDuration } from "../keys/key-opening.js";
 
-export type SignInMethod = "passkey" | "recovery_code";
+/** `password_totp`: with a password and its TOTP code (docs/adr/0057). */
+export type SignInMethod = "passkey" | "password" | "password_totp" | "recovery_code";
 /** What opens an account key: a passkey's PRF output, or a passphrase (docs/adr/0011). */
 export type UnlockMethod = "passkey" | "passphrase";
 export type PlatformAccessMode = "sealed" | "disposable" | "manual";

@@ -19,6 +19,10 @@ export type ErrorCode =
   | "passkey_refused"
   | "unknown_passkey"
   | "invalid_recovery_code"
+  | "password_refused"
+  | "totp_refused"
+  | "sign_in_held"
+  | "name_taken"
   | "passkey_not_found"
   | "last_passkey"
   | "last_unlock_method"
@@ -134,6 +138,10 @@ const STATUS: Record<ErrorCode, HttpStatus> = {
   passkey_refused: HttpStatus.BAD_REQUEST,
   unknown_passkey: HttpStatus.UNAUTHORIZED,
   invalid_recovery_code: HttpStatus.UNAUTHORIZED,
+  password_refused: HttpStatus.UNAUTHORIZED,
+  totp_refused: HttpStatus.UNAUTHORIZED,
+  sign_in_held: HttpStatus.TOO_MANY_REQUESTS,
+  name_taken: HttpStatus.CONFLICT,
   passkey_not_found: HttpStatus.NOT_FOUND,
   last_passkey: HttpStatus.CONFLICT,
   last_unlock_method: HttpStatus.CONFLICT,
@@ -238,11 +246,12 @@ const STATUS: Record<ErrorCode, HttpStatus> = {
 export class ApiError extends HttpException {
   /**
    * `procedureId`: the procedure a refusal names, so that the screen leads to it (`agent_busy`). `field`: the field of
-   * the request refused (`invalid_request`), by its name alone.
+   * the request refused (`invalid_request`), by its name alone. `retryAfter`: the seconds before a name may try again
+   * (`sign_in_held`).
    */
   constructor(
     readonly code: ErrorCode,
-    readonly detail: { readonly procedureId?: string; readonly field?: string } = {},
+    readonly detail: { readonly procedureId?: string; readonly field?: string; readonly retryAfter?: number } = {},
   ) {
     super({ code, ...detail }, STATUS[code]);
   }

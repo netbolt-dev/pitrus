@@ -5,13 +5,15 @@
 //
 // A sealed copy is AES-256-GCM, under a key derived:
 // - from a PRF output, by HKDF-SHA-256 with a random salt of 32 bytes and the info SEALING_LABEL;
-// - from a passphrase, by Argon2id (RFC 9106) with a random salt of 16 bytes, then HKDF-SHA-256 as above.
+// - from a passphrase, by Argon2id (RFC 9106) with a random salt of 16 bytes, then HKDF-SHA-256 as above. The password
+//   of an account is such a passphrase (docs/adr/0057).
 // Its header (format, version, derivation and its parameters, cipher and nonce) and its context (the installation,
 // the account, the passkey or the passphrase it is for, and its use) are the additional data of the AEAD, so that a
 // change of any parameter, or a copy moved to another account or another passkey, fails the opening as a wrong key
 // would. A symmetric key of 256 bits keeps the post-quantum resistance of the hybrid keys it protects.
 
 import { argon2idAsync } from "@noble/hashes/argon2.js";
+import { PASSWORD_COSTS } from "@pitrus/core";
 
 import { fromBase64url, randomBytes, toBase64url, utf8 } from "./encoding.js";
 
@@ -29,7 +31,7 @@ export const SEALING_LABEL = "pitrus account key sealing v1";
  * Measured at about 0.4 s in Node.js on an Apple M1 Pro; a phone takes a few seconds, once per unlocking. In
  * JavaScript the lanes run one after the other: p = 4 adds no speed, only the memory and the passes count.
  */
-export const ARGON2ID = { t: 3, m: 64 * 1024, p: 4 } as const;
+export const ARGON2ID = PASSWORD_COSTS;
 
 export interface Argon2Costs {
   readonly t: number;
@@ -47,18 +49,29 @@ export interface SealContext {
 /** The shortest passphrase accepted, in characters. */
 export const PASSPHRASE_MIN_LENGTH = 12;
 
+export interface Argon2Kdf extends Argon2Costs {
+  readonly name: "argon2id";
+  readonly salt: string;
+}
+
 export interface SealedCopy {
   readonly format: "pitrus-sealed-key";
   readonly version: 1;
-  readonly kdf:
-    | { readonly name: "prf-hkdf-sha256"; readonly salt: string }
-    | { readonly name: "argon2id"; readonly salt: string; readonly t: number; readonly m: number; readonly p: number };
+  readonly kdf: { readonly name: "prf-hkdf-sha256"; readonly salt: string } | Argon2Kdf;
   readonly cipher: { readonly name: "aes-256-gcm"; readonly nonce: string };
   readonly ciphertext: string;
 }
 
+/** What Argon2id made of a passphrase: enough for its sealing key and its password key (password.ts), in one run. */
+export interface Stretched {
+  readonly kdf: Argon2Kdf;
+  /** The 32 bytes, to wipe once used. */
+  readonly root: Uint8Array;
+}
+
 /** What opens a sealed copy. */
-export type Opener = { readonly prfOutput: Uint8Array } | { readonly passphrase: string };
+export type Opener =
+  { readonly prfOutput: Uint8Array } | { readonly passphrase: string } | { readonly stretched: Stretched };
 
 /** The copy does not open with what was given: a wrong passphrase, another passkey, or a damaged copy. */
 export class WrongOpenerError extends Error {
@@ -115,6 +128,24 @@ async function sealingKey(inputKeyMaterial: Uint8Array, salt: Uint8Array<ArrayBu
   );
 }
 
+/** Runs Argon2id over a passphrase: with the salt and the costs of a copy, or with new ones. */
+export async function stretchPassphrase(passphrase: string, given: Argon2Costs | Argon2Kdf): Promise<Stretched> {
+  const { t, m, p } = given;
+  const kdf: Argon2Kdf = {
+    name: "argon2id",
+    salt: "salt" in given ? given.salt : toBase64url(randomBytes(16)),
+    t,
+    m,
+    p,
+  };
+  const password = passphraseBytes(passphrase);
+  try {
+    return { kdf, root: await argon2idAsync(password, fromBase64url(kdf.salt), { t, m, p, dkLen: 32 }) };
+  } finally {
+    password.fill(0);
+  }
+}
+
 async function keyFor(kdf: SealedCopy["kdf"], opener: Opener): Promise<CryptoKey> {
   const salt = fromBase64url(kdf.salt);
   if (kdf.name === "prf-hkdf-sha256") {
@@ -123,16 +154,21 @@ async function keyFor(kdf: SealedCopy["kdf"], opener: Opener): Promise<CryptoKey
     }
     return sealingKey(opener.prfOutput, salt);
   }
+  if ("stretched" in opener) {
+    const { kdf: made, root } = opener.stretched;
+    if (made.salt !== kdf.salt || made.t !== kdf.t || made.m !== kdf.m || made.p !== kdf.p) {
+      throw new WrongOpenerError();
+    }
+    return sealingKey(root, salt);
+  }
   if (!("passphrase" in opener)) {
     throw new WrongOpenerError();
   }
-  const password = passphraseBytes(opener.passphrase);
-  const stretched = await argon2idAsync(password, salt, { t: kdf.t, m: kdf.m, p: kdf.p, dkLen: 32 });
-  password.fill(0);
+  const { root } = await stretchPassphrase(opener.passphrase, kdf);
   try {
-    return await sealingKey(stretched, salt);
+    return await sealingKey(root, salt);
   } finally {
-    stretched.fill(0);
+    root.fill(0);
   }
 }
 
@@ -149,7 +185,9 @@ export async function seal(
   const kdf: SealedCopy["kdf"] =
     "prfOutput" in opener
       ? { name: "prf-hkdf-sha256", salt: toBase64url(randomBytes(32)) }
-      : { name: "argon2id", salt: toBase64url(randomBytes(16)), t: costs.t, m: costs.m, p: costs.p };
+      : "stretched" in opener
+        ? opener.stretched.kdf
+        : { name: "argon2id", salt: toBase64url(randomBytes(16)), t: costs.t, m: costs.m, p: costs.p };
   const head = {
     format: "pitrus-sealed-key",
     version: 1,

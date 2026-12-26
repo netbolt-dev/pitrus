@@ -25,13 +25,25 @@ export function describeEntry(
             key: "audit.actions.signedInRecoveryCode",
             values: { count: typeof details.recoveryCodesLeft === "number" ? details.recoveryCodesLeft : 0 },
           }
-        : { key: "audit.actions.signedInPasskey", values: {} };
+        : {
+            key:
+              details.method === "password_totp"
+                ? "audit.actions.signedInPasswordTotp"
+                : details.method === "password"
+                  ? "audit.actions.signedInPassword"
+                  : "audit.actions.signedInPasskey",
+            values: {},
+          };
     case "sign_in_failed":
       return {
         key:
           details.method === "recovery_code"
             ? "audit.actions.signInFailedRecoveryCode"
-            : "audit.actions.signInFailedPasskey",
+            : details.method === "password_totp"
+              ? "audit.actions.signInFailedTotp"
+              : details.method === "password"
+                ? "audit.actions.signInFailedPassword"
+                : "audit.actions.signInFailedPasskey",
         values: {},
       };
     case "signed_out":
