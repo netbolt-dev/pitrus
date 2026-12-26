@@ -1,5 +1,5 @@
 ---
-sourceHash: b6a546545e663c8c
+sourceHash: 79b2a1178435b0fe
 ---
 
 # Versions de Dokploy prises en charge {#supported-dokploy-versions}
@@ -10,6 +10,7 @@ charge les versions de Dokploy sur lesquelles il a été vérifié, et seulement
 
 | Pitrus | Dokploy  |
 | ------ | -------- |
+| 1.2.0  | v0.31.13 |
 | 1.1.0  | v0.31.13 |
 | 1.0.1  | v0.31.13 |
 | 1.0.0  | v0.31.13 |
