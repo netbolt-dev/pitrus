@@ -2250,7 +2250,7 @@ export const en = {
   refused: {
     title: "Pitrus cannot start",
     originHttp:
-      "Passkeys work over HTTPS only, and Pitrus is served over plain HTTP. The address a platform generates for a service often is.",
+      "Signing in works over HTTPS only, and Pitrus is served over plain HTTP. The address a platform generates for a service often is.",
     originIp: "Passkeys need a domain name, and Pitrus is served at an IP address.",
     originMissing: "The address people open Pitrus at, PITRUS_ORIGIN, is not set.",
     originInvalid: "The address people open Pitrus at, PITRUS_ORIGIN, is not a scheme, a host and a port alone.",

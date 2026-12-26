@@ -2292,7 +2292,7 @@ export const fr: Messages = {
   refused: {
     title: "Pitrus ne peut pas démarrer",
     originHttp:
-      "Les passkeys ne fonctionnent qu'en HTTPS, et Pitrus est servi en HTTP simple. L'adresse qu'une plateforme génère pour un service l'est souvent.",
+      "La connexion ne fonctionne qu'en HTTPS, et Pitrus est servi en HTTP simple. L'adresse qu'une plateforme génère pour un service l'est souvent.",
     originIp: "Les passkeys demandent un nom de domaine, et Pitrus est servi à une adresse IP.",
     originMissing: "L'adresse à laquelle on ouvre Pitrus, PITRUS_ORIGIN, n'est pas réglée.",
     originInvalid:

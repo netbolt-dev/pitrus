@@ -2300,7 +2300,7 @@ export const es: Messages = {
   refused: {
     title: "Pitrus no puede arrancar",
     originHttp:
-      "Las llaves de acceso solo funcionan en HTTPS, y Pitrus se sirve en HTTP simple. La dirección que una plataforma genera para un servicio suele serlo.",
+      "El inicio de sesión solo funciona en HTTPS, y Pitrus se sirve en HTTP simple. La dirección que una plataforma genera para un servicio suele serlo.",
     originIp: "Las llaves de acceso necesitan un nombre de dominio, y Pitrus se sirve en una dirección IP.",
     originMissing: "La dirección en la que se abre Pitrus, PITRUS_ORIGIN, no está definida.",
     originInvalid: "La dirección en la que se abre Pitrus, PITRUS_ORIGIN, no es solo un esquema, un host y un puerto.",
