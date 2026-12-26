@@ -309,7 +309,7 @@ test("the switchovers of a restored database: their menu, the repoint, the copy 
   await expect(page.getByRole("alertdialog")).toHaveCount(0);
 });
 
-test("the overview, the agents, the administrators, the account, the audit log, a page that does not exist", async () => {
+test("the overview, the agents, the administrators, the security, the audit log, a page that does not exist", async () => {
   await page.getByRole("navigation", { name: m.nav.label }).getByRole("link", { name: m.nav.overview }).click();
   await expect(page.getByRole("heading", { name: m.overview.title })).toBeVisible();
   await expectComplete(page, m, "the overview");
@@ -324,8 +324,8 @@ test("the overview, the agents, the administrators, the account, the audit log, 
   await expectComplete(page, m, "the administrators, with an invitation");
 
   await page.getByTestId("account-link").click();
-  await expect(page.getByRole("heading", { name: m.account.title })).toBeVisible();
-  await expectComplete(page, m, "the account");
+  await expect(page.getByTestId("change-ways")).toBeVisible();
+  await expectComplete(page, m, "the security");
 
   await page.getByRole("navigation", { name: m.nav.label }).getByRole("link", { name: m.nav.auditLog }).click();
   await expect(page.getByRole("heading", { name: m.audit.title })).toBeVisible();
@@ -366,11 +366,6 @@ test("the invitation, and the sign-in", async ({ browser }, testInfo) => {
   await page.getByRole("button", { name: m.nav.signOut }).click();
   await expect(page.getByRole("heading", { name: m.signIn.title, level: 1 })).toBeVisible();
   await expectComplete(page, m, "the sign-in");
-  await page.getByRole("button", { name: m.signIn.recoveryOpen }).click();
-  await page.getByLabel(m.signIn.recoveryLabel).fill("AAAA-BBBB-CCCC-DDDD");
-  await page.getByRole("button", { name: m.signIn.recoverySubmit }).click();
-  await expect(page.getByText(m.errors.invalid_recovery_code)).toBeVisible();
-  await expectComplete(page, m, "the sign-in, refused");
   await page.getByRole("button", { name: m.signIn.passkey }).click();
   await expect(page.getByRole("heading", { name: m.overview.title })).toBeVisible();
 });

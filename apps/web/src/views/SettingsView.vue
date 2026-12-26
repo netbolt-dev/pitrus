@@ -1,27 +1,25 @@
 <script setup lang="ts">
 // The settings, one section each, in the order a first installation takes them: the access to the platform and its
-// key, the storage, who deletes old backups, the protection of the history, the alert channel, how often Pitrus asks
-// for the keys, the master key. The
-// list beside them says the state of each. Every change asks for the passkey.
+// key, the storage, who deletes old backups, the protection of the history, the alert channel, the security of one's own
+// account, which has its pages, and the master key. The list beside them says the state of each. Every change asks for
+// a confirmation.
 import { computed, onMounted, ref } from "vue";
-import { useRouter } from "vue-router";
 
 import { api, type ErrorCode, type KeysOverview, type RetentionMode, type Settings } from "../api.js";
 import ErrorMessage from "../components/ErrorMessage.vue";
 import AlertSettings from "../components/settings/AlertSettings.vue";
-import KeyOpeningSettings from "../components/settings/KeyOpeningSettings.vue";
 import MasterKeySettings from "../components/settings/MasterKeySettings.vue";
 import OldCopiesSettings from "../components/settings/OldCopiesSettings.vue";
 import PlatformAccessSettings from "../components/settings/PlatformAccessSettings.vue";
 import RetentionSettings from "../components/settings/RetentionSettings.vue";
 import StorageSettings from "../components/settings/StorageSettings.vue";
+import { weakestOf, WAYS } from "../components/visit/ways.js";
 import { useTexts } from "../i18n/index.js";
-import { type Tone, UiPageHeader, UiSectionNav, UiSkeleton } from "../kit/index.js";
+import { type Tone, UiButton, UiPageHeader, UiSection, UiSectionNav, UiSkeleton } from "../kit/index.js";
 import { errorCode } from "../passkeys.js";
-import { signOut, state } from "../session.js";
+import { state } from "../session.js";
 
 const { t } = useTexts();
-const router = useRouter();
 const settings = ref<Settings>();
 const keys = ref<KeysOverview>();
 const error = ref<ErrorCode>();
@@ -122,11 +120,11 @@ const sections = computed<NavItem[]>(() => {
         : { state: t("settings.stateNone"), tone: "none" }),
     },
   ];
+  const own = state.installation === undefined ? undefined : weakestOf(state.installation.waysIn);
   items.push({
-    id: "key-opening",
-    label: t("keyOpening.title"),
-    state: saved.keyOpening.level === "simple" ? t("keyOpening.simple") : t("keyOpening.strict"),
-    tone: "ok",
+    id: "security",
+    label: t("security.title"),
+    ...(own === undefined ? {} : { state: t(WAYS[own].strength), tone: WAYS[own].level === 1 ? "err" : "ok" }),
   });
   const masterKey = keys.value?.masterKey;
   if (masterKey) {
@@ -139,11 +137,6 @@ const sections = computed<NavItem[]>(() => {
   }
   return items;
 });
-
-async function lock(): Promise<void> {
-  await signOut();
-  await router.push({ name: "sign-in" });
-}
 
 onMounted(load);
 </script>
@@ -164,7 +157,11 @@ onMounted(load);
       />
       <RetentionSettings v-if="settings.storage" :key="JSON.stringify(settings.storage)" />
       <AlertSettings :settings="settings" @changed="load" />
-      <KeyOpeningSettings :settings="settings" @changed="load" @lock="lock" />
+      <UiSection id="security" :title="t('security.title')" :description="t('security.lead')">
+        <div class="actions">
+          <UiButton size="sm" icon="key" :to="{ name: 'security' }">{{ t("security.open") }}</UiButton>
+        </div>
+      </UiSection>
       <MasterKeySettings
         v-if="keys.masterKey"
         :master-key="keys.masterKey"

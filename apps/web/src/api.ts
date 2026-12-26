@@ -34,6 +34,7 @@ const SERVER_CODES = new Set<string>([
   "invalid_recovery_code",
   "password_refused",
   "totp_refused",
+  "totp_used",
   "sign_in_held",
   "name_taken",
   "passkey_not_found",
@@ -741,16 +742,23 @@ export type KeyOpeningDuration = "one_hour" | "eight_hours" | "one_day" | "until
 export type KeyOpening =
   { readonly level: "strict" } | { readonly level: "simple"; readonly duration: KeyOpeningDuration };
 
+/** The kind of device a passkey was made on, which tells one from another (docs/adr/0057). */
+export type Device = "iphone" | "ipad" | "android" | "mac" | "windows" | "chromebook" | "linux";
+
 export interface PasskeyInfo {
   readonly id: string;
   readonly transports: string[];
   readonly createdAt: string;
   readonly lastUsedAt: string | null;
+  /** Unknown for a passkey made before Pitrus noted it, or on a device it does not know. */
+  readonly device: Device | null;
 }
 
 export interface AccountDetails extends AccountRef {
   readonly waysIn: WaysIn;
   readonly passkeys: PasskeyInfo[];
+  /** When the password was chosen; null without one. */
+  readonly passwordSince: string | null;
   readonly recoveryCodesLeft: number;
 }
 
@@ -870,6 +878,32 @@ export interface ReopenedKeys extends SealedKeys {
 export interface PossessionProof {
   readonly challenge: string;
   readonly signature: string;
+}
+
+/** What the master key of a rescue file opens (docs/adr/0057), and the challenge that proves it is held. */
+export interface RescueOptions {
+  readonly challenge: string;
+  readonly installationId: string;
+  readonly masterKey: { readonly publicKey: string; readonly kept: boolean };
+  /** The rescue copy of each agent's signing key, with the key that checks it. */
+  readonly signingKeys: Readonly<Record<string, { readonly sealed: string; readonly verifyingKey: string }>>;
+}
+
+/** The same, opened in this browser and sealed to the account key. */
+export interface Rescue {
+  readonly proof: PossessionProof;
+  readonly masterKey?: string | undefined;
+  readonly signingKeys: Readonly<Record<string, string>>;
+}
+
+/** An account key made in place of one that nothing opens any more. */
+export interface AccountKeyReset {
+  readonly publicKey: string;
+  readonly copy: NewCopy;
+  /** The new password that opens the copy, when it signs in; `code`: the first one of its TOTP. */
+  readonly password?: NewPassword | undefined;
+  readonly code?: string | undefined;
+  readonly rescue?: Rescue | undefined;
 }
 
 export type PlatformAccessMode = "sealed" | "disposable" | "manual";
@@ -1090,17 +1124,19 @@ export const api = {
     }),
   passwordSignInCode: (code: string, browserKey?: string) =>
     request<SignedIn>("POST", "/api/sign-in/password/code", { code, browserKey }),
-  signInWithRecoveryCode: (code: string) =>
-    request<{ account: AccountRef }>("POST", "/api/sign-in/recovery-code", { code }),
+  /** Signs in with the first of these codes still valid, which alone is used up. */
+  signInWithRecoveryCodes: (codes: readonly string[]) =>
+    request<{ account: AccountRef }>("POST", "/api/sign-in/recovery-code", { codes }),
   signOut: () => request<undefined>("POST", "/api/sign-out", {}),
 
   account: () => request<AccountDetails>("GET", "/api/account"),
   passkeyOptions: () => request<PublicKeyCredentialCreationOptionsJSON>("POST", "/api/account/passkeys/options", {}),
-  passkeyVerify: (credential: RegistrationResponseJSON, confirmation: string | undefined) =>
+  /** With `sealed`, the new passkey opens the account key too. */
+  passkeyVerify: (credential: RegistrationResponseJSON, confirmation: string | undefined, sealed?: SealedCopy) =>
     request<undefined>(
       "POST",
       "/api/account/passkeys/verify",
-      { credential: withoutPrfOutput(credential) },
+      { credential: withoutPrfOutput(credential), sealed },
       confirmation,
     ),
   agents: () => request<{ agents: AgentSummary[] }>("GET", "/api/agents"),
@@ -1228,9 +1264,12 @@ export const api = {
   keys: () => request<KeysOverview>("GET", "/api/keys"),
   createAccountKey: (publicKey: string, copy: NewCopy, confirmation: string) =>
     request<undefined>("POST", "/api/keys/account-key", { publicKey, copy }, confirmation),
-  /** With `password`, the new key's copy is the one this new password opens. */
-  resetAccountKey: (publicKey: string, copy: NewCopy, password: NewPassword | undefined, confirmation: string) =>
-    request<undefined>("POST", "/api/keys/account-key/reset", { publicKey, copy, password }, confirmation),
+  /** Without a confirmation, only for whoever has just signed in with a recovery code. */
+  resetAccountKey: (reset: AccountKeyReset, confirmation: string | undefined) =>
+    request<undefined>("POST", "/api/keys/account-key/reset", reset, confirmation),
+  rescueOptions: () => request<RescueOptions>("POST", "/api/keys/rescue/options", {}),
+  rescue: (rescue: Rescue, confirmation: string) =>
+    request<undefined>("POST", "/api/keys/rescue", rescue, confirmation),
   addUnlockMethod: (copy: NewCopy, confirmation: string) =>
     request<undefined>("POST", "/api/keys/unlock-methods", { copy }, confirmation),
   changePassphrase: (sealed: SealedCopy, confirmation: string) =>

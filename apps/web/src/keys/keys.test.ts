@@ -3,7 +3,14 @@ import { describe, expect, it } from "vitest";
 
 import { fromBase64url } from "./encoding.js";
 import { fingerprint, shortFingerprint } from "./fingerprint.js";
-import { MasterKeyRefused, readMasterKey, rescueFile, rescueFileName } from "./master-key-file.js";
+import {
+  addressIn,
+  MasterKeyRefused,
+  readMasterKey,
+  recoveryCodesIn,
+  rescueFile,
+  rescueFileName,
+} from "./master-key-file.js";
 import { type PossessionContext, possessionMessage, proveHolding } from "./possession.js";
 
 const WORDS = { intro: "What it is.", codes: "The codes.", masterKey: "The key." };
@@ -44,6 +51,19 @@ describe("the rescue file", () => {
     expect((await readMasterKey(`  ${master.privateKey.reveal()}\r\n`, master.publicKey)).reveal()).toBe(
       master.privateKey.reveal(),
     );
+  });
+
+  it("gives back its codes and its address, never its key", async () => {
+    const master = await ageStreamEncryption.generateKeyPair();
+    const codes = ["ABCD-EFGH-JKLM-NPQR", "2345-6789-ABCD-EFGH"];
+    const intro = "Rescue file of Pitrus (https://pitrus.example.test:8443), kept off the server.";
+    const text = rescueFile(master, codes, new Date(), { ...WORDS, intro });
+    expect(recoveryCodesIn(text)).toEqual(codes);
+    expect(recoveryCodesIn(text.replaceAll("\n", "\r\n"))).toEqual(codes);
+    // A sentence that quotes a code is not one, and neither is any piece of the key.
+    expect(recoveryCodesIn(`# such as ${codes[0] ?? ""}\n${master.privateKey.reveal()}`)).toEqual([]);
+    expect(addressIn(text)).toBe("https://pitrus.example.test:8443");
+    expect(addressIn(codes.join("\n"))).toBeUndefined();
   });
 
   it("keeps each sentence in a comment, whatever its line breaks", async () => {

@@ -261,3 +261,27 @@ variants no list would hold.
   report. The key may only write, so the object stays.
 - The QR code of the TOTP is drawn in the browser by the interface's own encoder, a few hundred lines tested against codes
   that a phone's decoder read back, rather than by a dependency that would hold the secret.
+
+**2026-12-26, with the sign-in, the settings and the lost access.** What building them settled:
+
+- With the rescue file, the account always gets a new account key, even when a password still known would open the former
+  one: the person has just said that they lost their way in, and one rule is easier to trust than two. The password and
+  the TOTP of the former key go with it. A former passkey still signs in and opens nothing, until its owner removes it,
+  which the last page offers. The platform's key is therefore always to be given again.
+- With a code alone, the new account key is not confirmed, and the backups stay closed: another administrator shares them,
+  or the file, once found, opens them from the security page. An account whose password of the backups is still known
+  only adds a passkey, and keeps its key.
+- An administrator alone who comes back with a code alone leaves no account that opens the master key, so Pitrus no longer
+  keeps it. The file given later may have it kept again, which the page proposes, ticked in advance for whoever is alone:
+  no team then chose otherwise.
+- The rescue copies are given to any session of the account, without a confirmation: only the master key opens them. What
+  they open goes back to the server sealed, with the proof that this browser holds the master key.
+- A passkey added by someone signed in is sent with its sealed copy of the account key, in one request and under one
+  confirmation. It no longer signs in for a while without opening the backups.
+- The way in that replaces another one answers alone the confirmation that removes it. A new password or passkey that does
+  not work is seen while the former one still opens. The choice between keeping and replacing is asked only of an account
+  with one way in: with more, each one is removed from the list.
+- Each passkey keeps the kind of device it was made on, read from the browser and from nothing else, so that the lost one
+  can be told from the others. A passkey made before has none.
+- A TOTP code given twice has its own message: the person waits for the next one, instead of looking for a mistake.
+- How often Pitrus asks for the sign-in is on the security page, with the ways in and the rescue file.

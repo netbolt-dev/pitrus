@@ -44,8 +44,11 @@ export const PASSPHRASE = "passphrase";
 /** How long a challenge to prove that the browser holds the master key stays usable. */
 export const POSSESSION_CHALLENGE_LIFETIME = 5 * 60 * 1000;
 
-/** What a proof of possession allows: one change of the sealed copies of the master key. */
-export type PossessionAction = "keep" | "stop_keeping";
+/**
+ * What a proof of possession allows: one change of the sealed copies of the master key, or giving an account what the
+ * rescue file opens.
+ */
+export type PossessionAction = "keep" | "stop_keeping" | "recover";
 
 export interface PossessionContext {
   readonly action: PossessionAction;
@@ -96,6 +99,29 @@ export interface PossessionProof {
   readonly challenge: string;
   /** The Ed25519 signature of {@link possessionMessage}, base64url. */
   readonly signature: string;
+}
+
+/**
+ * What the master key of the rescue file gives back to an account (docs/adr/0057), opened by the browser and sealed to
+ * the account's own key.
+ */
+export interface Rescue {
+  readonly proof: PossessionProof;
+  /** The master key, for Pitrus to keep it; absent where each restore asks for the file. */
+  readonly masterKey?: string | undefined;
+  /** The signing keys of agents, by agent, from their rescue copies. */
+  readonly signingKeys: Readonly<Record<string, string>>;
+}
+
+/** A new account key, in place of one that nothing opens any more. */
+export interface AccountKeyReset {
+  readonly publicKey: string;
+  readonly copy: NewCopy;
+  /** The password that opens the new key and signs in, when the person chose one. */
+  readonly password?: NewPassword | undefined;
+  readonly rescue?: Rescue | undefined;
+  /** What goes with that password, in the same transaction. */
+  readonly withPassword?: (tx: Transaction) => void;
 }
 
 /** What an administrator shares with another, sealed to the account key the sharer checked. */
@@ -287,26 +313,33 @@ export class KeysService {
    * and another administrator, or the master key file, gives them back. The new key waits for a confirmation before
    * anyone seals to it but by a share that checks it; the other sessions of the account close. If nobody holds a
    * copy of the master key any more, Pitrus no longer counts it as kept. A password opened the old key: it goes with
-   * it, unless a new one comes with the new key.
+   * it, unless a new one comes with the new key. With what the rescue file opened, the new key gets it at once, and
+   * needs nobody's confirmation.
    */
-  resetAccountKey(actor: Actor, publicKey: string, copy: NewCopy, password?: NewPassword): NewSession {
+  resetAccountKey(actor: Actor, { publicKey, copy, password, rescue, withPassword }: AccountKeyReset): NewSession {
     const key = this.publicKey(publicKey);
-    const masterNoLongerKept = this.database.transaction((tx) => {
+    const installationId = this.installationId();
+    const { recovered, masterNoLongerKept } = this.database.transaction((tx) => {
       tx.delete(accountKeys).where(eq(accountKeys.accountId, actor.account.id)).run();
       tx.insert(accountKeys)
         .values({ accountId: actor.account.id, publicKey: key, createdAt: this.now(), replacedAt: this.now() })
         .run();
       this.putCopy(tx, actor.account.id, copy);
       this.replacePassword(tx, actor.account, copy, password);
+      withPassword?.(tx);
+      const recovered = rescue === undefined ? undefined : this.putRescue(tx, actor, rescue, installationId);
       const master = tx.select({ kept: masterKey.kept }).from(masterKey).get();
-      if (master?.kept === true && !this.hasAnyCopy(tx, "master_key")) {
+      const masterNoLongerKept = master?.kept === true && !this.hasAnyCopy(tx, "master_key");
+      if (masterNoLongerKept) {
         tx.update(masterKey).set({ kept: false }).run();
-        return true;
       }
-      return false;
+      return { recovered, masterNoLongerKept };
     });
     const renewed = this.renewSessions(actor.account.id);
     this.audit.record("account_key_reset", actor, {});
+    if (recovered !== undefined) {
+      this.recordRescue(actor, recovered);
+    }
     if (masterNoLongerKept) {
       this.audit.record("master_key_kept", actor, { kept: false });
     }
@@ -349,6 +382,14 @@ export class KeysService {
       throw new ApiError("account_key_missing");
     }
     this.putCopy(tx, accountId, { method: "passphrase", sealed });
+  }
+
+  /** Seals the account key for a passkey, in the transaction that adds it. */
+  putPasskeyCopy(tx: Transaction, accountId: string, credentialId: string, sealed: SealedCopy): void {
+    if (this.accountKeyOf(tx, accountId) === undefined) {
+      throw new ApiError("account_key_missing");
+    }
+    this.putCopy(tx, accountId, { method: "passkey", credentialId, sealed });
   }
 
   /**
@@ -608,6 +649,82 @@ export class KeysService {
         .onConflictDoNothing()
         .run().changes > 0
     );
+  }
+
+  // What the rescue file gives back to an account (docs/adr/0057).
+
+  /**
+   * What the browser of someone who holds the rescue file opens with it, and the challenge that proves it: the copies
+   * are sealed to the master key alone, so whoever reads them without it learns nothing.
+   */
+  rescueOptions(actor: Actor) {
+    const master = this.database.select({ publicKey: masterKey.publicKey, kept: masterKey.kept }).from(masterKey).get();
+    if (master === undefined) {
+      throw new ApiError("master_key_missing");
+    }
+    const copies = this.database
+      .select({ id: agents.id, sealed: rescuedSigningKeys.sealed, verifyingKey: agents.verifyingKey })
+      .from(rescuedSigningKeys)
+      .innerJoin(agents, eq(agents.id, rescuedSigningKeys.agentId))
+      .where(ne(agents.state, "retired"))
+      .all();
+    return {
+      ...this.possessionChallenge(actor, "recover"),
+      masterKey: master,
+      signingKeys: Object.fromEntries(copies.map(({ id, ...copy }) => [id, copy])),
+    };
+  }
+
+  /** Gives an account what the rescue file opens, when its key was replaced without the file, or before. */
+  rescue(actor: Actor, rescue: Rescue): void {
+    const installationId = this.installationId();
+    const recovered = this.database.transaction((tx) => this.putRescue(tx, actor, rescue, installationId));
+    this.recordRescue(actor, recovered);
+  }
+
+  /**
+   * Stores for the actor alone what their browser sealed to the actor's own key, once it proved that it holds the
+   * master key. That proof confirms the account key: nobody else has to vouch for it.
+   */
+  private putRescue(
+    tx: Transaction,
+    actor: Actor,
+    { proof, masterKey: sealedMaster, signingKeys }: Rescue,
+    installationId: string,
+  ): { readonly agents: number; readonly keptAgain: boolean } {
+    const master = this.checkPossession(tx, actor, "recover", proof, installationId);
+    if (this.accountKeyOf(tx, actor.account.id) === undefined) {
+      throw new ApiError("account_key_missing");
+    }
+    if (sealedMaster !== undefined) {
+      this.putSecretCopies(tx, actor, "master_key", { [actor.account.id]: sealedMaster });
+      tx.update(masterKey).set({ kept: true }).run();
+    }
+    const entries = Object.entries(signingKeys);
+    for (const [agent, sealed] of entries) {
+      const row = tx
+        .select({ id: agents.id })
+        .from(agents)
+        .where(and(eq(agents.id, agent), ne(agents.state, "retired")))
+        .get();
+      if (row === undefined) {
+        throw new ApiError("agent_not_found");
+      }
+      const values = { sealed, createdAt: this.now() };
+      tx.insert(sealedSigningKeys)
+        .values({ agentId: agent, accountId: actor.account.id, ...values })
+        .onConflictDoUpdate({ target: [sealedSigningKeys.agentId, sealedSigningKeys.accountId], set: values })
+        .run();
+    }
+    this.confirmKey(tx, actor.account.id, actor.account.id);
+    return { agents: entries.length, keptAgain: sealedMaster !== undefined && !master.kept };
+  }
+
+  private recordRescue(actor: Actor, recovered: { readonly agents: number; readonly keptAgain: boolean }): void {
+    this.audit.record("account_recovered", actor, { agents: recovered.agents });
+    if (recovered.keptAgain) {
+      this.audit.record("master_key_kept", actor, { kept: true });
+    }
   }
 
   // The master key.

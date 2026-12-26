@@ -196,7 +196,7 @@ describe("signing in with a password", () => {
     for (let failure = 0; failure < 5; failure++) await signInWith(new Browser(), "Ada", WRONG);
     expect((await signInWith(new Browser(), "Ada", PASSWORD)).status).toBe(429);
     const code = recoveryCodes[0] ?? "";
-    expect((await new Browser().post("/api/sign-in/recovery-code", { code })).status).toBe(200);
+    expect((await new Browser().post("/api/sign-in/recovery-code", { codes: [code] })).status).toBe(200);
   });
 });
 

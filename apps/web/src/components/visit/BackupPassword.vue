@@ -2,11 +2,12 @@
 // The password of the backups (docs/adr/0057), asked for when the passkey just made signs in without being able to
 // decrypt: some places that keep passkeys only know how to sign in. What the passkey does and what is missing are drawn
 // first; another passkey, made elsewhere, does without this password. It never signs in, unless its owner says so later.
+// The first visit asks for it, and so does getting back in (`journey`), each with its own way to make another passkey.
 import { computed, ref, useTemplateRef } from "vue";
 
 import type { ErrorCode } from "../../api.js";
 import { useTexts } from "../../i18n/index.js";
-import { UiBanner, UiButton } from "../../kit/index.js";
+import { type JourneyStep, UiBanner, UiButton } from "../../kit/index.js";
 import { protectWithAnotherPasskey } from "../../keys/flows.js";
 import { errorCode } from "../../passkeys.js";
 import { state } from "../../session.js";
@@ -16,13 +17,23 @@ import NewPasswordFields from "../NewPasswordFields.vue";
 import PairsDiagram from "./PairsDiagram.vue";
 import VisitPage from "./VisitPage.vue";
 
-const props = defineProps<{ guest: boolean; protect: (password: string) => Promise<void> }>();
+const props = defineProps<{
+  guest: boolean;
+  protect: (password: string) => Promise<void>;
+  /** Makes a passkey elsewhere, and says whether that one can decrypt. */
+  another?: () => Promise<boolean>;
+  journey?: { readonly label: string; readonly steps: JourneyStep[]; readonly current: number };
+}>();
 const emit = defineEmits<{ done: [] }>();
 const { t } = useTexts();
 const fields = useTemplateRef<NewPasswordFieldsApi>("fields");
 const busy = ref<"password" | "passkey">();
 const error = ref<ErrorCode>();
 const refusedAgain = ref(false);
+const hint = computed(() => {
+  if (props.journey !== undefined) return t("recover.way.passwordHint");
+  return props.guest ? t("visit.backupPassword.hintGuest") : t("visit.backupPassword.hint");
+});
 
 const pairs = computed(() => [
   {
@@ -76,7 +87,7 @@ async function submit(): Promise<void> {
 function elsewhere(): Promise<void> {
   refusedAgain.value = false;
   return run("passkey", async () => {
-    const opens = await protectWithAnotherPasskey();
+    const opens = await (props.another ?? protectWithAnotherPasskey)();
     refusedAgain.value = !opens;
     return opens;
   });
@@ -85,9 +96,10 @@ function elsewhere(): Promise<void> {
 
 <template>
   <VisitPage
-    :current="1"
+    :current="journey?.current ?? 1"
     kind="mandatory"
     :guest="guest"
+    :journey="journey"
     :title="t('visit.backupPassword.title')"
     :lead="t('visit.backupPassword.lead')"
     :facts="facts"
@@ -97,7 +109,7 @@ function elsewhere(): Promise<void> {
       <NewPasswordFields
         ref="fields"
         :label="t('visit.backupPassword.label')"
-        :hint="guest ? t('visit.backupPassword.hintGuest') : t('visit.backupPassword.hint')"
+        :hint="hint"
         :again="t('visit.account.again')"
       />
       <UiBanner v-if="refusedAgain" tone="info" announce>{{ t("visit.backupPassword.elsewhereRefused") }}</UiBanner>

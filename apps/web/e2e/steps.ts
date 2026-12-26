@@ -152,7 +152,7 @@ export async function skipAlerts(page: Page, m: Messages): Promise<void> {
  * themselves run at this level, where each asks for all it may ask.
  */
 export async function goStrict(page: Page, m: Messages): Promise<void> {
-  await page.goto("/settings");
+  await page.goto("/settings/security");
   const section = page.locator("#key-opening");
   await section.getByLabel(m.keyOpening.strict, { exact: true }).check();
   await section.getByRole("button", { name: m.keyOpening.save }).click();
@@ -222,15 +222,53 @@ export async function chooseInRowMenu(
     .click();
 }
 
-/** Sets the passphrase of an account that has none, from its page: its passkey, which has a PRF, unlocks the key. */
+/** Opens what few people need on the page of the security, folded at its end. */
+export async function openMore(page: Page, m: Messages): Promise<void> {
+  const more = page.getByRole("button", { name: m.security.more });
+  if ((await more.getAttribute("aria-expanded")) !== "true") await more.click();
+}
+
+/** Sets the password of the backups of an account that has none: its passkey, which has a PRF, opens the key. */
 export async function setPassphrase(page: Page, m: Messages, passphrase: string): Promise<void> {
   await page.getByTestId("account-link").click();
-  await page.getByRole("button", { name: m.account.setPassphrase }).click();
-  const window = page.getByRole("dialog", { name: m.keySetup.passphraseTitle });
-  await window.getByLabel(m.keySetup.passphraseLabel).first().fill(passphrase);
-  await window.getByLabel(m.keySetup.confirmLabel).fill(passphrase);
-  await window.getByRole("button", { name: m.account.passphraseSubmit }).click();
-  await expect(page.getByTestId("passphrase-state")).toHaveText(m.account.passphraseSet);
+  await openMore(page, m);
+  await page.getByRole("button", { name: m.security.backupPasswordChoose }).click();
+  const window = page.getByRole("dialog", { name: m.security.backupPasswordTitle });
+  await window.getByLabel(m.security.backupPassword, { exact: true }).fill(passphrase);
+  await window.getByLabel(m.visit.account.again, { exact: true }).fill(passphrase);
+  await window.getByRole("button", { name: m.security.backupPasswordSave }).click();
+  await expect(page.getByTestId("passphrase-state")).toHaveText(m.security.backupPasswordSet);
+}
+
+/** Types a recovery code on the page that gets back in, from the sign-in. Leads to the choice of a new way in. */
+export async function typeRecoveryCode(page: Page, m: Messages, code: string): Promise<void> {
+  await page.goto("/sign-in");
+  await page.getByRole("link", { name: m.signIn.lost }).click();
+  await page.getByRole("link", { name: m.lost.useFile }).click();
+  await page.getByRole("button", { name: m.recover.file.codesOnly }).click();
+  await page.getByLabel(m.recover.file.code, { exact: true }).fill(code);
+  await page.getByRole("button", { name: m.recover.file.submit }).click();
+}
+
+/** Drops the text of a file into the field of that name. */
+export async function giveFile(place: Page | Locator, label: string, text: string): Promise<void> {
+  await place.getByLabel(label, { exact: true }).setInputFiles({
+    name: "pitrus-rescue.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from(text),
+  });
+}
+
+/** Makes a new rescue file from the page of the security, and reads it. */
+export async function newRescueFile(page: Page, m: Messages): Promise<{ name: string; text: string }> {
+  await page.getByRole("button", { name: m.security.newFile }).click();
+  const window = page.getByRole("dialog", { name: m.security.newFileTitle });
+  const file = await downloaded(page, () => window.getByRole("button", { name: m.security.newFileCreate }).click());
+  await expect(window.getByRole("button", { name: m.security.newFileDone })).toBeDisabled();
+  await window.getByLabel(m.rescueFile.confirm).check();
+  await window.getByRole("button", { name: m.security.newFileDone }).click();
+  await expect(window).toBeHidden();
+  return file;
 }
 
 /**

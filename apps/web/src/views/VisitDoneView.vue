@@ -17,7 +17,7 @@ const NEXT: readonly { title: MessageKey; text: MessageKey; icon: IconName; to: 
     title: "visit.done.secondWay",
     text: "visit.done.secondWayText",
     icon: "key",
-    to: { name: "account" },
+    to: { name: "security" },
   },
   {
     title: "visit.done.administrator",

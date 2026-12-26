@@ -155,7 +155,8 @@ export async function proveHolding(
   action: PossessionAction,
   signedFor: Partial<{ action: PossessionAction; accountId: string }> = {},
 ) {
-  const response = await admin.browser.post("/api/keys/master-key/challenge", { action });
+  const [path, body] = action === "recover" ? ["rescue/options", {}] : ["master-key/challenge", { action }];
+  const response = await admin.browser.post(`/api/keys/${path}`, body);
   expectStatus(response, 200, "possession challenge");
   const { challenge, installationId } = (await response.json()) as { challenge: string; installationId: string };
   const message = possessionMessage({

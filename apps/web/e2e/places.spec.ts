@@ -233,7 +233,7 @@ test("renames one from its row, on the platform too, without a passkey", async (
 });
 
 test("shows the internal names while the key of the platform is locked, and the places once it is open", async () => {
-  await open(m.nav.settings);
+  await page.getByTestId("account-link").click();
   const section = page.locator("#key-opening");
   await section.getByLabel(m.keyOpening.strict, { exact: true }).check();
   await section.getByRole("button", { name: m.keyOpening.save }).click();

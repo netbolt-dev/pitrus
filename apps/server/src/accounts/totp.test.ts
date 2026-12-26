@@ -33,8 +33,8 @@ describe("a TOTP code", () => {
   it("is refused once its step, or a later one, was accepted", () => {
     const now = at(1111111111);
     const step = totpStep(now);
-    expect(matchingStep(VECTOR, totpCode(VECTOR, step), now, step)).toBeUndefined();
-    expect(matchingStep(VECTOR, totpCode(VECTOR, step - 1), now, step)).toBeUndefined();
+    expect(matchingStep(VECTOR, totpCode(VECTOR, step), now, step)).toBe("used");
+    expect(matchingStep(VECTOR, totpCode(VECTOR, step - 1), now, step)).toBe("used");
     expect(matchingStep(VECTOR, totpCode(VECTOR, step + 1), now, step)).toBe(step + 1);
   });
 

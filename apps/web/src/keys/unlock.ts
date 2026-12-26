@@ -9,6 +9,7 @@ import {
   type InstallationSecretUsage,
   MislabeledSecretError,
   openSecret,
+  parsePublicKey,
   PrivateKey,
   type PublicKey,
   publicKeyOf,
@@ -95,6 +96,11 @@ export class UnlockedKeys {
 
   get withoutRescueCopy(): SealedKeys["withoutRescueCopy"] {
     return this.#material.withoutRescueCopy;
+  }
+
+  /** The account's public key: the one the opened key answers to, not only the one the server names. */
+  get publicKey(): PublicKey {
+    return parsePublicKey(this.#material.publicKey);
   }
 
   /**
@@ -217,9 +223,13 @@ function refuseMislabeled(failure: unknown): never {
   throw failure instanceof MislabeledSecretError ? new ApiFailure("wrong_secret") : failure;
 }
 
-/** A passkey's answer to the unlock options, without its PRF output, which comes apart. */
-async function askPasskey() {
-  const optionsJSON = await api.unlockOptions();
+/** A passkey's answer to the unlock options, without its PRF output, which comes apart. `only`: the one to answer. */
+async function askPasskey(only?: string) {
+  const options = await api.unlockOptions();
+  const optionsJSON =
+    only === undefined
+      ? options
+      : { ...options, allowCredentials: options.allowCredentials?.filter(({ id }) => id === only) ?? [] };
   const raw = await runPasskey(() => startAuthentication({ optionsJSON, overrideGetOptions: withPrfInput }));
   return takePrfOutput(raw);
 }
@@ -236,6 +246,7 @@ function wipe(gesture: Gesture): void {
 const ASKED_AGAIN = new Set<ErrorCode>([
   "password_refused",
   "totp_refused",
+  "totp_used",
   "sign_in_held",
   "passkey_cancelled",
   "passkey_refused",
@@ -256,6 +267,15 @@ async function answering<T>(
   }
 }
 
+/** A way in that alone may answer: the one just made, tried before another is removed (docs/adr/0057). */
+export type OnlyWay = "password" | { readonly passkey: string };
+
+/** What an answer has to be. `withCode`: the code of the TOTP must come, so a passkey will not do. */
+interface Asked {
+  readonly withCode?: boolean;
+  readonly only?: OnlyWay | undefined;
+}
+
 /**
  * Asks who is there: a passkey at once, for an account with passkeys only; in a window, for one with a password
  * (docs/adr/0057), its password and its code, or a passkey when it has both. A wrong answer is asked again there.
@@ -264,17 +284,17 @@ async function answering<T>(
 async function askPerson<T>(
   send: (answer: ConfirmationAnswer) => Promise<T>,
   subject: ConfirmSubject | undefined,
-  withCode = false,
+  { withCode = false, only }: Asked = {},
 ): Promise<{ given: T; gesture: Gesture }> {
   const byPasskey = async () => {
-    const { answer, prfOutput } = await askPasskey();
+    const { answer, prfOutput } = await askPasskey(typeof only === "object" ? only.passkey : undefined);
     return answering({ prfOutput }, { credential: answer }, send);
   };
   const ways = state.installation?.waysIn;
-  if (ways?.password !== true) {
+  if (ways?.password !== true || typeof only === "object") {
     return byPasskey();
   }
-  const passkey = ways.passkeys > 0 && !(withCode && ways.totp);
+  const passkey = ways.passkeys > 0 && only !== "password" && !(withCode && ways.totp);
   const first = passkey && state.session?.method === "passkey" ? "passkey" : "password";
   let error: ErrorCode | undefined;
   try {
@@ -305,10 +325,10 @@ export interface Confirmation {
 
 /**
  * Asks a passkey of the account to confirm a change: the server checks its answer and gives a token for one change.
- * The PRF output, if any, stays here; the caller wipes it.
+ * The PRF output, if any, stays here; the caller wipes it. `only`: the passkey that has to answer.
  */
-export async function confirmWithPasskey(): Promise<Confirmation> {
-  const { answer, prfOutput } = await askPasskey();
+export async function confirmWithPasskey(only?: string): Promise<Confirmation> {
+  const { answer, prfOutput } = await askPasskey(only);
   try {
     const { confirmation } = await api.confirm({ credential: answer });
     return { confirmation, credentialId: answer.id, prfOutput };
@@ -333,10 +353,10 @@ export async function lightConfirmation(subject?: ConfirmSubject): Promise<strin
 
 /**
  * A token for one change, from a passkey or the password of the account. `withCode`: what changes is the TOTP itself,
- * which only its current code may replace or turn off.
+ * which only its current code may replace or turn off. `only`: the way in that has to answer.
  */
-export async function confirmation(subject?: ConfirmSubject, { withCode = false } = {}): Promise<string> {
-  const { given, gesture } = await askPerson(api.confirm, subject, withCode);
+export async function confirmation(subject?: ConfirmSubject, asked: Asked = {}): Promise<string> {
+  const { given, gesture } = await askPerson(api.confirm, subject, asked);
   wipe(gesture);
   return given.confirmation;
 }
@@ -546,7 +566,9 @@ async function signInWithCode(
     try {
       return await api.passwordSignInCode(code, browserKey);
     } catch (failure) {
-      if (!(failure instanceof ApiFailure && failure.code === "totp_refused")) throw failure;
+      if (!(failure instanceof ApiFailure && (failure.code === "totp_refused" || failure.code === "totp_used"))) {
+        throw failure;
+      }
       error = failure.code;
     }
   }
@@ -616,7 +638,7 @@ export async function resetAccountKey(
       }
       copy = { method: "passphrase", sealed: await seal(text, { passphrase: typed }, copyContext("passphrase")) };
     }
-    await api.resetAccountKey(pair.publicKey, copy, password, confirmed.confirmation);
+    await api.resetAccountKey({ publicKey: pair.publicKey, copy, password }, confirmed.confirmation);
     // The session goes on, bound to no browser: the next unlock has this one remember the new key.
     await forgetVault();
   } finally {

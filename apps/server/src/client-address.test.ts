@@ -59,7 +59,7 @@ async function attemptsClaiming(base: string): Promise<number[]> {
         origin: ORIGIN,
         "x-forwarded-for": `203.0.113.${String(attempt + 1)}`,
       },
-      body: JSON.stringify({ code: "AAAA-BBBB-CCCC-DDDD" }),
+      body: JSON.stringify({ codes: ["AAAA-BBBB-CCCC-DDDD"] }),
     });
     statuses.push(response.status);
   }

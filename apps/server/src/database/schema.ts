@@ -7,6 +7,7 @@
 import { sql } from "drizzle-orm";
 import { blob, index, integer, primaryKey, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 
+import type { Device } from "../accounts/device.js";
 import type { AuditDetails } from "../audit/audit-actions.js";
 
 export const accounts = sqliteTable("accounts", {
@@ -31,6 +32,8 @@ export const passkeys = sqliteTable(
     transports: text("transports", { mode: "json" }).$type<string[]>().notNull(),
     createdAt: text("created_at").notNull(),
     lastUsedAt: text("last_used_at"),
+    /** The kind of device it was made on, for its owner to tell it apart; null when unknown. */
+    device: text("device").$type<Device>(),
   },
   (table) => [index("passkeys_account_id").on(table.accountId)],
 );

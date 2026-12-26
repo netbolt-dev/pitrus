@@ -115,7 +115,7 @@ export const fr: Translation<typeof en> = {
     },
     dialog: {
       title: "Dialogue",
-      rule: "Une décision courte qui bloque le reste ; un geste long a sa propre page. Annuler se place à gauche du bouton principal ; Échap ferme ; le focus revient au bouton qui l'a ouvert.",
+      rule: "Une décision courte qui bloque le reste ; un geste long a sa propre page. Annuler se place à gauche du bouton principal ; Échap ferme ; le focus revient au bouton qui l'a ouvert. Large seulement pour ce qui se lit côte à côte, comme une comparaison.",
     },
     confirmDialog: {
       title: "Confirmation tapée",
@@ -175,7 +175,7 @@ export const fr: Translation<typeof en> = {
     },
     table: {
       title: "Tableau",
-      rule: "On trie par l'en-tête ; la ligne ouvre l'objet ; une action au plus est visible à droite, les autres dans un menu. Afficher plus plutôt que des numéros de page. Dans une carte seulement là où un résumé montre plusieurs tableaux l'un sous l'autre. Une ligne ouvre chaque groupe de lignes ; une ligne peut se déplier sur son détail, dessous sur toute la largeur, et une légende ferme la carte.",
+      rule: "On trie par l'en-tête ; la ligne ouvre l'objet ; une action au plus est visible à droite, les autres dans un menu. Afficher plus plutôt que des numéros de page. Dans une carte seulement là où un résumé montre plusieurs tableaux l'un sous l'autre. Une ligne ouvre chaque groupe de lignes ; une ligne peut se déplier sur son détail, dessous sur toute la largeur, et une légende ferme la carte. Des cellules faites de phrases s'empilent sur téléphone, chacune sous le nom de sa colonne.",
     },
     tabs: {
       title: "Onglets",
@@ -376,6 +376,8 @@ export const fr: Translation<typeof en> = {
     copied: "Réglages enregistrés",
     showToast: "Enregistrer et confirmer",
     openDialog: "Changer la phrase de passe",
+    openWide: "Ouvrir le grand dialogue",
+    wideTitle: "Ce qui les distingue",
     dialogTitle: "Changer la phrase de passe",
     dialogText: "La phrase de passe déverrouille votre clé de compte sur cet appareil.",
     newPassphrase: "Nouvelle phrase de passe",

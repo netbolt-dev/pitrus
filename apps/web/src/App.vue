@@ -60,7 +60,7 @@ interface Section {
   name: SectionName;
   icon: IconName;
 }
-/** The menu: one list. My account opens from the name at its foot, and on a phone ends the second group. */
+/** The menu: one list. The security of one's account opens from the name at its foot, and on a phone after the rest. */
 const SECTION_LIST: Section[] = [
   { name: "overview", icon: "home" },
   { name: "databases", icon: "database" },
@@ -69,14 +69,18 @@ const SECTION_LIST: Section[] = [
   { name: "administrators", icon: "users" },
   { name: "settings", icon: "settings" },
 ];
-/** On a phone, the menu in two groups: what is watched, then what is administered, with My account. */
-const PHONE_GROUPS: Section[][] = [
-  SECTION_LIST.slice(0, 4),
-  [...SECTION_LIST.slice(4), { name: "account", icon: "user" }],
-];
+const SECURITY = { name: "security", icon: "key" } as const;
+type Place = Section | typeof SECURITY;
+const placeName = ({ name }: Place) => (name === "security" ? t("nav.security") : t(SECTIONS[name]));
+/** On a phone, the menu in two groups: what is watched, then what is administered, with the security. */
+const PHONE_GROUPS: Place[][] = [SECTION_LIST.slice(0, 4), [...SECTION_LIST.slice(4), SECURITY]];
 
 /** The section of the page shown, which the menu marks. */
 const section = computed(() => sectionOf(String(route.name)));
+/** Whether the page is one of the security of the account: the name at the foot of the menu leads there. */
+const onSecurity = computed(() => String(route.name).startsWith("security"));
+/** The place the menu of a phone marks, where the security has its own link. */
+const place = computed(() => (onSecurity.value ? "security" : section.value));
 /** Where the page sits: its section, then what the page gives below it; the page itself last, not a link. */
 const trail = computed<NavLink[]>(() => {
   const current = section.value;
@@ -121,9 +125,9 @@ const go = (to: RouteLocationRaw) => () => {
   void router.push(to);
 };
 const commands = computed<Command[]>(() =>
-  [...SECTION_LIST, { name: "account" as const, icon: "user" as const }].map((entry) => ({
+  [...SECTION_LIST, SECURITY].map((entry) => ({
     id: entry.name,
-    label: t(SECTIONS[entry.name]),
+    label: placeName(entry),
     group: t("nav.goTo"),
     run: go({ name: entry.name }),
   })),
@@ -166,11 +170,11 @@ async function leave(): Promise<void> {
             </ul>
           </nav>
           <div class="shell__who">
-            <UiTooltip :text="t('nav.account')">
+            <UiTooltip :text="t('nav.security')">
               <RouterLink
-                :class="['shell__me', { 'shell__me--current': section === 'account' }]"
-                :to="{ name: 'account' }"
-                :aria-current="section === 'account' ? 'page' : undefined"
+                :class="['shell__me', { 'shell__me--current': onSecurity }]"
+                :to="{ name: 'security' }"
+                :aria-current="onSecurity ? 'page' : undefined"
                 data-testid="account-link"
               >
                 <UiAvatar :name="accountName" />
@@ -210,12 +214,12 @@ async function leave(): Promise<void> {
                 <ul v-for="(group, index) in PHONE_GROUPS" :key="index" class="drawer__links">
                   <li v-for="entry in group" :key="entry.name">
                     <RouterLink
-                      :class="['drawer__link', { 'drawer__link--current': section === entry.name }]"
+                      :class="['drawer__link', { 'drawer__link--current': place === entry.name }]"
                       :to="{ name: entry.name }"
-                      :aria-current="section === entry.name ? 'page' : undefined"
+                      :aria-current="place === entry.name ? 'page' : undefined"
                     >
                       <UiIcon :name="entry.icon" :size="20" />
-                      {{ t(SECTIONS[entry.name]) }}
+                      {{ placeName(entry) }}
                     </RouterLink>
                   </li>
                 </ul>

@@ -115,7 +115,7 @@ export const es: Translation<typeof en> = {
     },
     dialog: {
       title: "Diálogo",
-      rule: "Una decisión breve que bloquea el resto; una operación larga tiene su propia página. Cancelar va a la izquierda del botón principal; Esc cierra; el foco vuelve al botón que lo abrió.",
+      rule: "Una decisión breve que bloquea el resto; una operación larga tiene su propia página. Cancelar va a la izquierda del botón principal; Esc cierra; el foco vuelve al botón que lo abrió. Ancho solo para lo que se lee lado a lado, como una comparación.",
     },
     confirmDialog: {
       title: "Confirmación escrita",
@@ -175,7 +175,7 @@ export const es: Translation<typeof en> = {
     },
     table: {
       title: "Tabla",
-      rule: "Se ordena por el encabezado; la fila abre el objeto; como máximo una acción visible a la derecha, las demás en un menú. Mostrar más en lugar de números de página. En una tarjeta solo donde un resumen muestra varias tablas una debajo de otra. Una línea encabeza cada grupo de filas; una fila puede desplegarse sobre su detalle, debajo a todo el ancho, y una leyenda cierra la tarjeta.",
+      rule: "Se ordena por el encabezado; la fila abre el objeto; como máximo una acción visible a la derecha, las demás en un menú. Mostrar más en lugar de números de página. En una tarjeta solo donde un resumen muestra varias tablas una debajo de otra. Una línea encabeza cada grupo de filas; una fila puede desplegarse sobre su detalle, debajo a todo el ancho, y una leyenda cierra la tarjeta. Las celdas hechas de frases se apilan en un teléfono, cada una bajo el nombre de su columna.",
     },
     tabs: {
       title: "Pestañas",
@@ -376,6 +376,8 @@ export const es: Translation<typeof en> = {
     copied: "Ajustes guardados",
     showToast: "Guardar y confirmar",
     openDialog: "Cambiar la frase de contraseña",
+    openWide: "Abrir el diálogo ancho",
+    wideTitle: "En qué se diferencian",
     dialogTitle: "Cambiar la frase de contraseña",
     dialogText: "La frase de contraseña desbloquea su clave de cuenta en este dispositivo.",
     newPassphrase: "Nueva frase de contraseña",

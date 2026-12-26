@@ -237,6 +237,7 @@ test("keeps the same key for another address of the platform, and says what a ch
 
 test("goes to the strict level, where the browser forgets the keys and each gesture asks again", async () => {
   test.setTimeout(90_000);
+  await page.getByTestId("account-link").click();
   const section = page.locator("#key-opening");
   await section.getByLabel(m.keyOpening.strict, { exact: true }).check();
   await expect(page.getByTestId("key-opening-price")).toHaveText(m.keyOpening.strictPrice);
@@ -259,7 +260,7 @@ test("goes to the strict level, where the browser forgets the keys and each gest
 });
 
 test("goes back to the simple level with one passkey, this browser remembering the keys at once", async () => {
-  await open(m.nav.settings);
+  await page.getByTestId("account-link").click();
   const section = page.locator("#key-opening");
   await section.getByLabel(m.keyOpening.simple).check();
   await section.getByLabel(m.keyOpening.oneHour).check();
@@ -279,7 +280,7 @@ test("goes back to the simple level with one passkey, this browser remembering t
   await expect(log).toContainText(m.audit.actions.keyOpeningStrict);
   await expect(log).toContainText(m.audit.actions.keysReopened);
 
-  await open(m.nav.settings);
+  await page.getByTestId("account-link").click();
   await section.getByRole("button", { name: m.keyOpening.lockNow }).click();
   await expect(page.getByRole("heading", { name: m.signIn.title, level: 1 })).toBeVisible();
   expect(await vault()).toEqual([]);

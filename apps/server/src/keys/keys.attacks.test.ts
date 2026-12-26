@@ -411,11 +411,11 @@ describe("a confirmation", () => {
     const lost = newPasskey();
     const [first = "", second = ""] = await setUp(browser, lost);
     await browser.post("/api/sign-out");
-    expect((await browser.post("/api/sign-in/recovery-code", { code: first })).status).toBe(200);
+    expect((await browser.post("/api/sign-in/recovery-code", { codes: [first] })).status).toBe(200);
     expect((await browser.register("/api/account/passkeys", {}, newPasskey())).status).toBe(204);
 
     await browser.post("/api/sign-out");
-    expect((await browser.post("/api/sign-in/recovery-code", { code: second })).status).toBe(200);
+    expect((await browser.post("/api/sign-in/recovery-code", { codes: [second] })).status).toBe(200);
     clock.advance(RECOVERY_GRACE);
     expect(await code(await browser.register("/api/account/passkeys", {}, newPasskey()))).toBe("confirmation_required");
   });
@@ -534,7 +534,7 @@ describe("N4: the grace of a recovery code", () => {
     const lost = newPasskey();
     const [first = ""] = await setUp(browser, lost);
     await browser.post("/api/sign-out");
-    expect((await browser.post("/api/sign-in/recovery-code", { code: first })).status).toBe(200);
+    expect((await browser.post("/api/sign-in/recovery-code", { codes: [first] })).status).toBe(200);
     const found = newPasskey();
     expect((await browser.register("/api/account/passkeys", {}, found)).status).toBe(204);
     const admin = { browser, passkey: found, id: "" };

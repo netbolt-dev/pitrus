@@ -21,6 +21,7 @@ export type ErrorCode =
   | "invalid_recovery_code"
   | "password_refused"
   | "totp_refused"
+  | "totp_used"
   | "sign_in_held"
   | "name_taken"
   | "passkey_not_found"
@@ -151,6 +152,7 @@ const STATUS: Record<ErrorCode, HttpStatus> = {
   invalid_recovery_code: HttpStatus.UNAUTHORIZED,
   password_refused: HttpStatus.UNAUTHORIZED,
   totp_refused: HttpStatus.UNAUTHORIZED,
+  totp_used: HttpStatus.UNAUTHORIZED,
   sign_in_held: HttpStatus.TOO_MANY_REQUESTS,
   name_taken: HttpStatus.CONFLICT,
   passkey_not_found: HttpStatus.NOT_FOUND,

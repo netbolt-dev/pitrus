@@ -113,7 +113,7 @@ export const en = {
     },
     dialog: {
       title: "Dialog",
-      rule: "A short decision that blocks the rest; a long gesture gets its own page. Cancel sits left of the main button; Escape closes; the focus goes back to the button that opened it.",
+      rule: "A short decision that blocks the rest; a long gesture gets its own page. Cancel sits left of the main button; Escape closes; the focus goes back to the button that opened it. Wide only for what is read side by side, such as a comparison.",
     },
     confirmDialog: {
       title: "Typed confirmation",
@@ -173,7 +173,7 @@ export const en = {
     },
     table: {
       title: "Table",
-      rule: "One sorts by the header; the row opens the object; one action at most is visible at the right, the others in a menu. Show more rather than page numbers. In a card only where a summary shows several tables one under the other. A line heads each group of rows; a row may unfold onto its detail, under it at full width, and a legend closes the card.",
+      rule: "One sorts by the header; the row opens the object; one action at most is visible at the right, the others in a menu. Show more rather than page numbers. In a card only where a summary shows several tables one under the other. A line heads each group of rows; a row may unfold onto its detail, under it at full width, and a legend closes the card. Cells that hold sentences stack on a phone, each under the label of its column.",
     },
     tabs: {
       title: "Tabs",
@@ -374,6 +374,8 @@ export const en = {
     copied: "Settings saved",
     showToast: "Save and confirm",
     openDialog: "Change the passphrase",
+    openWide: "Open the wide dialog",
+    wideTitle: "How they differ",
     dialogTitle: "Change the passphrase",
     dialogText: "The passphrase unlocks your account key on this device.",
     newPassphrase: "New passphrase",

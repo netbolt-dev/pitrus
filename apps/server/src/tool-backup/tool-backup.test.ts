@@ -280,7 +280,7 @@ describe("a tool backup", () => {
     clock.advance(minutes(1));
     await service().look();
     expect((await stored()).backups).toHaveLength(1);
-    const signedIn = await post("/api/sign-in/recovery-code", { code: codes[0] });
+    const signedIn = await post("/api/sign-in/recovery-code", { codes: [codes[0]] });
     expect(signedIn.status).toBe(200);
     clock.advance(minutes(1));
     await service().look();

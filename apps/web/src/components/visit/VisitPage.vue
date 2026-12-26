@@ -2,7 +2,8 @@
 // A page of the first visit (docs/adr/0057): the steps above, whether this one has to be done, its title and what it
 // asks; beside it, the plan of the installation with the part this step adds, then the answers to the questions a step
 // raises: what for, when, and what if not. An invited administrator (`guest`) has two steps of their own, and no plan:
-// the installation is made. On a phone, the plan comes before the form, and the answers after it.
+// the installation is made. `journey` is for a way through of its own, such as getting back in: its steps, and no plan
+// either. On a phone, the plan comes before the form, and the answers after it.
 import { computed, nextTick, onMounted, useId, useTemplateRef, watch } from "vue";
 import { useRouter } from "vue-router";
 
@@ -22,6 +23,9 @@ const props = defineProps<{
   kind?: "mandatory" | "optional" | undefined;
   guest?: boolean;
   alertsLeft?: boolean;
+  /** What the side is about, when it does not say why the step is there: its title. */
+  aside?: string;
+  journey?: { readonly label: string; readonly steps: JourneyStep[] } | undefined;
 }>();
 const { t, locale } = useTexts();
 const router = useRouter();
@@ -29,7 +33,10 @@ const narrow = useNarrow();
 const id = useId();
 const heading = useTemplateRef<HTMLHeadingElement>("heading");
 
+const plan = computed(() => !props.guest && props.journey === undefined);
+const label = computed(() => props.journey?.label ?? (props.guest ? t("visit.guestLabel") : t("visit.label")));
 const steps = computed<JourneyStep[]>(() => {
+  if (props.journey !== undefined) return props.journey.steps;
   const mandatory = t("visit.mandatory");
   if (props.guest) {
     return [t("visit.steps.account"), t("visit.steps.recoveryCodes")].map((label) => ({ label, note: mandatory }));
@@ -60,7 +67,7 @@ watch([() => props.title, locale], async ([, language], [, before]) => {
 
 <template>
   <section class="visit" :aria-labelledby="id">
-    <UiJourney :label="guest ? t('visit.guestLabel') : t('visit.label')" :steps="steps" :current="current - 1" />
+    <UiJourney :label="label" :steps="steps" :current="current - 1" />
     <div class="visit__columns">
       <div class="visit__main">
         <header class="visit__head">
@@ -68,16 +75,17 @@ watch([() => props.title, locale], async ([, language], [, before]) => {
           <h1 :id="id" ref="heading" class="visit__title" tabindex="-1">{{ title }}</h1>
           <p class="visit__lead">{{ lead }}</p>
         </header>
-        <div v-if="narrow && !guest" class="visit__where">
+        <div v-if="narrow && plan" class="visit__where">
           <h2 class="visit__fact-title">{{ t("visit.where") }}</h2>
           <InstallationPlan :current="current" :alerts-left="alertsLeft" />
         </div>
         <slot />
       </div>
-      <aside class="visit__aside" :aria-label="t('visit.why')">
-        <InstallationPlan v-if="!narrow && !guest" :current="current" :alerts-left="alertsLeft" class="visit__plan" />
+      <aside class="visit__aside" :aria-label="aside ?? t('visit.why')">
+        <h2 v-if="aside" class="visit__aside-title">{{ aside }}</h2>
+        <InstallationPlan v-if="!narrow && plan" :current="current" :alerts-left="alertsLeft" class="visit__plan" />
         <div v-for="fact in facts" :key="fact.title" class="visit__fact">
-          <h2 class="visit__fact-title">{{ fact.title }}</h2>
+          <component :is="aside ? 'h3' : 'h2'" class="visit__fact-title">{{ fact.title }}</component>
           <p>{{ fact.text }}</p>
         </div>
         <slot name="aside" />
@@ -143,6 +151,11 @@ watch([() => props.title, locale], async ([, language], [, before]) => {
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--surface);
+}
+
+.visit__aside-title {
+  font-size: 16px;
+  line-height: 24px;
 }
 
 .visit__plan {

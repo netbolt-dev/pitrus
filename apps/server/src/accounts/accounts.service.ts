@@ -7,7 +7,7 @@ import type {
   PublicKeyCredentialRequestOptionsJSON,
   RegistrationResponseJSON,
 } from "@simplewebauthn/server";
-import { and, asc, count, eq, gt, isNull, ne } from "drizzle-orm";
+import { and, asc, count, eq, gt, inArray, isNull, ne } from "drizzle-orm";
 
 import { AuditLogService } from "../audit/audit-log.service.js";
 import { CLOCK, later, type Clock } from "../clock.js";
@@ -28,12 +28,13 @@ import {
 } from "../database/schema.js";
 import { ApiError } from "../security/api-error.js";
 import { KeyOpeningPolicy } from "../keys/key-opening-policy.js";
-import { KeysService, type UnlockMaterial } from "../keys/keys.service.js";
+import { type AccountKeyReset, KeysService, type UnlockMaterial } from "../keys/keys.service.js";
 import type { SealedCopy } from "../keys/sealed-forms.js";
 import type { SignedInRequest } from "../security/request.js";
 import { type NewSession, SessionsService, type SessionMethod } from "../security/sessions.service.js";
 import { hashToken, newId, newToken } from "../tokens.js";
 import { CeremoniesService, type Ceremony, type StartedCeremony } from "./ceremonies.service.js";
+import type { Device } from "./device.js";
 import { PasswordAttempts } from "./password-attempts.js";
 import { comparedName, type NewPassword, type PasswordOptions, PasswordsService } from "./passwords.service.js";
 import { hashRecoveryCode, isRecoveryCodeShaped, newRecoveryCode, RECOVERY_CODE_COUNT } from "./recovery-codes.js";
@@ -54,6 +55,13 @@ export interface AccountRef {
 }
 
 export type { StartedCeremony } from "./ceremonies.service.js";
+
+/** A passkey being added to an account, on the kind of device named, with the copy of the account key it opens. */
+interface NewPasskey {
+  readonly credential: RegistrationResponseJSON;
+  readonly sealed?: SealedCopy | undefined;
+  readonly device?: Device | undefined;
+}
 
 /**
  * What a removed administrator could open, so that the screen says what to do next (architecture, section 6): the
@@ -175,13 +183,14 @@ export class AccountsService {
     response: RegistrationResponseJSON,
     ipAddress: string | undefined,
     browserKey?: string,
+    device?: Device,
   ): Promise<OpenedSession> {
     const { ceremony, credential } = await this.finishRegistration(ceremonyToken, "setup", response);
     return this.database.transaction((tx) => {
       this.startInstallation(tx);
       const { accountName, userHandle } = ceremony;
       const account = this.insertAccount(tx, { id: newId(), name: accountName ?? "", userHandle: userHandle ?? "" });
-      this.insertPasskey(tx, account.id, credential);
+      this.insertPasskey(tx, account.id, credential, device);
       return this.openCreated(account, "setup_token", ipAddress, browserKey);
     });
   }
@@ -256,12 +265,13 @@ export class AccountsService {
     response: RegistrationResponseJSON,
     ipAddress: string | undefined,
     browserKey?: string,
+    device?: Device,
   ): Promise<OpenedSession> {
     const { ceremony, credential } = await this.finishRegistration(ceremonyToken, "invitation", response);
     return this.database.transaction((tx) => {
       const { accountName, userHandle } = ceremony;
       const account = this.insertAccount(tx, { id: newId(), name: accountName ?? "", userHandle: userHandle ?? "" });
-      this.insertPasskey(tx, account.id, credential);
+      this.insertPasskey(tx, account.id, credential, device);
       this.useInvitation(tx, ceremony.invitationId, account.id);
       return this.openCreated(account, "invitation", ipAddress, browserKey);
     });
@@ -425,10 +435,11 @@ export class AccountsService {
     }
     const name = ceremony.accountName;
     this.attempts.check(name);
-    if (!this.passwords.acceptCode(account.id, code)) {
+    const refused = this.passwords.refusedCode(account.id, code);
+    if (refused !== undefined) {
       this.attempts.fail(name);
       this.audit.record("sign_in_failed", { account, ipAddress }, { method: "password_totp" });
-      throw new ApiError("totp_refused");
+      throw new ApiError(refused);
     }
     this.ceremonies.take(ceremonyToken, "totp_sign_in");
     this.attempts.clear(name);
@@ -456,24 +467,22 @@ export class AccountsService {
     );
   }
 
-  signInWithRecoveryCode(code: string, ipAddress: string | undefined): OpenedSession {
+  /** Signs in with the first code still valid of those given, a rescue file holding several, and uses up that one alone. */
+  signInWithRecoveryCode(codes: readonly string[], ipAddress: string | undefined): OpenedSession {
     const now = this.clock.now().toISOString();
-    const used = isRecoveryCodeShaped(code)
-      ? this.database
-          .update(recoveryCodes)
-          .set({ usedAt: now })
-          .where(and(eq(recoveryCodes.codeHash, hashRecoveryCode(code)), isNull(recoveryCodes.usedAt)))
-          .returning({ accountId: recoveryCodes.accountId })
-          .get()
-      : undefined;
-    const account =
-      used === undefined
-        ? undefined
-        : this.database
-            .select({ id: accounts.id, name: accounts.name })
-            .from(accounts)
-            .where(eq(accounts.id, used.accountId))
-            .get();
+    const hashes = codes.filter(isRecoveryCodeShaped).map(hashRecoveryCode);
+    const account = this.database.transaction((tx) => {
+      const valid = tx
+        .select({ hash: recoveryCodes.codeHash, id: accounts.id, name: accounts.name })
+        .from(recoveryCodes)
+        .innerJoin(accounts, eq(accounts.id, recoveryCodes.accountId))
+        .where(and(inArray(recoveryCodes.codeHash, hashes), isNull(recoveryCodes.usedAt)))
+        .all();
+      const first = hashes.map((hash) => valid.find((row) => row.hash === hash)).find((row) => row !== undefined);
+      if (first === undefined) return undefined;
+      tx.update(recoveryCodes).set({ usedAt: now }).where(eq(recoveryCodes.codeHash, first.hash)).run();
+      return { id: first.id, name: first.name };
+    });
     if (account === undefined) {
       this.audit.record("sign_in_failed", { account: null, ipAddress }, { method: "recovery_code" });
       throw new ApiError("invalid_recovery_code");
@@ -504,7 +513,14 @@ export class AccountsService {
 
   details(accountId: string): {
     waysIn: WaysIn;
-    passkeys: { id: string; transports: string[]; createdAt: string; lastUsedAt: string | null }[];
+    passkeys: {
+      id: string;
+      transports: string[];
+      createdAt: string;
+      lastUsedAt: string | null;
+      device: Device | null;
+    }[];
+    passwordSince: string | null;
     recoveryCodesLeft: number;
   } {
     const rows = this.database
@@ -513,6 +529,7 @@ export class AccountsService {
         transports: passkeys.transports,
         createdAt: passkeys.createdAt,
         lastUsedAt: passkeys.lastUsedAt,
+        device: passkeys.device,
       })
       .from(passkeys)
       .where(eq(passkeys.accountId, accountId))
@@ -521,6 +538,7 @@ export class AccountsService {
     return {
       waysIn: this.waysIn(accountId),
       passkeys: rows,
+      passwordSince: this.passwords.of(accountId)?.since ?? null,
       recoveryCodesLeft: this.recoveryCodesLeft(accountId),
     };
   }
@@ -620,21 +638,30 @@ export class AccountsService {
     });
   }
 
-  /** Registers one more passkey for the account, and closes its other sessions. */
+  /**
+   * Registers one more passkey for the account, and closes its other sessions. With `sealed`, the copy of the account
+   * key it opens comes along: one confirmation for both (docs/adr/0057).
+   */
   async finishAddPasskey(
     account: AccountRef,
     sessionToken: string,
     ceremonyToken: string | undefined,
-    response: RegistrationResponseJSON,
     ipAddress: string | undefined,
+    { credential: response, sealed, device }: NewPasskey,
   ): Promise<void> {
     const { ceremony, credential } = await this.finishRegistration(ceremonyToken, "passkey", response);
     if (ceremony.accountId !== account.id) {
       throw new ApiError("ceremony_expired");
     }
-    this.insertPasskey(this.database, account.id, credential);
+    this.database.transaction((tx) => {
+      this.insertPasskey(tx, account.id, credential, device);
+      if (sealed !== undefined) this.keys.putPasskeyCopy(tx, account.id, credential.id, sealed);
+    });
     this.sessions.closeOthers(account.id, sessionToken);
     this.audit.record("passkey_added", { account, ipAddress }, {});
+    if (sealed !== undefined) {
+      this.audit.record("unlock_method_added", { account, ipAddress }, { method: "passkey" });
+    }
   }
 
   /**
@@ -701,6 +728,47 @@ export class AccountsService {
       this.audit.record("totp_turned_on", actor, { replaced: before?.totp ?? false });
     }
     return this.keys.renewSessions(account.id);
+  }
+
+  /**
+   * Replaces the account key that nothing opens any more, with the way in that opens the new one (docs/adr/0057): after
+   * every way in is lost, or in the last resort. With a code, the TOTP started for the new password comes along. A
+   * person who came back with a recovery code lost the phone of the former TOTP, perhaps: it goes, unless replaced.
+   */
+  resetAccountKey(
+    account: AccountRef,
+    by: SignedInRequest["confirmedBy"],
+    { code, ...input }: Omit<AccountKeyReset, "withPassword"> & { readonly code?: string | undefined },
+    ceremonyToken: string | undefined,
+    ipAddress: string | undefined,
+  ): NewSession {
+    if (code !== undefined && input.password === undefined) {
+      throw new ApiError("invalid_request");
+    }
+    const before = this.passwords.of(account.id);
+    if (code !== undefined && before !== undefined) this.checkCurrentCode(account, by);
+    const secret = code === undefined ? undefined : this.totpStarted(ceremonyToken, "password", account);
+    const forgotten = secret === undefined && before?.totp === true && by === "recovery_code";
+    const actor = { account, ipAddress };
+    const session = this.keys.resetAccountKey(actor, {
+      ...input,
+      withPassword: (tx) => {
+        if (secret !== undefined) this.passwords.setTotp(tx, account.id, secret, code ?? "");
+        else if (forgotten) this.passwords.removeTotp(account.id, tx);
+      },
+    });
+    this.ceremonies.take(ceremonyToken, "password");
+    if (input.password !== undefined) {
+      this.audit.record(before === undefined ? "password_set" : "password_changed", actor, {});
+    } else if (before !== undefined) {
+      this.audit.record("password_removed", actor, { keptForBackups: false });
+    }
+    if (secret !== undefined) {
+      this.audit.record("totp_turned_on", actor, { replaced: before?.totp ?? false });
+    } else if (forgotten && input.password !== undefined) {
+      this.audit.record("totp_turned_off", actor, {});
+    }
+    return session;
   }
 
   /**
@@ -956,7 +1024,12 @@ export class AccountsService {
     return this.openSession(account, "registration", browserKey);
   }
 
-  private insertPasskey(tx: Transaction | Database, accountId: string, credential: NewCredential): void {
+  private insertPasskey(
+    tx: Transaction | Database,
+    accountId: string,
+    credential: NewCredential,
+    device: Device | undefined,
+  ): void {
     // A credential already registered, to this account or another: an authenticator that answers with a known ID,
     // or a forged answer. Checked here, without yielding before the insert, rather than left to the primary key.
     if (tx.select({ id: passkeys.id }).from(passkeys).where(eq(passkeys.id, credential.id)).get() !== undefined) {
@@ -970,6 +1043,7 @@ export class AccountsService {
         counter: credential.counter,
         transports: credential.transports,
         createdAt: this.clock.now().toISOString(),
+        device: device ?? null,
       })
       .run();
   }

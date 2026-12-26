@@ -1198,7 +1198,7 @@ lines of its configuration file.
 
 French: _compte_. Spanish: _cuenta_.
 
-A person's access to the interface, signed in with a passkey or a recovery code. Accounts are local to an
+A person's access to the interface, through a [way in](#way-in) or a recovery code. Accounts are local to an
 installation; their only role in v1 is administrator.
 
 ### Account key
@@ -1268,14 +1268,15 @@ French: _ouverture des clés_. Spanish: _apertura de las claves_.
 How often Pitrus asks for the keys, a setting of the installation with two levels (ADR 0054). **Simple** (French:
 _Simple_, Spanish: _Simple_): signing in opens the keys, and the browser remembers them for the duration chosen.
 **Strict** (French: _Strict_, Spanish: _Estricto_): the keys close after each gesture, and each gesture asks for the
-passkey.
+passkey, or for the password. The screens do not name the levels: they ask when Pitrus should ask for the sign-in again,
+once, when opening it, or at each restore and each protection.
 
 ### Passkey
 
 French: _passkey_. Spanish: _llave de acceso_.
 
-How a person signs in to the interface (WebAuthn), with recovery codes as the fallback. Its PRF extension also unseals
-the sealed keys.
+A way to sign in to the interface (WebAuthn), the one Pitrus advises. Its PRF extension also unseals the sealed keys. The
+screens name each one after the kind of device it was made on.
 
 ### Passphrase
 
@@ -1283,7 +1284,8 @@ French: _phrase de passe_. Spanish: _frase de contraseña_.
 
 An unlock method: what opens an administrator's account key when their passkey cannot, because the device does not
 support the PRF extension of WebAuthn. At least 12 characters; Pitrus cannot recover it. The passphrase of an account
-that signs in with it is its [password](#password).
+that signs in with it is its [password](#password). The screens call one that does not sign in the password of the
+backups (French: _mot de passe des sauvegardes_, Spanish: _contraseña de las copias de seguridad_).
 
 ### Password
 
@@ -1306,16 +1308,18 @@ sealed copies.
 
 French: _codes de secours_. Spanish: _códigos de recuperación_.
 
-Single-use codes given when an account is created, to sign in without its passkey, for instance after a change of
-domain.
+Single-use codes that sign in when nothing else does, after a loss or a change of domain, then leave fifteen minutes to
+make a new way in. They stand in the [rescue file](#rescue-file); an administrator the backups are not open to yet gets
+a file of codes alone.
 
 ### Rescue file
 
 French: _fichier de secours_. Spanish: _archivo de rescate_.
 
-The file downloaded on the first visit: the recovery codes, to sign in without the passkey, and the master key, to read
-the backups without Pitrus. `age` reads it as it is. Whoever finds it can sign in and read the backups: it is kept off the
-server.
+The file downloaded on the first visit, and made again from the settings: the recovery codes, to sign in once every way in
+is lost, and the master key, to open the backups again, or to read them without Pitrus. `age` reads it as it is. Whoever
+finds it can sign in and read the backups: it is kept off the server. A new file makes the codes of the former one useless,
+not its master key.
 
 ### Rescue copy
 
@@ -1383,6 +1387,14 @@ French: _moyen de déverrouillage_. Spanish: _método de desbloqueo_.
 
 What opens an administrator's account key: a passkey with the PRF extension, or the passphrase. Each has its own sealed
 copy; the last one of an account cannot be removed.
+
+### Way in
+
+French: _moyen d'entrer_. Spanish: _forma de entrar_.
+
+What signs an administrator in: each of their passkeys, and their password, with its TOTP or alone. An account has at least
+one, and its protection is that of the weakest: very strong (a passkey), strong (a password and a TOTP) or weak (a password
+alone).
 
 ## Retention
 

@@ -135,14 +135,14 @@ export class PasswordsService {
   }
 
   /** The password of an account as the screens show it: whether it has one, and whether a code follows it. */
-  of(accountId: string): { readonly comparedName: string; readonly totp: boolean } | undefined {
+  of(accountId: string): { readonly comparedName: string; readonly totp: boolean; readonly since: string } | undefined {
     const row = this.database
-      .select({ comparedName: passwords.comparedName, totp: totpSecrets.accountId })
+      .select({ comparedName: passwords.comparedName, totp: totpSecrets.accountId, since: passwords.createdAt })
       .from(passwords)
       .leftJoin(totpSecrets, eq(totpSecrets.accountId, passwords.accountId))
       .where(eq(passwords.accountId, accountId))
       .get();
-    return row === undefined ? undefined : { comparedName: row.comparedName, totp: row.totp !== null };
+    return row === undefined ? undefined : { ...row, totp: row.totp !== null };
   }
 
   // Confirming with the password (docs/adr/0057), wherever a passkey does.
@@ -178,9 +178,10 @@ export class PasswordsService {
     if (!totp) {
       return "password";
     }
-    if (answer.code === undefined || !this.acceptCode(account.id, answer.code)) {
+    const refused = answer.code === undefined ? "totp_refused" : this.refusedCode(account.id, answer.code);
+    if (refused !== undefined) {
       this.attempts.fail(name);
-      throw new ApiError("totp_refused");
+      throw new ApiError(refused);
     }
     return "password_totp";
   }
@@ -242,7 +243,7 @@ export class PasswordsService {
   /** Keeps a TOTP secret, once a code proves that the person's application holds it: that code serves no more. */
   setTotp(tx: Transaction, accountId: string, secret: string, code: string): void {
     const step = matchingStep(secret, code, this.clock.now(), 0);
-    if (step === undefined) {
+    if (typeof step !== "number") {
       throw new ApiError("totp_refused");
     }
     const values = { secret, lastStep: step, createdAt: this.clock.now().toISOString() };
@@ -253,20 +254,23 @@ export class PasswordsService {
   }
 
   /** Forgets the TOTP of an account: its password then signs in alone. */
-  removeTotp(accountId: string): void {
-    this.database.delete(totpSecrets).where(eq(totpSecrets.accountId, accountId)).run();
+  removeTotp(accountId: string, tx: Transaction | Database = this.database): void {
+    tx.delete(totpSecrets).where(eq(totpSecrets.accountId, accountId)).run();
   }
 
-  /** Whether a code is right and new for this account; a code accepted never is again, nor an earlier one. */
-  acceptCode(accountId: string, code: string): boolean {
+  /**
+   * Uses up a code that is right and new for this account, or says why it is refused: a code accepted never is again,
+   * nor an earlier one.
+   */
+  refusedCode(accountId: string, code: string): "totp_refused" | "totp_used" | undefined {
     return this.database.transaction((tx) => {
       const own = tx.select().from(totpSecrets).where(eq(totpSecrets.accountId, accountId)).get();
       const step = own === undefined ? undefined : matchingStep(own.secret, code, this.clock.now(), own.lastStep);
-      if (step === undefined) {
-        return false;
+      if (typeof step !== "number") {
+        return step === "used" ? "totp_used" : "totp_refused";
       }
       tx.update(totpSecrets).set({ lastStep: step }).where(eq(totpSecrets.accountId, accountId)).run();
-      return true;
+      return undefined;
     });
   }
 }

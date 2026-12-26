@@ -59,19 +59,21 @@ export function totpCode(secret: string, step: number): string {
 
 /**
  * The step whose code this is, among the current one and the one on each side, later than the last one accepted:
- * undefined for a wrong code, and for one already used. Compares the three in any case.
+ * undefined for a wrong code, and `used` for one accepted before, or older than it. Compares the three in any case.
  */
-export function matchingStep(secret: string, code: string, now: Date, lastStep: number): number | undefined {
+export function matchingStep(secret: string, code: string, now: Date, lastStep: number): number | "used" | undefined {
   const given = Buffer.from(code.padEnd(DIGITS).slice(0, DIGITS), "utf8");
   const current = totpStep(now);
   let matched: number | undefined;
+  let used = false;
   for (const step of [current - 1, current, current + 1]) {
     const expected = Buffer.from(totpCode(secret, step), "utf8");
-    if (given.length === expected.length && timingSafeEqual(given, expected) && step > lastStep) {
-      matched ??= step;
+    if (given.length === expected.length && timingSafeEqual(given, expected)) {
+      if (step > lastStep) matched ??= step;
+      else used = true;
     }
   }
-  return matched;
+  return matched ?? (used ? "used" : undefined);
 }
 
 /** The address an application reads in the QR code: the account under the name of Pitrus and of the server. */

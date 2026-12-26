@@ -26,6 +26,7 @@ import {
   type StartedCeremony,
 } from "./accounts.service.js";
 import { CEREMONY_LIFETIME } from "./ceremonies.service.js";
+import { deviceOf } from "./device.js";
 import { PLATFORM_NAME } from "../settings/settings.js";
 import { newPassword, passwordSignature, totpCodeText } from "./passwords.service.js";
 
@@ -70,6 +71,11 @@ function openCreated(
   };
 }
 
+/** The kind of device a passkey is being made on. */
+function device(request: Request) {
+  return deviceOf(request.headers["user-agent"]);
+}
+
 /** The answer to a sign-in: with the server's half of the vault and the sealed keys, for a browser that keeps them. */
 function openSignedIn(response: Response, opened: SignedInSession) {
   return { ...openSession(response, opened), vaultHalf: opened.session.vaultHalf, keys: opened.keys };
@@ -97,11 +103,11 @@ function startChoice<Options>(response: Response, started: StartedCeremony<Optio
 }
 
 /** The choice under way, which stays in the browser until it ends: a TOTP code typed wrong is typed again. */
-function choice(request: Request): string | undefined {
+export function choice(request: Request): string | undefined {
   return cookie(request, CHOICE_COOKIE);
 }
 
-function endChoice(response: Response): void {
+export function endChoice(response: Response): void {
   response.clearCookie(CHOICE_COOKIE, clearedCookieOptions());
 }
 
@@ -146,6 +152,7 @@ export class SetupController {
       input.credential,
       request.ip,
       input.browserKey,
+      device(request),
     );
     return openCreated(response, created, this.confirmations);
   }
@@ -216,6 +223,7 @@ export class InvitationsController {
       input.credential,
       request.ip,
       input.browserKey,
+      device(request),
     );
     return openCreated(response, created, this.confirmations);
   }
@@ -329,6 +337,7 @@ export class SessionController {
     return openSignedIn(response, opened);
   }
 
+  /** Signs in with a recovery code: the browser sends those of a rescue file, and one alone serves (docs/adr/0057). */
   @Post("sign-in/recovery-code")
   @HttpCode(200)
   @Throttle(ATTEMPTS)
@@ -338,8 +347,8 @@ export class SessionController {
     @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
   ) {
-    const { code } = parse(z.object({ code: z.string().max(64) }), body);
-    return openSession(response, this.accounts.signInWithRecoveryCode(code, request.ip));
+    const { codes } = parse(z.strictObject({ codes: z.array(z.string().max(64)).min(1).max(20) }), body);
+    return openSession(response, this.accounts.signInWithRecoveryCode(codes, request.ip));
   }
 
   @Post("sign-out")
@@ -378,13 +387,13 @@ export class AccountController {
     @Req() request: SignedInRequest,
     @Res({ passthrough: true }) response: Response,
   ): Promise<void> {
-    const { credential } = parse(z.object({ credential: registrationResponse }), body);
+    const input = parse(z.object({ credential: registrationResponse, sealed: sealedCopy.optional() }), body);
     await this.accounts.finishAddPasskey(
       request.account,
       request.sessionToken,
       ceremonyToken(request, response),
-      credential,
       request.ip,
+      { ...input, device: device(request) },
     );
   }
 

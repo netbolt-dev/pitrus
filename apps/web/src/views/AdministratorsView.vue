@@ -1,11 +1,13 @@
 <script setup lang="ts">
-// The administrators (architecture, section 6): who can open which key, and the key of each account, compared aloud
-// with its owner then shared in one gesture (docs/adr/0011). Removing one types their name (docs/adr/0035).
+// The administrators (architecture, section 6): how each one signs in and what that protects, since the least protected
+// account is worth the whole installation (docs/adr/0057); who can open the backups, once their account was compared
+// aloud with its owner (docs/adr/0011). Removing one types their name (docs/adr/0035).
 import { computed, onMounted, ref } from "vue";
 import { useRouter } from "vue-router";
 
-import { type AccountRef, api, type ErrorCode, type KeysOverview, type RemovedAccount } from "../api.js";
+import { type AccountRef, api, type ErrorCode, type KeysOverview, type RemovedAccount, type WaysIn } from "../api.js";
 import ErrorMessage from "../components/ErrorMessage.vue";
+import { waysOf, weakestOf, WAYS } from "../components/visit/ways.js";
 import { useTexts } from "../i18n/index.js";
 import {
   type MenuAction,
@@ -23,15 +25,16 @@ import {
   UiTable,
   UiTag,
 } from "../kit/index.js";
+import { backupsClosedTo } from "../keys/closed.js";
 import { fingerprint } from "../keys/fingerprint.js";
 import { shareWith } from "../keys/flows.js";
 import { confirmation } from "../keys/unlock.js";
 import { errorCode } from "../passkeys.js";
 import { refresh, state } from "../session.js";
 
-const { t, date, dateTime, server } = useTexts();
+const { t, date, dateTime, server, locale } = useTexts();
 const router = useRouter();
-const accounts = ref<(AccountRef & { createdAt: string })[]>([]);
+const accounts = ref<Account[]>([]);
 const invitation = ref<{ link: string; expiresAt: string }>();
 const busy = ref(false);
 const error = ref<ErrorCode>();
@@ -48,6 +51,7 @@ const removing = ref<string>();
 const removed = ref<{ name: string; result: RemovedAccount }>();
 
 type Holder = KeysOverview["administrators"][number];
+type Account = AccountRef & { readonly createdAt: string; readonly waysIn: WaysIn };
 
 const platform = computed(() => state.installation?.platform ?? "");
 
@@ -79,7 +83,6 @@ function keyDate(id: string): string {
   return at === null || at === undefined ? "" : dateTime(at);
 }
 
-/** Whether this administrator holds a secret that the other one lacks, and can receive it. */
 /** Whether Pitrus keeps nothing sealed at all: neither the master key nor the platform key. */
 function nothingSealed(): boolean {
   return keys.value?.masterKey?.kept !== true && keys.value?.platformKeySealed !== true;
@@ -151,13 +154,12 @@ async function remove(account: AccountRef, typed: string): Promise<void> {
   }
 }
 
-type Account = AccountRef & { createdAt: string };
 const own = computed(() => state.session?.account.id);
 const columns = computed<TableColumn[]>(() => [
   { key: "name", label: t("administrators.administrator") },
-  { key: "since", label: t("administrators.since") },
-  { key: "unlocks", label: t("administrators.canUnlock") },
-  { key: "key", label: t("administrators.accountKey") },
+  { key: "ways", label: t("administrators.signsIn") },
+  { key: "protection", label: t("administrators.protection") },
+  { key: "backups", label: t("administrators.backups") },
   { key: "actions", label: t("administrators.actions"), hideLabel: true, align: "end" },
 ]);
 /** The accounts made without an account key, others than one's own: an account nobody invited shows that way. */
@@ -166,6 +168,12 @@ const withoutKey = computed(() =>
     ? []
     : accounts.value.filter((account) => account.id !== own.value && !holder(account.id)?.publicKey),
 );
+/** The accounts a password alone opens: whoever finds it holds the whole installation. */
+const weak = computed(() => accounts.value.filter(({ waysIn }) => weakestOf(waysIn) === "password"));
+function waysText(waysIn: WaysIn): string {
+  const names = waysOf(waysIn).map((way) => t(WAYS[way].name));
+  return new Intl.ListFormat(locale.value, { type: "conjunction" }).format(names);
+}
 const verified = computed(() => accounts.value.find((account) => account.id === verifying.value));
 const verifiedName = computed(() => verified.value?.name ?? "");
 const verifiedHolder = computed(() => (verifying.value === undefined ? undefined : holder(verifying.value)));
@@ -220,6 +228,12 @@ async function invite(): Promise<void> {
     <UiBanner v-for="account in withoutKey" :key="account.id" data-testid="account-without-key">
       {{ t("administrators.noKeyWarning", { name: account.name, date: dateTime(account.createdAt) }) }}
     </UiBanner>
+    <UiBanner v-for="account in weak" :key="account.id" class="weak" tone="warn" data-testid="weak-account">
+      {{ account.id === own ? t("administrators.weakOwn") : t("administrators.weak", { name: account.name }) }}
+      <template v-if="account.id === own" #action>
+        <RouterLink :to="{ name: 'security-ways' }">{{ t("security.open") }}</RouterLink>
+      </template>
+    </UiBanner>
     <section v-if="removed" class="removed" role="status" data-testid="removed-administrator">
       <template v-if="removed.result.heldPlatformKey || removed.result.heldMasterKey || removed.result.agents.length">
         <div class="stack-sm">
@@ -259,6 +273,7 @@ async function invite(): Promise<void> {
     </div>
     <UiTable
       v-if="keys"
+      stacked
       :caption="t('administrators.title')"
       :columns="columns"
       :rows="accounts"
@@ -269,25 +284,22 @@ async function invite(): Promise<void> {
       <template #cell-name="{ row }">
         <span class="who">
           <UiAvatar :name="row.name" />
-          <strong>{{ row.name }}</strong>
-          <UiTag v-if="row.id === own" words>{{ t("administrators.you") }}</UiTag>
-        </span>
-      </template>
-      <template #cell-since="{ row }">
-        <span class="muted">{{ date(row.createdAt) }}</span>
-      </template>
-      <template #cell-unlocks="{ row }">
-        <span class="tags">
-          <UiTag v-if="holder(row.id)?.masterKey" words>{{ t("administrators.holdsMasterKey") }}</UiTag>
-          <UiTag v-if="holder(row.id)?.platformKey" words>{{
-            t("administrators.holdsPlatformKey", { platform })
-          }}</UiTag>
-          <span v-if="!holder(row.id)?.masterKey && !holder(row.id)?.platformKey" class="subtle">
-            {{ t("administrators.holdsNothing") }}
+          <span class="who__words">
+            <span class="who__name">
+              <strong>{{ row.name }}</strong>
+              <UiTag v-if="row.id === own" words>{{ t("administrators.you") }}</UiTag>
+            </span>
+            <span class="small muted">{{ t("administrators.createdOn", { date: date(row.createdAt) }) }}</span>
           </span>
         </span>
       </template>
-      <template #cell-key="{ row }">
+      <template #cell-ways="{ row }">{{ waysText(row.waysIn) }}</template>
+      <template #cell-protection="{ row }">
+        <template v-for="way in [weakestOf(row.waysIn)]" :key="way">
+          <strong v-if="way" :class="{ low: WAYS[way].level === 1 }">{{ t(WAYS[way].strength) }}</strong>
+        </template>
+      </template>
+      <template #cell-backups="{ row }">
         <span class="key">
           <UiStatus v-if="!holder(row.id)?.publicKey" tone="none">{{ t("administrators.noAccountKey") }}</UiStatus>
           <template v-else-if="!holder(row.id)?.keyConfirmed && row.id !== own">
@@ -296,7 +308,15 @@ async function invite(): Promise<void> {
             </UiStatus>
             <UiStatus v-else tone="warn">{{ t("administrators.keyCreated") }}</UiStatus>
           </template>
-          <code v-else class="mono">{{ fingerprints[row.id] }}</code>
+          <UiStatus v-else-if="backupsClosedTo(keys, row.id)" tone="none">
+            {{ t("administrators.backupsClosed") }}
+          </UiStatus>
+          <UiStatus v-else tone="ok">
+            {{ keys.masterKey?.kept === false ? t("administrators.backupsWithFile") : t("administrators.backupsOpen") }}
+          </UiStatus>
+          <UiTag v-if="holder(row.id)?.platformKey" words>
+            {{ t("administrators.holdsPlatformKey", { platform }) }}
+          </UiTag>
           <span v-if="shared === row.id" class="subtle small" role="status">{{ t("administrators.shared") }}</span>
           <UiButton v-if="canShareWith(holder(row.id))" size="sm" :disabled="busy" @click="verify(row)">
             {{ holder(row.id)?.keyConfirmed ? t("administrators.share") : t("administrators.verify") }}
@@ -324,6 +344,7 @@ async function invite(): Promise<void> {
     <div v-if="verified && !verifiedHolder?.keyConfirmed" class="stack">
       <p class="fingerprint mono" :data-testid="`fingerprint-${verified.name}`">{{ fingerprints[verified.id] }}</p>
       <UiCheckbox v-model="checked" :label="t('administrators.checkFingerprint', { name: verified.name })" />
+      <p class="small muted">{{ t("administrators.verifyThen", { name: verified.name }) }}</p>
     </div>
     <ErrorMessage :code="error" />
     <template #actions>
@@ -360,6 +381,11 @@ async function invite(): Promise<void> {
 </template>
 
 <style scoped>
+/* Off the line under the title. */
+.weak:first-child {
+  margin-top: 16px;
+}
+
 .removed {
   display: flex;
   flex-direction: column;
@@ -405,12 +431,21 @@ async function invite(): Promise<void> {
 }
 
 .who,
-.tags,
+.who__name,
 .key {
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+}
+
+.who__words {
+  display: flex;
+  flex-direction: column;
+}
+
+.low {
+  color: var(--err);
 }
 
 .fingerprint {

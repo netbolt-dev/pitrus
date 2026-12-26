@@ -188,7 +188,7 @@ const todoDone = computed(() => todo.value.filter((step) => step.done).length);
       <UiBanner v-if="state.session?.method === 'recovery_code'" announce>
         {{ t("overview.recoveryWarning") }}
         <template #action>
-          <RouterLink :to="{ name: 'account' }" class="banner-link">
+          <RouterLink :to="{ name: 'recover-way' }" class="banner-link">
             {{ t("overview.recoveryAction") }}<UiIcon name="chevronRight" :size="14" />
           </RouterLink>
         </template>

@@ -23,6 +23,7 @@ import {
   UiSkeleton,
   UiSpinner,
   UiStatus,
+  UiTable,
   UiTag,
   UiTooltip,
 } from "../kit/index.js";
@@ -40,6 +41,16 @@ const EXACT = "2026-12-20 14:32:00 UTC";
 const ADMINISTRATORS: ChoiceOption[] = ["Ada", "Grace", "Linus"].map((name) => ({ value: name, label: name }));
 
 const dialog = ref(false);
+const wideDialog = ref(false);
+/** Two ways to restore, side by side: sentences, which stack on a phone. */
+const compared = computed(() => [
+  { key: "what", label: t("demo.what") },
+  { key: "nextTo", label: t("demo.nextTo") },
+  { key: "inPlace", label: t("demo.inPlace") },
+]);
+const comparison = computed(() => [
+  { what: t("demo.restore"), nextTo: t("demo.nextToHint"), inPlace: t("demo.inPlaceHint") },
+]);
 const confirming = ref(false);
 const panel = ref(false);
 const sheet = ref(false);
@@ -79,6 +90,18 @@ function confirmed(): void {
           <UiButton variant="ghost" @click="dialog = false">{{ t("demo.cancel") }}</UiButton>
           <UiButton variant="primary" @click="dialog = false">{{ t("demo.save") }}</UiButton>
         </template>
+      </UiDialog>
+      <UiDialog v-model:open="wideDialog" wide :title="t('demo.wideTitle')">
+        <template #trigger>
+          <UiButton>{{ t("demo.openWide") }}</UiButton>
+        </template>
+        <UiTable
+          stacked
+          :caption="t('demo.wideTitle')"
+          :columns="compared"
+          :rows="comparison"
+          :row-key="(row) => row.what"
+        />
       </UiDialog>
     </div>
 

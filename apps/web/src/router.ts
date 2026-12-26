@@ -1,21 +1,29 @@
 import { createRouter, createWebHistory } from "vue-router";
 
-import { missingStep, visitGuard } from "./first-visit.js";
+import { visitGuard } from "./first-visit.js";
 import { refresh, state } from "./session.js";
-import AccountView from "./views/AccountView.vue";
 import AdministratorsView from "./views/AdministratorsView.vue";
 import AgentsView from "./views/AgentsView.vue";
 import AuditLogView from "./views/AuditLogView.vue";
 import DatabasesView from "./views/DatabasesView.vue";
 import InvitationView from "./views/InvitationView.vue";
 import KeySetupView from "./views/KeySetupView.vue";
+import LostView from "./views/LostView.vue";
 import NotFoundView from "./views/NotFoundView.vue";
 import OverviewView from "./views/OverviewView.vue";
+import RecoverDoneView from "./views/RecoverDoneView.vue";
+import RecoverView from "./views/RecoverView.vue";
+import RecoverWayView from "./views/RecoverWayView.vue";
 import RestoreView from "./views/RestoreView.vue";
 import ProcedureScreen from "./views/ProcedureScreen.vue";
 import ProtectView from "./views/ProtectView.vue";
 import RefusedView from "./views/RefusedView.vue";
 import RestoreDatabaseView from "./views/RestoreDatabaseView.vue";
+import SecurityAddView from "./views/SecurityAddView.vue";
+import SecurityPasswordView from "./views/SecurityPasswordView.vue";
+import SecurityTotpView from "./views/SecurityTotpView.vue";
+import SecurityView from "./views/SecurityView.vue";
+import SecurityWaysView from "./views/SecurityWaysView.vue";
 import SettingsView from "./views/SettingsView.vue";
 import SetupAccountView from "./views/SetupAccountView.vue";
 import SetupView from "./views/SetupView.vue";
@@ -50,6 +58,11 @@ export const router = createRouter({
     { path: "/setup/account", name: "setup-account", component: SetupAccountView, meta: { public: true, visit: true } },
     { path: "/setup/restore", name: "restore", component: RestoreView, meta: { public: true } },
     { path: "/sign-in", name: "sign-in", component: SignInView, meta: { public: true } },
+    // Getting back in (docs/adr/0057): open to anyone, up to the file; the rest to whoever signed in with one.
+    { path: "/lost", name: "lost", component: LostView, meta: { public: true, visit: true } },
+    { path: "/recover", name: "recover", component: RecoverView, meta: { public: true, visit: true } },
+    { path: "/recover/way", name: "recover-way", component: RecoverWayView, meta: { visit: true } },
+    { path: "/recover/done", name: "recover-done", component: RecoverDoneView, meta: { visit: true } },
     { path: "/invitation", name: "invitation", component: InvitationView, meta: { public: true, visit: true } },
     { path: "/start-up", name: "refused", component: RefusedView, meta: { public: true } },
     { path: "/databases", name: "databases", component: DatabasesView },
@@ -60,8 +73,14 @@ export const router = createRouter({
     { path: "/agents", name: "agents", component: AgentsView },
     { path: "/administrators", name: "administrators", component: AdministratorsView },
     { path: "/audit-log", name: "audit-log", component: AuditLogView },
-    { path: "/account", name: "account", component: AccountView },
     { path: "/settings", name: "settings", component: SettingsView },
+    { path: "/settings/security", name: "security", component: SecurityView },
+    { path: "/settings/security/ways", name: "security-ways", component: SecurityWaysView },
+    { path: "/settings/security/ways/add", name: "security-add", component: SecurityAddView },
+    { path: "/settings/security/password", name: "security-password", component: SecurityPasswordView },
+    { path: "/settings/security/totp", name: "security-totp", component: SecurityTotpView },
+    // Where these settings were before they were called the security.
+    { path: "/account", redirect: { name: "security" } },
     { path: "/keys/setup", name: "key-setup", component: KeySetupView, meta: { visit: true } },
     { path: "/visit", name: "visit", component: VisitView, meta: { visit: true } },
     { path: "/visit/storage", name: "visit-storage", component: VisitStorageView, meta: { visit: true } },
@@ -112,13 +131,13 @@ router.beforeEach(async (to) => {
   if (state.session === undefined) {
     return { name: "sign-in" };
   }
+  // Whoever signed in with a recovery code makes a new way in there, whatever the installation still lacks; for anyone
+  // else, the page has nothing to give.
+  if (to.name === "recover-way") {
+    return state.session.method === "recovery_code" ? true : { name: "security" };
+  }
   const installation = state.installation;
   if (installation === undefined) {
-    return true;
-  }
-  // Whoever signed in with a recovery code makes a new way in first: their account page is open to them, whatever is
-  // missing, for the short while the server lets them do so without a confirmation.
-  if (state.session.method === "recovery_code" && to.name === "account" && missingStep(installation) !== undefined) {
     return true;
   }
   // The first visit goes on until everything a backup needs is in place (first-visit.ts).

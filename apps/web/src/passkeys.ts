@@ -17,6 +17,9 @@ function failure(error: unknown): ApiFailure {
   if (error instanceof MasterKeyRefused) {
     return new ApiFailure(error.reason);
   }
+  if (error instanceof WebAuthnError && error.code === "ERROR_AUTHENTICATOR_PREVIOUSLY_REGISTERED") {
+    return new ApiFailure("passkey_exists");
+  }
   if (error instanceof WebAuthnError || (error instanceof Error && error.name === "NotAllowedError")) {
     return new ApiFailure("passkey_cancelled");
   }

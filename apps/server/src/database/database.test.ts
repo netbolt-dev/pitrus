@@ -58,7 +58,9 @@ describe("the database", () => {
     before.close();
 
     const after = openDatabase(file);
-    expect(all(after.$client)).toEqual(kept);
+    // Where a passkey was made is noted since the lost access (docs/adr/0057): unknown for those made before.
+    const [accounts, passkeys = [], sessions] = kept;
+    expect(all(after.$client)).toEqual([accounts, passkeys.map((row) => ({ ...row, device: null })), sessions]);
     // Two accounts of the same name stay: only a password asks for a name of its own.
     expect(after.$client.prepare("SELECT count(*) AS count FROM passwords").get()).toEqual({ count: 0 });
     expect(after.$client.prepare("SELECT installation_id, name_secret FROM installation").get()).toEqual({

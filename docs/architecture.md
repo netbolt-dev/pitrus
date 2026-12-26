@@ -1094,7 +1094,8 @@ The tool can read all the data of the databases and replace it: it is treated as
   which returns a single-use token valid five minutes for this session. The only exception: setting a new way to sign in
   within the 15 minutes after a sign-in by recovery code. An
   account key created or replaced stays "to be confirmed": nobody else seals a secret to it until an administrator has
-  checked its fingerprint with its owner, by voice or in person, and vouches for it by sharing a secret with it. When
+  checked its fingerprint with its owner, by voice or in person, and vouches for it by sharing a secret with it, or
+  until its owner proves with the rescue file that they hold the master key. When
   Pitrus keeps the master key, only an administrator who holds it can vouch; otherwise, one who holds the sealed
   platform API key, or, when nothing is sealed, one whose own key is confirmed. A new administrator, and a new or
   replaced key, show on every page of the other administrators until then. A sealed copy can never be overwritten, nor
@@ -1121,8 +1122,7 @@ The tool can read all the data of the databases and replace it: it is treated as
     how; whoever controls the server of the interface takes the keys at the next visit of a page rather than at the next
     gesture.
 - **The way to sign in, at each person's choice** ([ADR 0057](adr/0057-let-each-person-choose-how-they-sign-in.md),
-  decided on 2026-12-26, **being built**: the first visit and an invitation offer the three ways; the sign-in page, the
-  settings and the return with the rescue file follow):
+  decided on 2026-12-26): on the first visit, on an invitation, at the sign-in and on the security page of the settings:
   - A passkey, advised; a password and a TOTP code; or a password alone, shown as weak. Each administrator chooses for
     their own account, whose protection is that of its weakest way in. An account keeps at least one.
   - The password is the passphrase of the account: it signs in and opens the keys. It never leaves the browser, which
@@ -1140,8 +1140,22 @@ The tool can read all the data of the databases and replace it: it is treated as
     password that no longer signs in stays the passphrase of the keys when nothing else opens them.
   - Attempts are limited per name as well as per address, sign-ins and confirmations together: after five failures in a row, a wait of 30 seconds that doubles up to 15 minutes, which only a complete sign-in
     clears. A name the server does not know gets the same answers as the others, waits included.
-  - The rescue file gives back everything but the platform API key, thanks to the copy of each agent's signing key
-    sealed to the master key (below, already built).
+  - A way in is added or replaced from the settings, which say what it changes for the protection of the account. The one
+    it replaces goes only once the new one has answered a confirmation alone. A passkey added by someone signed in comes
+    with its sealed copy of the account key, in one request and one confirmation.
+  - The list of administrators shows the ways in of each account, its protection, and whether the backups are open to it;
+    an account with a password alone is pointed out there, since each one can do everything.
+- **Losing every way in** (ADR 0057): the person gives the rescue file to the page. Its codes alone go to the server,
+  which uses up the first still valid and opens a session; its master key stays in the memory of the browser.
+  - For 15 minutes, a new way in needs no confirmation. With the file, the account always gets a new account key: the
+    browser makes it, opens with the master key what the server keeps for it (the agents' rescue copies), seals to the
+    new key the master key and each agent's signing key, and proves that it holds the master key, which confirms the new
+    key. The password of the former key goes with it, and its TOTP; a former passkey still signs in and opens nothing,
+    and the last page offers to remove it.
+  - The platform API key does not come back: it is not in the file, and the last page asks for another one.
+  - With a code alone, the new account key is not confirmed: the backups stay closed to the account until another
+    administrator shares them, or until the file is given on the security page. If a password of the backups is still
+    known, the account key stays and that password opens it.
 - **An administrator's departure**: another administrator removes their account, with a confirmation and the account's
   name typed; the last administrator is never removed. The removal deletes their sealed copies and passkeys, closes
   their sessions and is recorded in the audit log. What they could see stays seen, and the screen then says what to do:
@@ -1183,7 +1197,7 @@ The tool can read all the data of the databases and replace it: it is treated as
   the tests, which the catalog template never sets either.
 - **Secrets never in a log**, neither in those of the containers nor in the audit log (keys, passwords, presigned URLs,
   webhook addresses).
-- **Interface**: sign-in by passkey only, over HTTPS (section 9.1), and documentation that recommends not exposing it to
+- **Interface**: sign-in by passkey or by password, at each person's choice, over HTTPS only (section 9.1), and documentation that recommends not exposing it to
   the Internet (Cloudflare Access, or a VPN that serves it on a domain over HTTPS, or an equivalent). Nothing requires
   it to be exposed: the agents do not connect to it. It can even be turned off when not in use (a documented option):
   backups run without it, and the agent's heartbeat (section 3.6) replaces its monitoring.
@@ -1362,7 +1376,7 @@ The tool can read all the data of the databases and replace it: it is treated as
   the master key and the bucket ([Recover the tool](guides/recover-the-tool.md),
   [ADR 0032](adr/0032-back-up-the-tool-data-signed-by-a-certified-interface-key.md)). What does not come back as it
   was: the sessions, all closed; the passkeys, bound to the address of the interface, which no longer work at another
-  address (recovery code, a new passkey within fifteen minutes, then the passphrase); what changed after the tool
+  address (the rescue file, then a new way in; a password still signs in); what changed after the tool
   backup, including an agent installed since, which the registry does not know: delete its service in Dokploy and
   protect its databases again, which installs a new agent; the procedures under way in the tool backup come back
   interrupted, to resume or to clean up
@@ -1538,8 +1552,9 @@ The tool can read all the data of the databases and replace it: it is treated as
     accessible); Headless UI (about ten components, without tooltip, toast or date field); Ark UI (one interface for
     three frameworks, useless here, downloaded sixty times less); the already styled libraries (PrimeVue, Vuetify, Nuxt
     UI), whose look would have to be undone.
-- **Sign-in to the interface** ([ADR 0004](adr/0004-sign-in-with-passkeys-only.md)): local accounts, sign-in by
-  passkey only, with recovery codes given when the account is created; no password to sign in. The passkey also
+- **Sign-in to the interface** ([ADR 0004](adr/0004-sign-in-with-passkeys-only.md), then
+  [ADR 0057](adr/0057-let-each-person-choose-how-they-sign-in.md)): local accounts, each signing in by a passkey,
+  advised, by a password and a TOTP code, or by a password alone, with recovery codes in the rescue file. The way in also
   unlocks the sealed keys (section 6).
   - HTTPS required, on a domain or on localhost: WebAuthn works only in a secure context and refuses an IP address (W3C
     WebAuthn level 3, sections 4 and 5.1.3), and the domain Dokploy generates for a template (`sslip.io` in v0.31.12)
@@ -1571,10 +1586,9 @@ The tool can read all the data of the databases and replace it: it is treated as
     client with the address it sees. A service that joins `dokploy-network` can take the alias `dokploy-traefik` and
     pass for the proxy: Pitrus trusts whoever can deploy on its Dokploy, and that false proxy changes only the address
     of its own requests, which opens nothing.
-  - Set aside at first: a password with a second factor (a TOTP code can be phished, and passwords must be stored and
-    reset). Taken up again on 2026-12-26 ([ADR 0057](adr/0057-let-each-person-choose-how-they-sign-in.md), not built
-    yet): each account chooses between a passkey, advised, a password with a TOTP code, and a password alone. The server
-    stores no password and resets none. Set aside then: a code by email, which asks for a mail server first.
+  - Set aside at first, then taken up again on 2026-12-26: a password, with or without a second factor. A TOTP code can
+    be phished, which the screens say; the server stores no password and resets none. Still set aside: a code by email,
+    which asks for a mail server first.
   - Set aside: sign-in through an OpenID Connect provider, to look at again after v1.
 - **Stream encryption** (section 4.6, [ADR 0002](adr/0002-encrypt-streams-with-the-age-library.md)): the
   `age-encryption` library encrypts and decrypts everywhere, in the agent, the jobs and the interface, as streams and
@@ -1623,7 +1637,7 @@ The tool can read all the data of the databases and replace it: it is treated as
   administrator, sealed by passkey (PRF and HKDF) or by passphrase (Argon2id, 12 characters at least), to which the
   master key and the Dokploy key are encrypted; the master key file in the format of `age-keygen`; the Dokploy key
   handed to the server for 15 minutes at most, in memory only; the storage and alert secrets written only through the
-  API; alerts by webhook (Discord, Slack, JSON), without email in v1; a fresh confirmation by passkey for any change
+  API; alerts by webhook (Discord, Slack, JSON), without email in v1; a fresh confirmation, by passkey or by password, for any change
   of the keys or of a setting that carries a secret, account keys to confirm by their fingerprint, and sealed copies
   bound to their context (section 6).
 - **Tool backup** ([ADR 0032](adr/0032-back-up-the-tool-data-signed-by-a-certified-interface-key.md)): the whole tool

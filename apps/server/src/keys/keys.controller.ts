@@ -4,7 +4,14 @@ import { Throttle } from "@nestjs/throttler";
 import type { Response } from "express";
 import { z } from "zod";
 
-import { ATTEMPTS, ceremonyToken, giveSession, startCeremony } from "../accounts/accounts.controller.js";
+import {
+  ATTEMPTS,
+  ceremonyToken,
+  choice,
+  endChoice,
+  giveSession,
+  startCeremony,
+} from "../accounts/accounts.controller.js";
 import { AccountsService } from "../accounts/accounts.service.js";
 import { newPassword, passwordSignature, PasswordsService, totpCodeText } from "../accounts/passwords.service.js";
 import { AuditLogService } from "../audit/audit-log.service.js";
@@ -46,6 +53,8 @@ const newCopy: z.ZodType<NewCopy> = z.discriminatedUnion("method", [
 
 const publicKey = z.string().min(1).max(4096);
 
+const signingKeysByAgent = z.record(z.string().min(1).max(64), sealedSecret);
+
 const possessionProof = z.strictObject({
   challenge: z
     .string()
@@ -55,6 +64,13 @@ const possessionProof = z.strictObject({
     .string()
     .length(86)
     .regex(/^[A-Za-z0-9_-]+$/u),
+});
+
+/** What the rescue file gives back to the account, sealed to its key. */
+const rescue = z.strictObject({
+  proof: possessionProof,
+  masterKey: sealedSecret.optional(),
+  signingKeys: signingKeysByAgent,
 });
 
 /** What a person confirms with: the answer of a passkey, or of the password with the code of an account that has one. */
@@ -116,6 +132,7 @@ export class KeysController {
     @Inject(SessionsService) private readonly sessions: SessionsService,
     @Inject(KeyOpeningPolicy) private readonly keyOpening: KeyOpeningPolicy,
     @Inject(PasswordsService) private readonly passwords: PasswordsService,
+    @Inject(AccountsService) private readonly accounts: AccountsService,
   ) {}
 
   /** Checks the gesture of a person who confirms: what they used, and their passkey if it was one. */
@@ -147,16 +164,49 @@ export class KeysController {
     this.keys.createAccountKey(actor(request), input.publicKey, input.copy);
   }
 
+  /**
+   * Replaces the account key that nothing opens any more: by whoever has just come back with a recovery code, or in the
+   * last resort. What the rescue file opens comes with it, or later ({@link rescue}).
+   */
   @Post("account-key/reset")
-  @Confirmed()
+  @Confirmed({ unlessRecovering: true })
   @HttpCode(204)
   resetAccountKey(
     @Body() body: unknown,
     @Req() request: SignedInRequest,
     @Res({ passthrough: true }) response: Response,
   ): void {
-    const input = parse(z.strictObject({ publicKey, copy: newCopy, password: newPassword.optional() }), body);
-    giveSession(response, this.keys.resetAccountKey(actor(request), input.publicKey, input.copy, input.password));
+    const input = parse(
+      z.strictObject({
+        publicKey,
+        copy: newCopy,
+        password: newPassword.optional(),
+        code: totpCodeText.optional(),
+        rescue: rescue.optional(),
+      }),
+      body,
+    );
+    const { account, confirmedBy, ip } = request;
+    const session = this.accounts.resetAccountKey(account, confirmedBy, input, choice(request), ip);
+    endChoice(response);
+    giveSession(response, session);
+  }
+
+  /** The copies the master key of a rescue file opens, in the browser, and the challenge that proves it is held. */
+  @Post("rescue/options")
+  @WithoutConfirmation("gives a challenge, and copies that only the master key of the rescue file opens")
+  @HttpCode(200)
+  @Throttle(ATTEMPTS)
+  rescueOptions(@Req() request: SignedInRequest) {
+    return this.keys.rescueOptions(actor(request));
+  }
+
+  /** Gives the account what the rescue file opens, without replacing its key. */
+  @Post("rescue")
+  @Confirmed()
+  @HttpCode(204)
+  rescue(@Body() body: unknown, @Req() request: SignedInRequest): void {
+    this.keys.rescue(actor(request), parse(rescue, body));
   }
 
   @Post("unlock-methods")
@@ -331,7 +381,7 @@ export class KeysController {
         confirmKey: z.boolean(),
         masterKey: sealedSecret.optional(),
         platformKey: sealedSecret.optional(),
-        signingKeys: z.record(z.string().min(1).max(64), sealedSecret).optional(),
+        signingKeys: signingKeysByAgent.optional(),
       }),
       body,
     );

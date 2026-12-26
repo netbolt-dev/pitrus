@@ -3,6 +3,7 @@ import { computed, reactive } from "vue";
 import { api, ApiFailure, type Installation, type Session, type Status } from "./api.js";
 import { endVisit } from "./first-visit.js";
 import { forgetVault, setBound, vaultState } from "./keys/browser-vault.js";
+import { endRecovery } from "./keys/recovered.js";
 import { manualDraft } from "./procedures/manual-draft.js";
 
 /**
@@ -55,7 +56,10 @@ export async function refresh(): Promise<void> {
     manualDraft.value = undefined;
     draftOwner = state.session?.account.id;
   }
-  if (state.session === undefined) endVisit();
+  if (state.session === undefined) {
+    endVisit();
+    endRecovery();
+  }
   state.installation = state.session === undefined ? undefined : await api.installation();
   const remembered = state.installation?.remembered === true;
   setBound(remembered);

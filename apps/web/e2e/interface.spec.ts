@@ -11,9 +11,11 @@ import {
   downloaded,
   finishRescueFile,
   goStrict,
+  newRescueFile,
   saveVisitPlatform,
   saveVisitStorage,
   skipAlerts,
+  typeRecoveryCode,
 } from "./steps.ts";
 
 // The first account, signing in and out, recovery codes, invitations and the audit log, in a real browser with a
@@ -156,25 +158,23 @@ test("refuses a passkey that Pitrus does not know", async ({ browser }) => {
 
 test("refuses a wrong recovery code, and signs in with a recovery code only once", async () => {
   const [code = ""] = recoveryCodes;
-  const field = page.getByLabel(m.signIn.recoveryLabel);
-  const submit = page.getByRole("button", { name: m.signIn.recoverySubmit });
+  await typeRecoveryCode(page, m, "AAAA-BBBB-CCCC-DDDD");
+  await expect(page.getByLabel(m.recover.file.code, { exact: true })).toHaveAccessibleDescription(
+    new RegExp(m.errors.invalid_recovery_code.slice(0, 20), "u"),
+  );
 
-  await page.getByRole("button", { name: m.signIn.recoveryOpen }).click();
-  await field.fill("AAAA-BBBB-CCCC-DDDD");
-  await submit.click();
-  await expect(page.getByText(m.errors.invalid_recovery_code)).toBeVisible();
-
-  await field.fill(code.toLowerCase());
-  await submit.click();
-  await expect(page.getByRole("heading", { name: m.overview.title })).toBeVisible();
+  await page.getByLabel(m.recover.file.code, { exact: true }).fill(code.toLowerCase());
+  await page.getByRole("button", { name: m.recover.file.submit }).click();
+  await expect(page.getByRole("heading", { name: m.recover.way.title })).toBeVisible();
+  // Whoever goes on without a new way in is reminded of it.
+  await page.goto("/");
   await expect(page.getByRole("status").filter({ hasText: m.overview.recoveryWarning })).toBeVisible();
   await signOut();
 
-  await page.getByRole("button", { name: m.signIn.recoveryOpen }).click();
-  await field.fill(code);
-  await submit.click();
+  await typeRecoveryCode(page, m, code);
   await expect(page.getByText(m.errors.invalid_recovery_code)).toBeVisible();
 
+  await page.goto("/sign-in");
   await page.getByRole("button", { name: m.signIn.passkey }).click();
   await expect(page.getByRole("heading", { name: m.overview.title })).toBeVisible();
 });
@@ -313,42 +313,45 @@ test("creates one invitation per click, even when one is already shown", async (
   expect(created).toBe(2);
 });
 
-test("after losing the passkey, signs in with a recovery code, which closes the other sessions", async ({
+test("after losing the passkey, a recovery code makes a new way in, and closes the other sessions", async ({
   browser,
 }) => {
   await device.forgetPasskeys();
   await signOut();
   await page.getByRole("button", { name: m.signIn.passkey }).click();
   await expect(page.getByRole("alert")).toHaveText(m.errors.passkey_cancelled);
+  await expect(page.getByText(m.signIn.passkeyElsewhere)).toBeVisible();
 
   // Another browser, signed in to the same account.
   const otherContext = await browser.newContext(contextOptions());
   const other = await otherContext.newPage();
-  await other.goto("/sign-in");
-  await other.getByRole("button", { name: m.signIn.recoveryOpen }).click();
-  await other.getByLabel(m.signIn.recoveryLabel).fill(recoveryCodes[3] ?? "");
-  await other.getByRole("button", { name: m.signIn.recoverySubmit }).click();
-  await expect(other.getByRole("heading", { name: m.overview.title })).toBeVisible();
+  await typeRecoveryCode(other, m, recoveryCodes[3] ?? "");
+  await expect(other.getByRole("heading", { name: m.recover.way.title })).toBeVisible();
 
-  await page.getByRole("button", { name: m.signIn.recoveryOpen }).click();
-  await page.getByLabel(m.signIn.recoveryLabel).fill(recoveryCodes[1] ?? "");
-  await page.getByRole("button", { name: m.signIn.recoverySubmit }).click();
-  await expect(page.getByRole("status").filter({ hasText: m.overview.recoveryWarning })).toBeVisible();
+  await typeRecoveryCode(page, m, recoveryCodes[1] ?? "");
+  await expect(page.getByRole("heading", { name: m.recover.way.title })).toBeVisible();
   await other.reload();
   await expect(other.getByRole("heading", { name: m.signIn.title, level: 1 })).toBeVisible();
   // The session of the other browser was closed: its sign-in page says so.
   await expect(other.getByTestId("session-ended")).toHaveText(m.errors.session_ended);
   await otherContext.close();
 
-  await page.getByRole("link", { name: m.overview.recoveryAction }).click();
-  await expect(page.getByRole("heading", { name: m.account.title })).toBeVisible();
-  await expect(page.getByTestId("passkeys").getByRole("listitem")).toHaveCount(1);
-  await expect(page.getByText(format(m.account.recoveryLeft, { count: "7" }))).toBeVisible();
+  // A code alone: the backups stay closed, and the page says so before and after.
+  await expect(page.getByText(m.recover.way.backupsClosed)).toBeVisible();
+  await expectAccessible(page);
+  await page.getByRole("button", { name: m.visit.account.createPasskey }).click();
+  await expect(page.getByRole("heading", { name: m.recover.done.title })).toBeVisible();
+  await expect(page.getByText(m.recover.done.leadClosed)).toBeVisible();
+  await expect(page.getByRole("heading", { name: m.recover.done.openBackups })).toBeVisible();
+  await expect(page.getByTestId("former-way")).toHaveCount(1);
   await expectAccessible(page);
 
-  await page.getByRole("button", { name: m.account.addPasskey }).click();
-  await expect(page.getByText(m.account.passkeyAdded)).toBeVisible();
-  await expect(page.getByTestId("passkeys").getByRole("listitem")).toHaveCount(2);
+  // The former passkey is still among the ways in, until its owner removes it.
+  await page.goto("/settings/security");
+  await expect(page.getByText(format(m.security.codesLeft, { count: "7" }))).toBeVisible();
+  await expect(page.getByRole("heading", { name: m.security.openWithFile })).toBeVisible();
+  await page.getByTestId("change-ways").click();
+  await expect(page.getByTestId("passkey")).toHaveCount(2);
 
   await signOut();
   await page.getByRole("button", { name: m.signIn.passkey }).click();
@@ -356,25 +359,23 @@ test("after losing the passkey, signs in with a recovery code, which closes the 
   await expect(page.getByText(m.overview.recoveryWarning)).toBeHidden();
 });
 
-test("replaces the recovery codes, after which the previous ones stop working", async () => {
+test("makes a new file, after which the codes of the previous one stop working", async () => {
   await page.getByTestId("account-link").click();
-  await page.getByRole("button", { name: m.account.replaceRecovery }).click();
-  await expect(page.getByTestId("recovery-codes").locator("code")).toHaveCount(10);
-  const replaced = await page.getByTestId("recovery-codes").locator("code").allTextContents();
+  // The backups are closed to this account: the file holds its codes alone.
+  const { name, text } = await newRescueFile(page, m);
+  expect(name).toBe("pitrus-recovery-codes.txt");
+  const replaced = codesOf(text);
   expect(replaced).toHaveLength(10);
-  await page.getByLabel(m.recoveryCodes.confirm).check();
-  await page.getByRole("button", { name: m.account.newCodesDone }).click();
-  await expect(page.getByText(format(m.account.recoveryLeft, { count: "10" }))).toBeVisible();
-  await expect(page.getByText(m.account.recoveryReplaced)).toBeVisible();
+  await expect(page.getByText(format(m.security.codesLeft, { count: "10" }))).toBeVisible();
+  await expect(page.getByText(m.security.newFileMade)).toBeVisible();
 
   await signOut();
-  await page.getByRole("button", { name: m.signIn.recoveryOpen }).click();
-  await page.getByLabel(m.signIn.recoveryLabel).fill(recoveryCodes[2] ?? "");
-  await page.getByRole("button", { name: m.signIn.recoverySubmit }).click();
+  await typeRecoveryCode(page, m, recoveryCodes[2] ?? "");
   await expect(page.getByText(m.errors.invalid_recovery_code)).toBeVisible();
+  await page.goto("/sign-in");
   await page.getByRole("button", { name: m.signIn.passkey }).click();
   await page.getByTestId("account-link").click();
-  await expect(page.getByRole("heading", { name: m.account.title })).toBeVisible();
+  await expect(page.getByRole("heading", { name: m.security.title, level: 1 })).toBeVisible();
   recoveryCodes = [...recoveryCodes, ...replaced];
 });
 
@@ -392,16 +393,16 @@ test("switches the language from the header, and keeps the choice", async () => 
     "true",
   );
   await page.getByRole("menuitemradio", { name: french ? m.language.en : m.language.fr }).click();
-  await expect(page.getByRole("heading", { name: other.account.title })).toBeVisible();
+  await expect(page.getByRole("heading", { name: other.security.title, level: 1 })).toBeVisible();
   await page.reload();
-  await expect(page.getByRole("heading", { name: other.account.title })).toBeVisible();
+  await expect(page.getByRole("heading", { name: other.security.title, level: 1 })).toBeVisible();
   await page
     .getByRole("button", {
       name: format(other.kit.labelValue, { label: other.language.label, value: other.language[french ? "en" : "fr"] }),
     })
     .click();
   await page.getByRole("menuitemradio", { name: french ? m.language.fr : m.language.en }).click();
-  await expect(page.getByRole("heading", { name: m.account.title })).toBeVisible();
+  await expect(page.getByRole("heading", { name: m.security.title, level: 1 })).toBeVisible();
 });
 
 test("serves the notices of the software it bundles", async () => {

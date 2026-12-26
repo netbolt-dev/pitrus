@@ -8,26 +8,21 @@ import { computed, ref, shallowRef, useTemplateRef } from "vue";
 
 import type { ErrorCode, PasswordSetup } from "../../api.js";
 import { useTexts } from "../../i18n/index.js";
-import {
-  type FieldApi,
-  type RadioOption,
-  UiButton,
-  UiCopyValue,
-  UiQrCode,
-  UiRadioGroup,
-  UiTextField,
-} from "../../kit/index.js";
+import { UiButton, UiRadioGroup, UiTextField } from "../../kit/index.js";
 import { createAccount, createAccountWithPassword, type NewAccount } from "../../keys/flows.js";
 import { errorCode } from "../../passkeys.js";
 import { refresh, state } from "../../session.js";
 import ErrorMessage from "../ErrorMessage.vue";
-import type { NewPasswordFieldsApi } from "../exposed.js";
+import { isCodeError } from "../code-error.js";
+import type { NewPasswordFieldsApi, TotpSetupApi } from "../exposed.js";
 import NewPasswordFields from "../NewPasswordFields.vue";
 import type { AccountDoor } from "./account-door.js";
 import BackupPassword from "./BackupPassword.vue";
+import CompareWays from "./CompareWays.vue";
+import TotpSetup from "./TotpSetup.vue";
 import VisitPage from "./VisitPage.vue";
 import WayPanel from "./WayPanel.vue";
-import { WAY_ORDER, type WayIn, WAYS } from "./ways.js";
+import { type WayIn, wayOptions } from "./ways.js";
 
 const props = defineProps<{ door: AccountDoor; guest?: boolean; disabled?: boolean }>();
 const emit = defineEmits<{ done: []; refused: [ErrorCode] }>();
@@ -45,31 +40,22 @@ const busy = ref(false);
 const error = ref<ErrorCode>();
 // Not named "password": the template would take the variable below for its ref.
 const passwordFields = useTemplateRef<NewPasswordFieldsApi>("newPassword");
-const code = useTemplateRef<FieldApi>("code");
+const totpSetup = useTemplateRef<TotpSetupApi>("totpSetup");
 /** What the server gave to make the account with a password: its TOTP is on the page. */
 const setup = shallowRef<PasswordSetup>();
 let password: string | undefined;
 let account: NewAccount | undefined;
 
-const options = computed<RadioOption<WayIn>[]>(() =>
-  WAY_ORDER.map((value) => ({
-    value,
-    label: t(WAYS[value].name),
-    hint: t(WAYS[value].text),
-    aside: { text: t(WAYS[value].strength), ...(WAYS[value].level === 1 ? { tone: "err" as const } : {}) },
-    ...(value === "passkey" ? { note: t("visit.account.advised") } : {}),
-  })),
-);
+const options = computed(() => wayOptions(t));
 const SUBMIT = {
   passkey: "visit.account.createPasskey",
   totp: "visit.account.setUpTotp",
   password: "visit.account.create",
 } as const;
 const nameError = computed(() => (error.value === "name_taken" ? t("errors.name_taken") : undefined));
-const codeError = computed(() => (error.value === "totp_refused" ? t("errors.totp_refused") : undefined));
 /** What no field of the form says. */
 const general = computed(() =>
-  (nameError.value ?? codeError.value ?? (error.value === "invalid_setup_token" || undefined))
+  nameError.value !== undefined || isCodeError(error.value) || error.value === "invalid_setup_token"
     ? undefined
     : error.value,
 );
@@ -160,8 +146,9 @@ async function submit(): Promise<void> {
 function submitCode(): Promise<void> {
   return run(async () => {
     if (setup.value === undefined || password === undefined) return;
-    const typed = (code.value?.read() ?? "").replace(/\s/gu, "");
-    await createAccountWithPassword(setup.value, password, typed, (made) => props.door.passwordVerify(made));
+    await createAccountWithPassword(setup.value, password, totpSetup.value?.read() ?? "", (made) =>
+      props.door.passwordVerify(made),
+    );
     finish();
   });
 }
@@ -210,7 +197,7 @@ async function protect(passphrase: string): Promise<void> {
         variant="cards"
         class="account__ways"
       />
-      <p class="muted">{{ t("visit.account.changeLater") }}</p>
+      <p class="muted account__later">{{ t("visit.account.changeLater") }} <CompareWays /></p>
       <div v-if="way !== 'passkey'" class="account__password">
         <NewPasswordFields
           ref="newPassword"
@@ -234,34 +221,7 @@ async function protect(passphrase: string): Promise<void> {
       </div>
     </form>
     <form v-if="page === 'totp' && setup?.totp" class="form" data-testid="new-totp" @submit.prevent="submitCode">
-      <ol class="totp">
-        <li>{{ t("visit.totp.open") }}</li>
-        <li>
-          <span>{{ t("visit.totp.scan") }}</span>
-          <div class="totp__secret">
-            <UiQrCode :text="setup.totp.address" :label="t('visit.totp.qr')" />
-            <div class="totp__key">
-              <span class="small muted" aria-hidden="true">{{ t("visit.totp.key") }}</span>
-              <UiCopyValue :value="setup.totp.secret" :label="t('visit.totp.key')" data-testid="totp-secret" />
-            </div>
-          </div>
-        </li>
-        <li>
-          <span>{{ t("visit.totp.type") }}</span>
-          <div class="totp__code">
-            <UiTextField
-              ref="code"
-              :label="t('visit.totp.code')"
-              :error="codeError"
-              inputmode="numeric"
-              autocomplete="one-time-code"
-              maxlength="7"
-              mono
-              required
-            />
-          </div>
-        </li>
-      </ol>
+      <TotpSetup ref="totpSetup" :totp="setup.totp" :error="error" />
       <ErrorMessage :code="general" />
       <div class="actions">
         <UiButton type="submit" variant="primary" :loading="busy">{{ t("visit.account.create") }}</UiButton>
@@ -295,6 +255,13 @@ async function protect(passphrase: string): Promise<void> {
   color: var(--text);
 }
 
+.account__later {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+
 .account__password {
   display: flex;
   flex-direction: column;
@@ -303,61 +270,5 @@ async function protect(passphrase: string): Promise<void> {
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--surface);
-}
-
-.totp {
-  display: flex;
-  flex-direction: column;
-  gap: 24px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  counter-reset: totp;
-}
-
-.totp > li {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  padding-left: 42px;
-  font-size: 15px;
-  line-height: 24px;
-  counter-increment: totp;
-}
-
-.totp > li::before {
-  position: absolute;
-  top: -2px;
-  left: 0;
-  width: 28px;
-  height: 28px;
-  border-radius: 999px;
-  background: var(--text);
-  color: var(--bg);
-  font-size: 13px;
-  line-height: 28px;
-  font-weight: 600;
-  text-align: center;
-  content: counter(totp);
-}
-
-.totp__secret {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 20px;
-}
-
-.totp__key {
-  display: flex;
-  flex: 1 1 240px;
-  flex-direction: column;
-  gap: 6px;
-  min-width: 0;
-}
-
-.totp__code {
-  max-width: 220px;
 }
 </style>

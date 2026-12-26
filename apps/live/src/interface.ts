@@ -36,8 +36,8 @@ export const T = {
     skipAlerts: "Skip this step",
     done: "Pitrus is ready",
   },
-  keyOpeningStrict: "Strict",
-  keyOpeningSave: "Save the opening of the keys",
+  keyOpeningStrict: "At each restore and each protection",
+  keyOpeningSave: "Save this choice",
   rescueDownload: "Download the rescue file",
   rescueSaved: "I have kept this file off this server",
   rescueContinue: "Continue",
@@ -192,7 +192,7 @@ export async function settle(
   await page.getByRole("link", { name: T.visit.skipAlerts }).click(patient);
   await expectPage(page.getByRole("heading", { name: T.visit.done })).toBeVisible(patient);
 
-  await page.goto("/settings");
+  await page.goto("/settings/security");
   const opening = page.locator("#key-opening");
   await opening.getByLabel(T.keyOpeningStrict, { exact: true }).check();
   await opening.getByRole("button", { name: T.keyOpeningSave, exact: true }).click();

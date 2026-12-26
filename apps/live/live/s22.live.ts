@@ -203,7 +203,7 @@ it("installs Pitrus from its catalog template, protects a database and restores 
     const claimed = await fromPage(page, "/api/sign-in/recovery-code", {
       method: "POST",
       headers: { "content-type": "application/json", "x-forwarded-for": CLAIMED },
-      body: JSON.stringify({ code: "AAAA-BBBB-CCCC-DDDD" }),
+      body: JSON.stringify({ codes: ["AAAA-BBBB-CCCC-DDDD"] }),
     });
     expect(claimed.status, "a wrong recovery code").toBe(401);
     const latest = (await auditAddresses(page))[0];

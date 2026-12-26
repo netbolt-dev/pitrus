@@ -55,6 +55,23 @@ export const SUITES = [
     every: true,
     startedByTests: true,
   },
+  // Coming back with the rescue file, then the ways to sign in of one account (docs/adr/0057).
+  {
+    prefix: "recover-",
+    file: "recover.spec.ts",
+    portOffset: 35,
+    webRoot: "dist",
+    entry: "dist-e2e/e2e.js",
+    every: true,
+  },
+  {
+    prefix: "security-",
+    file: "security.spec.ts",
+    portOffset: 45,
+    webRoot: "dist",
+    entry: "dist-e2e/e2e.js",
+    every: true,
+  },
   // The kit, on its gallery: the build of the interface made with it (build:gallery), served by the same server.
   { prefix: "kit-", file: "kit.spec.ts", portOffset: 20, webRoot: "dist-gallery", entry: "dist/main.js" },
   // The procedures, against the development entry of the server: a fake platform, a bucket in memory, a fake agent.

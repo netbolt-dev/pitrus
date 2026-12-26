@@ -49,6 +49,20 @@ export function rescueFileName(host: string, shortFingerprint: string): string {
   return `pitrus-rescue-${safe}-${shortFingerprint}.txt`;
 }
 
+/** A recovery code alone on its line, as Pitrus writes it: in the comments of a rescue file, or in a file of codes. */
+const CODE_LINE = /^#?\s*([0-9A-Z]{4}(?:-[0-9A-Z]{4}){3})\s*$/u;
+
+/** The recovery codes a file holds, which may leave this browser, unlike the key beside them. */
+export function recoveryCodesIn(text: string): string[] {
+  return text.split(/\r?\n/u).flatMap((line) => CODE_LINE.exec(line)?.[1] ?? []);
+}
+
+/** The address of the Pitrus a file was made for, as its first sentence names it. */
+export function addressIn(text: string): string | undefined {
+  const [address] = /https?:\/\/[^\s)]+/u.exec(text) ?? [];
+  return address;
+}
+
 /**
  * Reads the master key from the text of its file, or from the key pasted alone, and checks it is the installation's.
  * Without `expected`, on an installation that has none yet, it checks only that the text holds a hybrid key.

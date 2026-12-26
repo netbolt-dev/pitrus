@@ -56,10 +56,10 @@ describe("the server", () => {
   });
 
   it("refuses a change from another origin, or without one", async () => {
-    const other = await post("/api/sign-in/recovery-code", { code: "x" }, { origin: "https://evil.example" });
+    const other = await post("/api/sign-in/recovery-code", { codes: ["x"] }, { origin: "https://evil.example" });
     expect(other.status).toBe(403);
     expect(await other.json()).toEqual({ code: "forbidden_origin" });
-    const crossSite = await post("/api/sign-in/recovery-code", { code: "x" }, { "sec-fetch-site": "cross-site" });
+    const crossSite = await post("/api/sign-in/recovery-code", { codes: ["x"] }, { "sec-fetch-site": "cross-site" });
     expect(crossSite.status).toBe(403);
     const none = await fetch(`${base}/api/sign-in/recovery-code`, {
       method: "POST",
@@ -99,7 +99,7 @@ describe("the server", () => {
 
   it("signs in with a recovery code once, with a Secure, HttpOnly, SameSite=Strict session cookie", async () => {
     const [code = ""] = seedAccount("ada");
-    const response = await post("/api/sign-in/recovery-code", { code: code.toLowerCase() });
+    const response = await post("/api/sign-in/recovery-code", { codes: [code.toLowerCase()] });
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ account: { id: "account-ada", name: "ada" } });
     const header = response.headers.getSetCookie().find((value) => value.startsWith("__Host-pitrus-session=")) ?? "";
@@ -111,14 +111,14 @@ describe("the server", () => {
     const session = await get("/api/session", { cookie });
     expect(await session.json()).toEqual({ account: { id: "account-ada", name: "ada" }, method: "recovery_code" });
 
-    const again = await post("/api/sign-in/recovery-code", { code });
+    const again = await post("/api/sign-in/recovery-code", { codes: [code] });
     expect(again.status).toBe(401);
     expect(await again.json()).toEqual({ code: "invalid_recovery_code" });
   });
 
   it("signs out, after which the session is gone", async () => {
     const [code = ""] = seedAccount("ada");
-    const cookie = sessionCookie(await post("/api/sign-in/recovery-code", { code }));
+    const cookie = sessionCookie(await post("/api/sign-in/recovery-code", { codes: [code] }));
     const signOut = await post("/api/sign-out", {}, { cookie });
     expect(signOut.status).toBe(204);
     expect(signOut.headers.getSetCookie().join()).toMatch(/__Host-pitrus-session=;/u);
@@ -128,7 +128,7 @@ describe("the server", () => {
 
   it("ends a session after two hours without a request", async () => {
     const [code = ""] = seedAccount("ada");
-    const cookie = sessionCookie(await post("/api/sign-in/recovery-code", { code }));
+    const cookie = sessionCookie(await post("/api/sign-in/recovery-code", { codes: [code] }));
     clock.advance(SESSION_IDLE_TIMEOUT - 60_000);
     expect((await get("/api/session", { cookie })).status).toBe(200);
     clock.advance(SESSION_IDLE_TIMEOUT - 60_000);
@@ -153,14 +153,14 @@ describe("the server", () => {
   it("records sign-ins, failures and sign-outs in the audit log, without any secret", async () => {
     const codes = seedAccount("ada");
     const [first = "", second = ""] = codes;
-    await post("/api/sign-in/recovery-code", { code: "AAAA-BBBB-CCCC-DDDD" });
-    const cookie = sessionCookie(await post("/api/sign-in/recovery-code", { code: first }));
+    await post("/api/sign-in/recovery-code", { codes: ["AAAA-BBBB-CCCC-DDDD"] });
+    const cookie = sessionCookie(await post("/api/sign-in/recovery-code", { codes: [first] }));
     // A session alone invites no one: it takes a confirmation by a passkey, which this account has not.
     const invitation = await post("/api/invitations", {}, { cookie });
     expect(invitation.status).toBe(403);
     expect(await invitation.json()).toEqual({ code: "confirmation_required" });
     await post("/api/sign-out", {}, { cookie });
-    const cookie2 = sessionCookie(await post("/api/sign-in/recovery-code", { code: second }));
+    const cookie2 = sessionCookie(await post("/api/sign-in/recovery-code", { codes: [second] }));
 
     const page = (await (await get("/api/audit-log", { cookie: cookie2 })).json()) as {
       entries: { action: string; account: { name: string } | null; details: unknown }[];
@@ -185,9 +185,9 @@ describe("the server", () => {
   it("filters the audit log by person, nobody signed in included, and by kind of action, and names its people", async () => {
     const [ada = ""] = seedAccount("ada");
     const [bob = ""] = seedAccount("bob");
-    await post("/api/sign-in/recovery-code", { code: "AAAA-BBBB-CCCC-DDDD" });
-    const adaCookie = sessionCookie(await post("/api/sign-in/recovery-code", { code: ada }));
-    const bobCookie = sessionCookie(await post("/api/sign-in/recovery-code", { code: bob }));
+    await post("/api/sign-in/recovery-code", { codes: ["AAAA-BBBB-CCCC-DDDD"] });
+    const adaCookie = sessionCookie(await post("/api/sign-in/recovery-code", { codes: [ada] }));
+    const bobCookie = sessionCookie(await post("/api/sign-in/recovery-code", { codes: [bob] }));
     await post("/api/sign-out", {}, { cookie: bobCookie });
     interface Page {
       entries: { action: string; account: { id: string } | null }[];
@@ -238,7 +238,7 @@ describe("the server", () => {
   it("limits the attempts at a secret to ten a minute from one address", async () => {
     const statuses: number[] = [];
     for (let attempt = 0; attempt < 12; attempt++) {
-      statuses.push((await post("/api/sign-in/recovery-code", { code: "AAAA-BBBB-CCCC-DDDD" })).status);
+      statuses.push((await post("/api/sign-in/recovery-code", { codes: ["AAAA-BBBB-CCCC-DDDD"] })).status);
     }
     expect(statuses.slice(0, 10).every((status) => status === 401)).toBe(true);
     expect(statuses.slice(10)).toEqual([429, 429]);
@@ -292,7 +292,7 @@ describe("the server", () => {
     const laptop = new Browser();
     const [code = ""] = await setUp(laptop, newPasskey());
     const phone = new Browser();
-    expect((await phone.post("/api/sign-in/recovery-code", { code })).status).toBe(200);
+    expect((await phone.post("/api/sign-in/recovery-code", { codes: [code] })).status).toBe(200);
     expect(await phone.signedIn()).toBe(true);
     expect(await laptop.signedIn()).toBe(false);
   });
@@ -326,12 +326,12 @@ describe("the server", () => {
     ).toBe(200);
     expect(await phone.signedIn()).toBe(true);
     expect(await laptop.signedIn()).toBe(false);
-    expect((await laptop.post("/api/sign-in/recovery-code", { code: old })).status).toBe(401);
+    expect((await laptop.post("/api/sign-in/recovery-code", { codes: [old] })).status).toBe(401);
   });
 
   it("ends a session after twelve hours, however active", async () => {
     const [code = ""] = seedAccount("ada");
-    const cookie = sessionCookie(await post("/api/sign-in/recovery-code", { code }));
+    const cookie = sessionCookie(await post("/api/sign-in/recovery-code", { codes: [code] }));
     const step = SESSION_IDLE_TIMEOUT - 60_000;
     let elapsed = 0;
     while (elapsed + step < SESSION_LIFETIME) {

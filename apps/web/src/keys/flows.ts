@@ -35,6 +35,7 @@ import {
 } from "../api.js";
 import { createPasskey, createPasskeyWithPrf } from "../passkeys.js";
 import { newAgentId } from "./agent-id.js";
+import type { ConfirmSubject } from "./confirm-prompt.js";
 import { forgetVault, prepareBrowser, type VaultContext } from "./browser-vault.js";
 import { utf8 } from "./encoding.js";
 import { readMasterKey } from "./master-key-file.js";
@@ -49,6 +50,7 @@ import {
   evaluatePrf,
   keyContext,
   lightConfirmation,
+  type OnlyWay,
   openSigningKey,
   rememberAccountKey,
   secretLabel,
@@ -65,6 +67,25 @@ async function sealedAccountKey(pair: KeyPair, opener: Opener, protectorId: stri
   } finally {
     text.fill(0);
   }
+}
+
+/**
+ * A passkey made now, with what it gives to open keys. Some passkeys say that they can and give nothing at first: such
+ * a passkey is asked again, a second gesture; refused, it opens no key. The caller wipes the output.
+ */
+export async function makePasskey(
+  options: () => Promise<PublicKeyCredentialCreationOptionsJSON>,
+): Promise<{ readonly answer: RegistrationResponseJSON; readonly prfOutput: Uint8Array | undefined }> {
+  let rpId = location.hostname;
+  const { answer: raw, hasPrf } = await createPasskeyWithPrf(async () => {
+    const given = await options();
+    rpId = given.rp.id ?? rpId;
+    return given;
+  });
+  const { answer, prfOutput } = takePrfOutput(raw);
+  if (prfOutput !== undefined || !hasPrf) return { answer, prfOutput };
+  const asked = await evaluatePrf(rpId, [{ id: answer.id, transports: [] }]).catch(() => undefined);
+  return { answer, prfOutput: asked?.prfOutput };
 }
 
 /** An account just created with a passkey. */
@@ -85,9 +106,7 @@ export async function createAccount(
   verify: (credential: RegistrationResponseJSON, browserKey: string | undefined) => Promise<CreatedAccount>,
 ): Promise<NewAccount> {
   const browser = await prepareBrowser();
-  const { answer: raw, hasPrf } = await createPasskeyWithPrf(options);
-  const { answer, prfOutput: given } = takePrfOutput(raw);
-  let prfOutput = given;
+  const { answer, prfOutput } = await makePasskey(options);
   try {
     const { confirmation: token, vaultHalf } = await verify(answer, browser?.publicKey);
     if (vaultHalf !== null) {
@@ -103,11 +122,6 @@ export async function createAccount(
       await api.createAccountKey(made.pair.publicKey, made.copy, confirmed);
       await rememberAccountKey(made.pair.privateKey, vaultHalf, installation);
     };
-    if (prfOutput === undefined && hasPrf) {
-      // The passkey has a PRF and gave no output when it was made: asked again. Refused, the passphrase does.
-      const asked = await evaluatePrf(installation.rpId, [{ id: answer.id, transports: [] }]).catch(() => undefined);
-      prfOutput = asked?.prfOutput;
-    }
     let unused: string | undefined = token;
     if (prfOutput !== undefined) {
       const credentialId = answer.id;
@@ -235,7 +249,7 @@ export async function recordMasterKey(pair: KeyPair): Promise<void> {
   );
 }
 
-async function proof(masterKey: PrivateKey, publicKey: PublicKey, action: PossessionAction) {
+async function proof(masterKey: PrivateKey, publicKey: PublicKey, action: Exclude<PossessionAction, "recover">) {
   const { challenge, installationId } = await api.possessionChallenge(action);
   return proveHolding(masterKey, {
     action,
@@ -372,6 +386,62 @@ export async function shareWith(
   );
 }
 
+/** The keys and a token for one change, or the token alone when nothing the person has here opens the keys. */
+async function openedToChange(subject: ConfirmSubject): Promise<{ keys: UnlockedKeys | undefined; token: string }> {
+  try {
+    const keys = await unlockKeys(subject);
+    return { keys, token: await keys.confirmed(subject) };
+  } catch (failure) {
+    if (!(failure instanceof ApiFailure && failure.code === "cannot_unlock")) throw failure;
+    return { keys: undefined, token: await confirmation(subject) };
+  }
+}
+
+/** A passkey just added to the account. */
+export interface AddedPasskey {
+  readonly id: string;
+  /** Whether it opens the backups: false when its place only knows how to sign in, or when the keys stayed closed. */
+  readonly opensKeys: boolean;
+}
+
+/** Adds a passkey, which opens the account key too when it can (docs/adr/0057): one confirmation for both. */
+export async function addPasskey(): Promise<AddedPasskey> {
+  const { keys, token } = await openedToChange("passkeyAdded");
+  const { answer, prfOutput } = await makePasskey(api.passkeyOptions);
+  try {
+    const sealed =
+      keys === undefined || prfOutput === undefined ? undefined : await keys.sealAccountKey({ prfOutput }, answer.id);
+    await api.passkeyVerify(answer, token, sealed);
+    return { id: answer.id, opensKeys: sealed !== undefined };
+  } finally {
+    prfOutput?.fill(0);
+  }
+}
+
+/** A rescue file to make: new recovery codes, and the master key when this administrator can open it. */
+export interface NewRescueFile {
+  readonly codes: readonly string[];
+  readonly pair: KeyPair | undefined;
+}
+
+/**
+ * Makes what a new rescue file holds, in place of the one before: its codes stop working, and the master key is the
+ * same. `masterKeyText`: the former file, when Pitrus does not keep the master key.
+ */
+export async function newRescueFile(masterKeyText?: string): Promise<NewRescueFile> {
+  const { masterKey: master } = await api.keys();
+  const publicKey = master === null ? undefined : parsePublicKey(master.publicKey);
+  // Read before anything is asked or replaced: the wrong file changes nothing.
+  const provided = masterKeyText === undefined ? undefined : await readMasterKey(masterKeyText, publicKey);
+  const { keys, token } = await openedToChange("recoveryCodes");
+  const privateKey = provided ?? (publicKey === undefined ? undefined : await keys?.masterKey(publicKey));
+  const { recoveryCodes } = await api.makeRecoveryCodes(token);
+  return {
+    codes: recoveryCodes,
+    pair: publicKey === undefined || privateKey === undefined ? undefined : { publicKey, privateKey },
+  };
+}
+
 /** Lets one more passkey of the account unlock its account key: unlocks it, then seals it with that passkey's PRF. */
 export async function letPasskeyUnlock(rpId: string, passkey: PasskeyInfo): Promise<void> {
   const keys = await unlockKeys("passkeyUnlock");
@@ -402,21 +472,47 @@ export async function setPassphrase(passphrase: string, existing: boolean): Prom
   }
 }
 
-/**
- * Lets the account sign in with a password, or changes it (docs/adr/0057): the account key is opened, then sealed under
- * it. `code`: the first one of the TOTP that comes with it, when the person chose one. Every other session closes, and
- * this one goes on, bound to no browser until the next unlock.
- */
-export async function setPassword(password: string, code?: string): Promise<void> {
-  const keys = await unlockKeys("password");
-  const made = await keys.sealUnderPassword(password);
-  await api.setPassword({ ...made, code }, await keys.confirmed("password"));
-  await forgetVault();
+/** A password being chosen, once the person confirmed who they are: the account key is open for it. */
+export interface PasswordChange {
+  /**
+   * Lets the account sign in with this password, or changes it (docs/adr/0057): the account key is sealed under it.
+   * `code`: the first one of the TOTP that comes with it, when the person chose one. Every other session closes, and
+   * this one goes on, bound to no browser until the next unlock.
+   */
+  save(password: string, code?: string): Promise<void>;
 }
 
-/** Stops signing in with the password: a passkey does from then on. */
-export async function removePassword(): Promise<void> {
-  await api.removePassword(await confirmation("passwordRemoval"));
+/** Confirms, then opens the account key for a new password. Whoever then takes too long to choose confirms again. */
+export async function startPassword(subject: "password" | "passwordAdded"): Promise<PasswordChange> {
+  const keys = await unlockKeys(subject);
+  let token: string | undefined = await keys.confirmed(subject);
+  return {
+    save: async (password, code) => {
+      const input = { ...(await keys.sealUnderPassword(password)), code };
+      const first = token;
+      token = undefined;
+      try {
+        await api.setPassword(input, first ?? (await confirmation(subject)));
+      } catch (failure) {
+        const expired = failure instanceof ApiFailure && failure.code === "confirmation_required";
+        if (!expired || first === undefined) throw failure;
+        await api.setPassword(input, await confirmation(subject));
+      }
+      await forgetVault();
+    },
+  };
+}
+
+/** Stops signing in with the password: a passkey does from then on. `tried`: the one made in its place, which answers. */
+export async function removePassword(tried?: OnlyWay): Promise<void> {
+  const subject = tried === undefined ? "passwordRemoval" : "wayTried";
+  await api.removePassword(await confirmation(subject, { only: tried }));
+}
+
+/** Removes a passkey. `tried`: the way in made in its place, which has to answer first. */
+export async function removePasskey(id: string, tried?: OnlyWay): Promise<void> {
+  const subject = tried === undefined ? "passkeyRemoval" : "wayTried";
+  await api.removePasskey(id, await confirmation(subject, { only: tried }));
 }
 
 /** Starts a TOTP for the password, or its move to another phone, which the current code confirms. */

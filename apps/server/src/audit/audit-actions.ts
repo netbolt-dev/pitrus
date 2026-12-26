@@ -32,6 +32,8 @@ export interface AuditDetailsByAction {
   unlock_method_removed: { readonly method: UnlockMethod };
   /** An administrator replaced an account key they could no longer open, and lost their copies of the secrets. */
   account_key_reset: Record<string, never>;
+  /** An administrator got back what the master key of their rescue file opens: the backups, and these agents' keys. */
+  account_recovered: { readonly agents: number };
   passphrase_changed: Record<string, never>;
   /** An administrator may now sign in with a password (docs/adr/0057). */
   password_set: Record<string, never>;
@@ -226,6 +228,7 @@ export const AUDIT_KIND_OF = {
   unlock_method_added: "keys",
   unlock_method_removed: "keys",
   account_key_reset: "keys",
+  account_recovered: "keys",
   passphrase_changed: "keys",
   password_set: "accounts",
   password_changed: "accounts",

@@ -35,7 +35,7 @@ watch(
     code.value?.clear();
     // The fields are disabled while the answer is checked: they take the focus once it came.
     await nextTick();
-    (error === "totp_refused" ? code.value : password.value)?.focus();
+    (error === "totp_refused" || error === "totp_used" ? code.value : password.value)?.focus();
   },
 );
 

@@ -14,7 +14,6 @@ export const SECTIONS = {
   "audit-log": "nav.auditLog",
   administrators: "nav.administrators",
   settings: "nav.settings",
-  account: "nav.account",
 } as const satisfies Record<string, MessageKey>;
 export type SectionName = keyof typeof SECTIONS;
 
@@ -24,6 +23,11 @@ const PARENTS: Record<string, SectionName> = {
   "protect-manual": "databases",
   "restore-database": "databases",
   procedure: "databases",
+  security: "settings",
+  "security-ways": "settings",
+  "security-add": "settings",
+  "security-password": "settings",
+  "security-totp": "settings",
 };
 
 function isSection(route: string): route is SectionName {
