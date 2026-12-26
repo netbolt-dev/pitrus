@@ -31,6 +31,7 @@ import {
   type DatabaseId,
   INTERFACE_FOLDER,
   RESTORES_FOLDER,
+  STORAGE_TRIAL_KEY,
   indexPartKey,
   indexPartNumber,
   stateKey,
@@ -514,7 +515,11 @@ export async function verifyRepository(
     agents,
     issues,
     unlisted: keys.filter(
-      (key) => !trusted.has(key) && !key.startsWith(`${INTERFACE_FOLDER}/`) && !key.startsWith(`${RESTORES_FOLDER}/`),
+      (key) =>
+        !trusted.has(key) &&
+        key !== STORAGE_TRIAL_KEY &&
+        !key.startsWith(`${INTERFACE_FOLDER}/`) &&
+        !key.startsWith(`${RESTORES_FOLDER}/`),
     ),
     progress: { states, indexes },
   };

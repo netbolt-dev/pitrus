@@ -1,14 +1,14 @@
 <script setup lang="ts">
-// How Pitrus reaches the platform: the mode, then the address of its panel. In the settings, and in the last page of
-// the first visit, where the advised mode is chosen and the others wait under a disclosure (`folded`).
+// How Pitrus reaches the platform: the mode, then the address of its panel. The settings' form; the first visit has its
+// own, which asks for the key at once (views/VisitPlatformView.vue).
 import { computed } from "vue";
 
 import type { PlatformAccessMode, Settings } from "../../api.js";
 import { useTexts } from "../../i18n/index.js";
 import type { MessageKey } from "../../i18n/messages.js";
-import { type RadioOption, UiDisclosure, UiRadioGroup, UiTextField } from "../../kit/index.js";
+import { type RadioOption, UiRadioGroup, UiTextField } from "../../kit/index.js";
 
-const props = withDefaults(defineProps<{ settings: Settings; folded?: boolean }>(), { folded: false });
+const props = defineProps<{ settings: Settings }>();
 const mode = defineModel<PlatformAccessMode>("mode", { required: true });
 const panelUrl = defineModel<string>("panelUrl", { required: true });
 const { t } = useTexts();
@@ -37,16 +37,10 @@ const modes = computed<RadioOption<PlatformAccessMode>[]>(() =>
     };
   }),
 );
-/** The advice on the key, in sight while the modes that carry it are folded away. */
-const advice = computed(() => onPlatform.value.map((key) => t(key)).join(" "));
 </script>
 
 <template>
-  <template v-if="props.folded">
-    <p v-if="mode !== 'manual' && advice !== ''" class="small muted">{{ advice }}</p>
-  </template>
   <UiRadioGroup
-    v-else
     v-model="mode"
     :label="t('settings.accessTitle', { platform: props.settings.platform })"
     :options="modes"
@@ -64,13 +58,4 @@ const advice = computed(() => onPlatform.value.map((key) => t(key)).join(" "));
     mono
   />
   <slot />
-  <UiDisclosure v-if="props.folded" :label="t('firstSettings.otherAccess')">
-    <UiRadioGroup
-      v-model="mode"
-      :label="t('settings.accessTitle', { platform: props.settings.platform })"
-      :options="modes"
-      variant="cards"
-      hide-label
-    />
-  </UiDisclosure>
 </template>

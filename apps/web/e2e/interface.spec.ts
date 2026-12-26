@@ -6,7 +6,15 @@ import type { Messages } from "../src/i18n/messages.ts";
 import { expectAccessible } from "./accessibility.ts";
 import { addAuthenticator, addAuthenticatorWithUnknownPasskey } from "./authenticator.ts";
 import { LANGUAGES, SETUP_TOKEN } from "./settings.ts";
-import { finishRescueFile, leaveFirstSettings } from "./steps.ts";
+import {
+  codesOf,
+  downloaded,
+  finishRescueFile,
+  goStrict,
+  saveVisitPlatform,
+  saveVisitStorage,
+  skipAlerts,
+} from "./steps.ts";
 
 // The first account, signing in and out, recovery codes, invitations and the audit log, in a real browser with a
 // virtual authenticator. The same journey runs in each language (projects of playwright.config.ts), against the
@@ -64,37 +72,45 @@ async function signOut(): Promise<void> {
 
 /** The recovery codes of an invited administrator, the last step of their visit. */
 async function finishRecoveryCodes(target: Page): Promise<string[]> {
-  await expect(target.getByTestId("recovery-codes").locator("code")).toHaveCount(10);
-  const codes = await target.getByTestId("recovery-codes").locator("code").allTextContents();
-  const next = target.getByRole("button", { name: m.recoveryCodes.continue });
-  await expect(next).toBeDisabled();
-  await target.getByLabel(m.recoveryCodes.confirm).check();
-  await next.click();
+  await expect(target.getByRole("heading", { name: m.visit.codes.title })).toBeVisible();
+  const enter = target.getByRole("button", { name: m.visit.codes.enter });
+  await expect(enter).toBeDisabled();
+  const { name, text } = await downloaded(target, () =>
+    target.getByRole("button", { name: m.visit.codes.download }).click(),
+  );
+  expect(name).toBe("pitrus-recovery-codes.txt");
+  await target.getByLabel(m.visit.codes.confirm).check();
+  await enter.click();
   await expect(target.getByRole("heading", { name: m.overview.title })).toBeVisible();
-  return codes;
+  return codesOf(text);
 }
 
 test("shows the setup screen in the language of the browser on the first visit", async () => {
   await page.goto("/");
   await expect(page).toHaveURL(/\/setup$/u);
-  await expect(page.getByRole("heading", { name: m.setup.title })).toBeVisible();
+  await expect(page.getByRole("heading", { name: m.visit.welcome.title })).toBeVisible();
   await expect(page.locator("html")).toHaveAttribute("lang", test.info().project.name);
-  await expect(page.getByText(m.setup.intro)).toBeVisible();
+  await expect(page.getByText(m.visit.welcome.lead)).toBeVisible();
   await expectAccessible(page);
 });
 
 test("refuses a wrong setup token", async () => {
-  await page.getByLabel(m.setup.tokenLabel).fill("wrong-token-0123456789abcdefghijklmnopqrstuv");
+  await page.getByRole("link", { name: m.visit.welcome.start }).click();
+  await page.getByLabel(m.setup.tokenLabel, { exact: true }).fill("wrong-token-0123456789abcdefghijklmnopqrstuv");
   await page.getByLabel(m.setup.nameLabel).fill("Ada Lovelace");
-  await page.getByRole("button", { name: m.setup.submit }).click();
+  await page.getByRole("button", { name: m.visit.account.createPasskey }).click();
   await expect(page.getByText(m.errors.invalid_setup_token)).toBeVisible();
 });
 
 test("creates the first account with the setup token and a passkey, and gives the rescue file", async () => {
-  await page.getByLabel(m.setup.tokenLabel).fill(SETUP_TOKEN);
-  await page.getByRole("button", { name: m.setup.submit }).click();
-  recoveryCodes = (await finishRescueFile(page, m, { kept: false })).recoveryCodes;
-  await leaveFirstSettings(page, m);
+  await page.getByLabel(m.setup.tokenLabel, { exact: true }).fill(SETUP_TOKEN);
+  await page.getByRole("button", { name: m.visit.account.createPasskey }).click();
+  await saveVisitStorage(page, m);
+  await saveVisitPlatform(page, m, "manual");
+  recoveryCodes = (await finishRescueFile(page, m)).recoveryCodes;
+  await skipAlerts(page, m);
+  await goStrict(page, m);
+  await page.goto("/");
   expect(recoveryCodes).toHaveLength(10);
   expect(new Set(recoveryCodes).size).toBe(10);
   await expect(page.getByRole("heading", { name: m.overview.title, level: 1 })).toBeVisible();
@@ -244,9 +260,9 @@ test("invites an administrator with a link that works once", async ({ browser })
   const guest = await newPage(guestContext);
   await addAuthenticator(guest, { prf: true });
   await guest.goto(link);
-  await expect(guest.getByRole("heading", { name: m.invitation.title })).toBeVisible();
+  await expect(guest.getByRole("heading", { name: m.visit.account.guestTitle })).toBeVisible();
   await guest.getByLabel(m.setup.nameLabel).fill("Grace Hopper");
-  await guest.getByRole("button", { name: m.invitation.submit }).click();
+  await guest.getByRole("button", { name: m.visit.account.createPasskey }).click();
   expect(await finishRecoveryCodes(guest)).toHaveLength(10);
   await expect(guest.getByTestId("account-link")).toContainText("Grace Hopper");
   await guestContext.close();

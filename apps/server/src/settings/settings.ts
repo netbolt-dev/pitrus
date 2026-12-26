@@ -1,6 +1,7 @@
 // The settings of an installation, as the tool data keeps them and as the API takes them (architecture, section 6).
 // Secrets among them (the storage secret key, the address of the alert channel) are write-only: the API says
 // whether one is set, never what it is, and the audit log records only closed values.
+import type { Secret } from "@pitrus/core";
 import { z } from "zod";
 
 import { keyOpening } from "../keys/key-opening.js";
@@ -59,16 +60,20 @@ export const platformAccess = z.strictObject({
 export type PlatformAccess = z.infer<typeof platformAccess>;
 
 /**
- * The platform access as the API takes it. `copies`: the platform key sealed again by the browser, which keeps the same
- * key for a new address of the panel; without them, a new address forgets the key (docs/adr/0054).
- */
-export const platformAccessChange = platformAccess.extend({ copies: sealedSecretsByAccount.optional() });
-
-/**
- * A platform API key handed over for a procedure. Never an age private key: if a sealed copy were swapped for the
- * master key's, the browser would hand the master key to the server (docs/adr/0011).
+ * A platform API key handed over for a procedure, or to try it before its copies are kept. Never an age private key: if
+ * a sealed copy were swapped for the master key's, the browser would hand the master key to the server (docs/adr/0011).
  */
 export const platformApiKey = pastedKey.refine((key) => !/^AGE-SECRET-KEY-/iu.test(key));
+
+/** The platform key sealed by the browser, with the key itself, tried once and never kept (docs/adr/0057). */
+export const sealedPlatformKey = z.strictObject({ copies: sealedSecretsByAccount, key: platformApiKey });
+export type SealedPlatformKey = z.infer<typeof sealedPlatformKey>;
+
+/**
+ * The platform access as the API takes it. `sealed`: the platform key the browser sealed for this very address, a new
+ * one or the one it keeps; without it, a new address forgets the key (docs/adr/0054).
+ */
+export const platformAccessChange = platformAccess.extend({ sealed: sealedPlatformKey.optional() });
 
 export const RETENTION_MODES = ["lifecycle_rules", "pitrus_deletes", "keep_everything"] as const;
 export type RetentionMode = (typeof RETENTION_MODES)[number];
@@ -127,6 +132,11 @@ const deletionConfirmation = z.array(z.string().max(500)).max(1000).optional();
 export const storageChange = storageInput.extend({ deletionConfirmation });
 export type Storage = z.infer<typeof storage>;
 
+/** The storage, with its secret key kept out of reach of a log or a JSON answer. */
+export interface StorageAccess extends Omit<Storage, "secretAccessKey"> {
+  readonly secretAccessKey: Secret;
+}
+
 /**
  * The retention alone, as the API takes it when the rest of the storage stays as saved: who deletes old backups and
  * how many days stay restorable, with the same typed confirmation as a change of the whole storage. Never kept.
@@ -152,15 +162,6 @@ export type AlertChannel = z.infer<typeof alertChannel>;
 
 /** How often Pitrus asks for the keys, with the public key of the browser that then remembers them (docs/adr/0054). */
 export const keyOpeningChange = z.strictObject({ keyOpening, browserKey: browserKey.optional() });
-
-/** The settings of the first visit, saved at once: the alert channel may wait (docs/adr/0054). */
-export const firstSettings = z.strictObject({
-  platformAccess: platformAccessChange,
-  storage: storageChange,
-  alertChannel: alertChannelInput.required({ url: true }).nullable(),
-  ...keyOpeningChange.shape,
-});
-export type FirstSettings = z.infer<typeof firstSettings>;
 
 /** The place of a storage: where its objects are, whoever reads them. */
 type Place = Pick<Storage, "endpoint" | "region" | "pathStyle" | "bucket" | "prefix">;

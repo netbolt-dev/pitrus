@@ -147,7 +147,7 @@ async function signIn(): Promise<void> {
   <section class="stack" aria-labelledby="restore-title">
     <UiJourney
       :label="t('restore.journey')"
-      :steps="[t('restore.stepWhere'), t('restore.stepChoose'), t('restore.stepDone')]"
+      :steps="[{ label: t('restore.stepWhere') }, { label: t('restore.stepChoose') }, { label: t('restore.stepDone') }]"
       :current="step"
       class="journey"
     />

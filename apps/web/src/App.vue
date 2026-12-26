@@ -2,8 +2,8 @@
 // The frame of every page. Signed in, on a computer, the menu at the left with the account at its foot, and a bar at
 // the top with where the page sits, the command palette, the language and the theme. On a phone (760 px wide or less),
 // a bar with the page's title and a button that opens the menu over the whole screen, with the account, the language
-// and the theme. Before signing in, and during the first visit (account key, rescue file, first settings), a narrow column with the
-// language and the theme at the top right.
+// and the theme. Before signing in, a narrow column with the language and the theme at the top right; the first visit
+// (docs/adr/0057) takes the same frame, wide, for its form and its plan.
 import { computed, ref, watch } from "vue";
 import { type RouteLocationRaw, useRoute, useRouter } from "vue-router";
 
@@ -43,9 +43,8 @@ const router = useRouter();
 const route = useRoute();
 const signedIn = computed(() => state.session !== undefined);
 const accountName = computed(() => state.session?.account.name ?? "");
-/** The pages of the first visit, which the router keeps until they are done: no menu leads away from them. */
-const FIRST_VISIT = new Set(["key-setup", "rescue-file", "first-settings"]);
-const framed = computed(() => signedIn.value && !FIRST_VISIT.has(String(route.name)));
+/** The pages of the first visit, which the router keeps until they are done, have no menu: none leads away from them. */
+const framed = computed(() => signedIn.value && route.meta.visit !== true);
 const palette = ref(false);
 const menu = ref(false);
 const shortcut = useCommandKeys();
@@ -272,7 +271,7 @@ async function leave(): Promise<void> {
           <LanguageSelect />
           <UiThemeToggle />
         </header>
-        <main id="content" class="column__content">
+        <main id="content" :class="['column__content', { 'column__content--wide': route.meta.visit }]">
           <RouterView />
         </main>
       </div>
@@ -546,6 +545,11 @@ async function leave(): Promise<void> {
   padding: 72px 24px 96px;
 }
 
+.column__content--wide {
+  max-width: 1240px;
+  padding: 32px clamp(20px, 4vw, 48px) 80px;
+}
+
 .banners {
   display: flex;
   flex-direction: column;
@@ -642,6 +646,10 @@ async function leave(): Promise<void> {
 
   .column__content {
     padding: 32px 16px 64px;
+  }
+
+  .column__content--wide {
+    padding: 20px 16px 64px;
   }
 }
 </style>

@@ -53,7 +53,14 @@ const SERVER_CODES = new Set<string>([
   "confirmation_required",
   "browser_proof_required",
   "browser_not_remembered",
-  "settings_done",
+  "storage_address_refused",
+  "storage_region_refused",
+  "storage_bucket_refused",
+  "storage_key_refused",
+  "storage_read_refused",
+  "platform_address_refused",
+  "platform_key_refused",
+  "alert_not_sent",
   "unlock_method_exists",
   "unlock_method_missing",
   "key_changed",
@@ -644,6 +651,8 @@ export interface AccountRef {
 export interface Status {
   readonly setupRequired: boolean;
   readonly setupTokenConfigured: boolean;
+  /** The platform Pitrus drives, by its name, which the pages before the sign-in speak of. */
+  readonly platform: string;
   /** Set when a setting kept the server from starting: why, and nothing else of the API answers (docs/adr/0038). */
   readonly refused?: Refusal;
 }
@@ -664,7 +673,6 @@ export interface Session {
 
 export interface CreatedAccount {
   readonly account: AccountRef;
-  readonly recoveryCodes: string[];
   /** The passkey just made confirms the account key made next, without a second gesture. */
   readonly confirmation: string;
   /** For a session bound to this browser: the half of its vault the server keeps. */
@@ -769,6 +777,13 @@ export interface Installation {
     readonly since: string;
   }[];
   readonly accountKey: boolean;
+  /** What the first visit has saved (docs/adr/0057), beside the keys; the recovery codes are this account's. */
+  readonly inPlace: {
+    readonly storage: boolean;
+    readonly platformAccess: boolean;
+    readonly alertChannel: boolean;
+    readonly recoveryCodes: boolean;
+  };
   readonly historyUnprotected: boolean;
   /** The hosts this server calls over plain http although public: a development server's (docs/adr/0034). */
   readonly clearOutboundHosts: readonly string[];
@@ -945,17 +960,13 @@ export interface Settings {
   readonly keyOpening: KeyOpening;
 }
 
-/** What the last step of the first visit saves, under one confirmation. */
-export interface FirstSettings {
-  readonly platformAccess: {
-    readonly mode: PlatformAccessMode;
-    readonly panelUrl: string | null;
-    readonly copies?: Record<string, string>;
-  };
-  readonly storage: StorageSettings & { readonly secretAccessKey: string };
-  readonly alertChannel: { readonly format: AlertFormat; readonly url: string } | null;
-  readonly keyOpening: KeyOpening;
-  readonly browserKey?: string | undefined;
+/**
+ * A platform key sealed for each administrator, and the key itself, which the server tries on the platform before it
+ * saves the copies, and never keeps (docs/adr/0057).
+ */
+export interface SealedPlatformKey {
+  readonly key: string;
+  readonly copies: Record<string, string>;
 }
 
 /** The failures the interface finds itself; the agents send theirs to the channel, and their state carries none. */
@@ -1043,8 +1054,9 @@ export const api = {
 
   setupOptions: (setupToken: string, name: string) =>
     request<PublicKeyCredentialCreationOptionsJSON>("POST", "/api/setup/options", { setupToken, name }),
-  setupVerify: (credential: RegistrationResponseJSON) =>
-    request<CreatedAccount>("POST", "/api/setup/verify", { credential: withoutPrfOutput(credential) }),
+  /** With `browserKey`, at the simple level, the session opens bound to this browser. */
+  setupVerify: (credential: RegistrationResponseJSON, browserKey?: string) =>
+    request<CreatedAccount>("POST", "/api/setup/verify", { credential: withoutPrfOutput(credential), browserKey }),
   setupPasswordOptions: (setupToken: string, name: string, totp: boolean) =>
     request<PasswordSetup>("POST", "/api/setup/password/options", { setupToken, name, totp }),
   setupPasswordVerify: (account: NewPasswordAccount) =>
@@ -1208,7 +1220,8 @@ export const api = {
     request<NewTotp>("POST", "/api/account/totp/options", {}, confirmation),
   totpVerify: (code: string) => request<undefined>("POST", "/api/account/totp", { code }),
   removeTotp: (confirmation: string) => request<undefined>("DELETE", "/api/account/totp", undefined, confirmation),
-  replaceRecoveryCodes: (confirmation: string) =>
+  /** New recovery codes, in place of those the account has: only then do they ask for a confirmation. */
+  makeRecoveryCodes: (confirmation: string | undefined) =>
     request<{ recoveryCodes: string[] }>("POST", "/api/account/recovery-codes", {}, confirmation),
 
   installation: () => request<Installation>("GET", "/api/installation"),
@@ -1245,7 +1258,7 @@ export const api = {
     ),
   createMasterKey: (
     input: { publicKey: string; certificationKey: string; kept: boolean; copies: Record<string, string> },
-    confirmation: string,
+    confirmation: string | undefined,
   ) => request<undefined>("POST", "/api/keys/master-key", input, confirmation),
   addRescueCopies: (copies: Record<string, SignedRescueCopy>) =>
     request<undefined>("POST", "/api/keys/rescue-copies", { copies }),
@@ -1255,8 +1268,8 @@ export const api = {
     request<undefined>("POST", "/api/keys/master-key/keep", { proof, copies }, confirmation),
   stopKeepingMasterKey: (proof: PossessionProof, confirmation: string) =>
     request<undefined>("POST", "/api/keys/master-key/stop-keeping", { proof }, confirmation),
-  sealPlatformKey: (copies: Record<string, string>, confirmation: string) =>
-    request<undefined>("POST", "/api/keys/platform-key", { copies }, confirmation),
+  sealPlatformKey: (sealed: SealedPlatformKey, confirmation: string) =>
+    request<undefined>("POST", "/api/keys/platform-key", sealed, confirmation),
   share: (
     input: {
       accountId: string;
@@ -1278,19 +1291,16 @@ export const api = {
   releasePlatformKey: () => request<undefined>("DELETE", "/api/platform-key"),
 
   settings: () => request<Settings>("GET", "/api/settings"),
-  /** With `copies`, the key sealed again, a new address keeps it; without, a new address erases the sealed key. */
+  /** With `sealed`, the key goes with the access; without, a new address erases the key sealed for the former one. */
   setPlatformAccess: (
-    value: { mode: PlatformAccessMode; panelUrl: string | null; copies?: Record<string, string> },
-    confirmation: string,
+    value: { mode: PlatformAccessMode; panelUrl: string | null; sealed?: SealedPlatformKey },
+    confirmation: string | undefined,
   ) => request<undefined>("PUT", "/api/settings/platform-access", value, confirmation),
   setKeyOpening: (value: { keyOpening: KeyOpening; browserKey?: string | undefined }, confirmation: string) =>
     request<{ vaultHalf: string | null }>("PUT", "/api/settings/key-opening", value, confirmation),
-  /** The settings of the first visit, saved all at once, or not at all. */
-  saveFirstSettings: (value: FirstSettings, confirmation: string) =>
-    request<{ vaultHalf: string | null }>("POST", "/api/settings/first", value, confirmation),
   setStorage: (
     value: StorageSettings & { secretAccessKey?: string; deletionConfirmation?: string[] },
-    confirmation: string,
+    confirmation: string | undefined,
   ) => request<undefined>("PUT", "/api/settings/storage", value, confirmation),
   setRetention: (
     value: { retention: RetentionMode; keepDays: number; deletionConfirmation?: string[] },
@@ -1307,8 +1317,11 @@ export const api = {
     bucket?: string;
     prefix?: string;
   }) => request<RetentionPreview>("POST", "/api/retention/preview", proposed),
-  setAlertChannel: (value: { format: AlertFormat; url?: string }, confirmation: string) =>
+  setAlertChannel: (value: { format: AlertFormat; url?: string }, confirmation: string | undefined) =>
     request<undefined>("PUT", "/api/settings/alert-channel", value, confirmation),
+  /** Sends a trial message, to the address typed or to the one saved. */
+  tryAlertChannel: (value: { format: AlertFormat; url?: string }, confirmation: string | undefined) =>
+    request<undefined>("POST", "/api/settings/alert-channel/trial", value, confirmation),
 
   accounts: () => request<{ accounts: (AccountRef & { createdAt: string; waysIn: WaysIn })[] }>("GET", "/api/accounts"),
   auditLog: (before?: number) =>

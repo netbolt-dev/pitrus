@@ -62,6 +62,7 @@ export {
   sealedKeyKey,
   segmentKey,
   stateKey,
+  STORAGE_TRIAL_KEY,
 } from "./layout.js";
 export { AccessDeniedError, type ObjectStorage, readObjectBytes, type StoredObject } from "./object-storage.js";
 export {

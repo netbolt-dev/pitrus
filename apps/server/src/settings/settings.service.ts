@@ -17,23 +17,24 @@ import {
   type AlertChannel,
   alertChannel,
   type alertChannelInput,
-  type FirstSettings,
   type PlatformAccess,
   platformAccess,
+  type SealedPlatformKey,
   type Storage,
   storage,
+  type StorageAccess,
   type storageInput,
 } from "./settings.js";
+import { SettingsTrials } from "./settings-trials.js";
 
 type Name = (typeof settings.$inferSelect)["name"];
 type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
-/** The platform key sealed by the browser, by account. */
-type Copies = Readonly<Record<string, string>>;
 
-/** The storage, with its secret key kept out of reach of a log or a JSON answer. */
-export interface StorageAccess extends Omit<Storage, "secretAccessKey"> {
-  readonly secretAccessKey: Secret;
-}
+/**
+ * Whether a change may only fill an empty place: the signature of the browser confirmed it, and not the person, whose
+ * confirmation replaces a setting (docs/adr/0057). Checked in the transaction that writes.
+ */
+type OnlyIfEmpty = boolean;
 
 /**
  * The settings of the installation. The storage secret key and the alert address stay in the tool data, readable
@@ -49,7 +50,17 @@ export class SettingsService {
     @Inject(PlatformKeyHolder) private readonly platformKeys: PlatformKeyHolder,
     @Inject(AuditLogService) private readonly audit: AuditLogService,
     @Inject(OutboundAddresses) private readonly outbound: OutboundAddresses,
+    @Inject(SettingsTrials) private readonly trials: SettingsTrials,
   ) {}
+
+  /** What of the first visit is in place: the settings alone, the rest is the keys'. */
+  inPlace(): { readonly storage: boolean; readonly platformAccess: boolean; readonly alertChannel: boolean } {
+    return {
+      storage: this.read("storage", storage) !== undefined,
+      platformAccess: this.platformAccess() !== undefined,
+      alertChannel: this.read("alert_channel", alertChannel) !== undefined,
+    };
+  }
 
   platformAccess(): PlatformAccess | undefined {
     return this.read("platform_access", platformAccess);
@@ -59,100 +70,54 @@ export class SettingsService {
    * Sets how Pitrus reaches the platform. Leaving the sealed mode, or moving the panel's address, deletes the sealed
    * key: it was sealed for the panel it was made on, and a key handed over must not go to an address set since. Any
    * change forgets the keys handed over. The panel's address is required but by hand, and follows the rule of the
-   * outbound addresses (docs/adr/0028). With `copies`, the browser sealed the key again for this very address, which the
-   * person confirmed with their passkey: the key follows it (docs/adr/0054).
+   * outbound addresses (docs/adr/0028). With `sealed`, the browser sealed a key for this very address, which the person
+   * confirmed: the key is tried there first, then its copies are kept, and never the key (docs/adr/0057).
    */
-  async setPlatformAccess(actor: Actor, value: PlatformAccess, copies?: Copies): Promise<void> {
-    await this.checkPlatformAccess(value, copies);
-    const previous = this.platformAccess();
-    const changed = previous?.mode !== value.mode || previous.panelUrl !== value.panelUrl;
-    this.database.transaction((tx) => {
-      this.writePlatformAccess(tx, actor, value, copies, previous);
-    });
-    if (changed) {
-      this.platformKeys.releaseAll();
-    }
-    this.recordPlatformAccess(actor, value, copies);
-  }
-
-  private async checkPlatformAccess(value: PlatformAccess, copies: Copies | undefined): Promise<void> {
+  async setPlatformAccess(
+    actor: Actor,
+    value: PlatformAccess,
+    sealed?: SealedPlatformKey,
+    onlyIfEmpty: OnlyIfEmpty = false,
+  ): Promise<void> {
     if (value.mode !== "manual" && value.panelUrl === null) {
       throw new ApiError("panel_address_missing");
     }
-    if (copies !== undefined && value.mode !== "sealed") {
+    if (sealed !== undefined && value.mode !== "sealed") {
       throw new ApiError("platform_key_not_used");
+    }
+    const previous = this.platformAccess();
+    if (onlyIfEmpty && previous !== undefined) {
+      throw new ApiError("confirmation_required");
     }
     if (value.panelUrl !== null) {
       await this.outbound.check(value.panelUrl);
+      if (sealed !== undefined) await this.trials.platform(value.panelUrl, Secret.of(sealed.key));
     }
-  }
-
-  private writePlatformAccess(
-    tx: Transaction,
-    actor: Actor,
-    value: PlatformAccess,
-    copies: Copies | undefined,
-    previous: PlatformAccess | undefined,
-  ): void {
-    this.write(tx, "platform_access", value);
-    if (copies !== undefined) {
-      this.keys.replacePlatformKey(tx, actor, copies);
-    } else if (value.mode !== "sealed" || previous?.panelUrl !== value.panelUrl) {
-      this.keys.forgetPlatformKey(tx);
+    this.database.transaction((tx) => {
+      this.write(tx, "platform_access", value, onlyIfEmpty);
+      if (sealed !== undefined) {
+        this.keys.replacePlatformKey(tx, actor, sealed.copies);
+      } else if (value.mode !== "sealed" || previous?.panelUrl !== value.panelUrl) {
+        this.keys.forgetPlatformKey(tx);
+      }
+    });
+    if (previous?.mode !== value.mode || previous.panelUrl !== value.panelUrl) {
+      this.platformKeys.releaseAll();
     }
-  }
-
-  private recordPlatformAccess(actor: Actor, value: PlatformAccess, copies: Copies | undefined): void {
     this.audit.record("platform_access_changed", actor, { mode: value.mode, panelUrl: value.panelUrl });
-    if (copies !== undefined) {
+    if (sealed !== undefined) {
       this.audit.record("platform_key_sealed", actor, {});
     }
   }
 
-  /**
-   * Saves the settings of the first visit together, or none of them (docs/adr/0054): every address is checked before
-   * anything is written, and a refusal names the part refused. Once only: the settings are changed one by one afterwards,
-   * each with its own rules.
-   */
-  async saveFirst(actor: Actor, given: FirstSettings, namesConfirmed: boolean): Promise<void> {
-    const { copies, ...access } = given.platformAccess;
-    const { deletionConfirmation: _typed, ...place } = given.storage;
-    const { secretAccessKey } = place;
-    if (secretAccessKey === undefined) {
-      throw new ApiError("storage_secret_missing", { field: "storage" });
+  /** Keeps the platform key the browser sealed, in place of the one before, once the platform accepted it. */
+  async sealPlatformKey(actor: Actor, sealed: SealedPlatformKey): Promise<void> {
+    const access = this.platformAccess();
+    if (access?.mode !== "sealed" || access.panelUrl === null) {
+      throw new ApiError("platform_key_not_used");
     }
-    const checks: [string, () => Promise<void>][] = [
-      ["platformAccess", () => this.checkPlatformAccess(access, copies)],
-      ["storage", () => this.outbound.check(place.endpoint)],
-      [
-        "alertChannel",
-        () => (given.alertChannel === null ? Promise.resolve() : this.outbound.check(given.alertChannel.url)),
-      ],
-    ];
-    for (const [field, check] of checks) {
-      try {
-        await check();
-      } catch (error) {
-        throw error instanceof ApiError ? new ApiError(error.code, { ...error.detail, field }) : error;
-      }
-    }
-    this.database.transaction((tx) => {
-      const saved = tx.select({ name: settings.name }).from(settings).all();
-      if (saved.some(({ name }) => name === "platform_access" || name === "storage" || name === "key_opening")) {
-        throw new ApiError("settings_done");
-      }
-      this.writePlatformAccess(tx, actor, access, copies, undefined);
-      this.write(tx, "storage", { ...place, secretAccessKey } satisfies Storage);
-      if (given.alertChannel !== null) this.write(tx, "alert_channel", given.alertChannel satisfies AlertChannel);
-      this.write(tx, "key_opening", given.keyOpening);
-    });
-    this.platformKeys.releaseAll();
-    this.recordPlatformAccess(actor, access, copies);
-    this.recordStorage(actor, place, namesConfirmed);
-    if (given.alertChannel !== null) {
-      this.audit.record("alert_channel_changed", actor, { format: given.alertChannel.format });
-    }
-    this.audit.record("key_opening_changed", actor, given.keyOpening);
+    await this.trials.platform(access.panelUrl, Secret.of(sealed.key));
+    this.keys.sealPlatformKey(actor, sealed.copies);
   }
 
   /** Sets how often Pitrus asks for the keys (docs/adr/0054); what it changes for the sessions is the caller's. */
@@ -182,26 +147,37 @@ export class SettingsService {
   /**
    * Sets the storage. The secret key may be left out to keep the one set, unless the address, the region, the path
    * style (which changes the host called), the bucket or the access key ID change: a key set for one place does not
-   * follow the settings to another. The address follows the rule of the outbound addresses (docs/adr/0028).
+   * follow the settings to another. The address follows the rule of the outbound addresses (docs/adr/0028). A new
+   * place or a new key is tried before it is saved, a small object written and read back (docs/adr/0057).
    */
-  async setStorage(actor: Actor, given: z.input<typeof storageInput>, namesConfirmed = false): Promise<void> {
+  async setStorage(
+    actor: Actor,
+    given: z.input<typeof storageInput>,
+    { namesConfirmed = false, onlyIfEmpty = false }: { namesConfirmed?: boolean; onlyIfEmpty?: OnlyIfEmpty } = {},
+  ): Promise<void> {
     const input = { ...given, keepDays: given.keepDays ?? 30 };
     const previous = this.read("storage", storage);
-    const samePlace =
+    if (onlyIfEmpty && previous !== undefined) {
+      throw new ApiError("confirmation_required");
+    }
+    const sameAccess =
       previous?.endpoint === input.endpoint &&
       previous.region === input.region &&
       previous.pathStyle === input.pathStyle &&
       previous.bucket === input.bucket &&
       previous.accessKeyId === input.accessKeyId;
-    const secretAccessKey = input.secretAccessKey ?? (samePlace ? previous.secretAccessKey : undefined);
+    const secretAccessKey = input.secretAccessKey ?? (sameAccess ? previous.secretAccessKey : undefined);
     if (secretAccessKey === undefined) {
       throw new ApiError("storage_secret_missing");
     }
     await this.outbound.check(input.endpoint);
+    if (!sameAccess || previous.prefix !== input.prefix || secretAccessKey !== previous.secretAccessKey) {
+      await this.trials.storage({ ...input, secretAccessKey: Secret.of(secretAccessKey) });
+    }
     // The agents' own keys are limited to their folder of one bucket: they do not follow the storage elsewhere.
     const moved = previous !== undefined && (previous.endpoint !== input.endpoint || previous.bucket !== input.bucket);
     this.database.transaction((tx) => {
-      this.write(tx, "storage", { ...input, secretAccessKey } satisfies Storage);
+      this.write(tx, "storage", { ...input, secretAccessKey } satisfies Storage, onlyIfEmpty);
       if (moved) tx.update(agents).set({ storageAccessKeyId: null, storageSecretKey: null }).run();
     });
     this.recordStorage(actor, input, namesConfirmed);
@@ -283,16 +259,30 @@ export class SettingsService {
   }
 
   /** Sets the alert channel. Its address follows the rule of the outbound addresses (docs/adr/0028). */
-  async setAlertChannel(actor: Actor, input: z.infer<typeof alertChannelInput>): Promise<void> {
-    const url = input.url ?? this.read("alert_channel", alertChannel)?.url;
-    if (url === undefined) {
-      throw new ApiError("invalid_request");
-    }
-    await this.outbound.check(url);
+  async setAlertChannel(
+    actor: Actor,
+    input: z.infer<typeof alertChannelInput>,
+    onlyIfEmpty: OnlyIfEmpty = false,
+  ): Promise<void> {
+    const url = await this.alertUrl(input);
     this.database.transaction((tx) => {
-      this.write(tx, "alert_channel", { format: input.format, url } satisfies AlertChannel);
+      this.write(tx, "alert_channel", { format: input.format, url } satisfies AlertChannel, onlyIfEmpty);
     });
     this.audit.record("alert_channel_changed", actor, { format: input.format });
+  }
+
+  /** Sends a trial message to the address given, or to the one saved, and keeps nothing (docs/adr/0057). */
+  async tryAlertChannel(input: z.infer<typeof alertChannelInput>): Promise<void> {
+    await this.trials.alert(Secret.of(await this.alertUrl(input)), input.format);
+  }
+
+  private async alertUrl(input: z.infer<typeof alertChannelInput>): Promise<string> {
+    const url = input.url ?? this.read("alert_channel", alertChannel)?.url;
+    if (url === undefined) {
+      throw new ApiError("invalid_request", { field: "url" });
+    }
+    await this.outbound.check(url);
+    return url;
   }
 
   private read<T>(name: Name, schema: z.ZodType<T>): T | undefined {
@@ -305,8 +295,11 @@ export class SettingsService {
     return parsed.success ? parsed.data : undefined;
   }
 
-  private write(tx: Transaction, name: Name, value: unknown): void {
+  private write(tx: Transaction, name: Name, value: unknown, onlyIfEmpty: OnlyIfEmpty = false): void {
     const updatedAt = this.clock.now().toISOString();
+    if (onlyIfEmpty && tx.select({ name: settings.name }).from(settings).where(eq(settings.name, name)).get()) {
+      throw new ApiError("confirmation_required");
+    }
     tx.insert(settings)
       .values({ name, value, updatedAt })
       .onConflictDoUpdate({ target: settings.name, set: { value, updatedAt } })

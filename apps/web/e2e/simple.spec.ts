@@ -12,6 +12,9 @@ import {
   confirmProtection,
   createFirstAccount,
   finishRescueFile,
+  saveVisitPlatform,
+  saveVisitStorage,
+  skipAlerts,
 } from "./steps.ts";
 
 // The simple level (docs/adr/0054), against the development entry of the server (apps/server/src/e2e.ts): the journeys
@@ -22,7 +25,6 @@ import {
 test.describe.configure({ mode: "serial" });
 
 const MESSAGES: Record<string, Messages> = { en, fr };
-const PANEL = "https://panel.example.invalid";
 
 function format(text: string, values: Record<string, string>): string {
   return text.replace(/\{(\w+)\}/gu, (_, name: string) => values[name] ?? "");
@@ -118,29 +120,21 @@ function vault(): Promise<string[]> {
   })`);
 }
 
-test("installs with three passkeys, all the settings saved at once", async () => {
+test("installs with one passkey, the one of the account", async () => {
   const passkeys = await passkeysOf(async () => {
     await createFirstAccount(page, m);
+    await saveVisitStorage(page, m);
+    await saveVisitPlatform(page, m);
     await finishRescueFile(page, m);
-    // The advised level is chosen, and what it means is said before the choice is saved.
-    await expect(page.getByLabel(m.keyOpening.simple)).toBeChecked();
-    await expect(page.getByLabel(m.keyOpening.untilSignOut)).toBeChecked();
-    await expect(page.getByTestId("key-opening-price")).toHaveText(m.keyOpening.simpleRisk);
-    await expectAccessible(page);
-    await page.getByLabel(format(m.settings.panelLabel, { platform: "Dokploy" })).fill(PANEL);
-    await page.getByLabel(m.settings.keyTitle).fill(PLATFORM_KEY);
-    await page.getByLabel(m.settings.endpoint, { exact: true }).fill("https://storage.example.invalid");
-    await page.getByLabel(m.settings.region, { exact: true }).fill("test-region");
-    await page.getByLabel(m.settings.bucket, { exact: true }).fill("test-bucket");
-    await page.getByLabel(m.settings.accessKeyId, { exact: true }).fill("e2e-access-key-id");
-    await page.getByLabel(m.settings.secretAccessKey).fill("e2e-storage-secret-0123456789");
-    await page.getByRole("button", { name: m.firstSettings.submit }).click();
-    await expect(page.getByRole("heading", { name: m.overview.title })).toBeVisible();
+    await skipAlerts(page, m);
   });
-  expect(passkeys).toBeLessThanOrEqual(3);
-  // The platform's key is sealed: only the hand-over for a procedure carries it, never the settings.
+  // Made, then used once to open the key of the account: what fills an empty place needs no other.
+  expect(passkeys).toBeLessThanOrEqual(2);
+  // The platform's key is sealed: it goes once with its copies, to be tried before they are kept (docs/adr/0057).
+  expect(sent.filter(({ body }) => body.includes(PLATFORM_KEY)).map(({ path }) => path)).toEqual([
+    "PUT /api/settings/platform-access",
+  ]);
   for (const { path, body } of sent) {
-    if (!path.endsWith("/platform-key/handover")) expect(body, path).not.toContain(PLATFORM_KEY);
     expect(body, path).not.toMatch(/AGE-SECRET-KEY/iu);
   }
 });

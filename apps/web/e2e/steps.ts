@@ -1,17 +1,70 @@
+import { createHmac } from "node:crypto";
+
 import { expect, type Locator, type Page } from "@playwright/test";
 
 import type { Messages } from "../src/i18n/messages.ts";
-import { SETUP_TOKEN } from "./settings.ts";
+import { PLATFORM_KEY, SETUP_TOKEN } from "./settings.ts";
 
-// Steps that several suites go through: those of the first visit, and the passphrase an unlock asks for.
+// Steps that several suites go through: those of the first visit (docs/adr/0057), and the passphrase an unlock asks
+// for.
 
-/** The first account, whose passkey must open keys: made with the setup token, it leads to the rescue file. */
+/** What the suites save on the first visit: addresses that exist nowhere, tried by the development entry alone. */
+export const STORAGE = {
+  endpoint: "https://storage.example.invalid",
+  region: "test-region",
+  bucket: "test-bucket",
+  prefix: "pitrus-e2e",
+  accessKeyId: "e2e-access-key-id",
+  secretAccessKey: "e2e-storage-secret-0123456789",
+};
+export const PANEL = "https://panel.example.invalid";
+const PLATFORM = "Dokploy";
+
+function withPlatform(text: string): string {
+  return text.replace("{platform}", PLATFORM);
+}
+
+/** The first account, whose passkey must open keys: made with the setup token, it leads to the storage. */
 export async function createFirstAccount(page: Page, m: Messages): Promise<void> {
   await page.goto("/setup");
+  await page.getByRole("link", { name: m.visit.welcome.start }).click();
   await page.getByLabel(m.setup.tokenLabel).fill(SETUP_TOKEN);
   await page.getByLabel(m.setup.nameLabel).fill("Ada Lovelace");
-  await page.getByRole("button", { name: m.setup.submit }).click();
-  await expect(page.getByRole("heading", { name: m.rescueFile.title })).toBeVisible();
+  await page.getByRole("button", { name: m.visit.account.createPasskey }).click();
+  await expect(page.getByRole("heading", { name: m.visit.storage.title })).toBeVisible();
+}
+
+/** The second step: the storage, tried then saved. Leads to the platform. */
+export async function saveVisitStorage(page: Page, m: Messages, changes: Partial<typeof STORAGE> = {}): Promise<void> {
+  const storage = { ...STORAGE, ...changes };
+  await expect(page.getByRole("heading", { name: m.visit.storage.title })).toBeVisible();
+  await page.getByLabel(m.visit.storage.endpoint).fill(storage.endpoint);
+  await page.getByLabel(m.visit.storage.bucket).fill(storage.bucket);
+  await page.getByLabel(m.visit.storage.accessKeyId).fill(storage.accessKeyId);
+  await page.getByLabel(m.visit.storage.secretAccessKey, { exact: true }).fill(storage.secretAccessKey);
+  const region = page.getByLabel(m.settings.region, { exact: true });
+  if (!(await region.isVisible())) await page.getByRole("button", { name: m.visit.storage.advanced }).click();
+  await region.fill(storage.region);
+  await page.getByLabel(m.visit.storage.prefix).fill(storage.prefix);
+  await page.getByRole("button", { name: m.visit.check }).click();
+  await expect(page.getByRole("heading", { name: withPlatform(m.visit.platform.title) })).toBeVisible();
+}
+
+/** How Pitrus acts on the platform, in the third step. */
+export type Access = "sealed" | "disposable" | "manual";
+
+/** The third step: how Pitrus acts on the platform, its key tried when it is given. Leads to the rescue file. */
+export async function saveVisitPlatform(page: Page, m: Messages, access: Access = "sealed"): Promise<void> {
+  await expect(page.getByRole("heading", { name: withPlatform(m.visit.platform.title) })).toBeVisible();
+  await page.getByRole("radio", { name: m.visit.platform[access] }).check();
+  if (access !== "manual") {
+    await page.getByLabel(withPlatform(m.visit.platform.address), { exact: true }).fill(PANEL);
+  }
+  if (access === "sealed") {
+    await page.getByLabel(withPlatform(m.visit.platform.key), { exact: true }).fill(PLATFORM_KEY);
+  }
+  await page.getByRole("button", { name: access === "sealed" ? m.visit.check : m.visit.continue }).click();
+  await expect(page.getByRole("heading", { name: m.visit.rescueFile.title })).toBeVisible();
 }
 
 export interface RescueFile {
@@ -20,64 +73,110 @@ export interface RescueFile {
   readonly recoveryCodes: string[];
 }
 
-/** Downloads the rescue file, named with the short fingerprint of the master key, and reads it. */
-export async function downloadRescueFile(page: Page, m: Messages): Promise<RescueFile & { readonly name: string }> {
-  const [download] = await Promise.all([
-    page.waitForEvent("download"),
-    page.getByRole("button", { name: m.rescueFile.download }).click(),
-  ]);
-  const name = download.suggestedFilename();
-  expect(name).toMatch(/^pitrus-rescue-localhost-[0-9a-f]{8}\.txt$/u);
-  const stream = await download.createReadStream();
+/**
+ * The six digits a TOTP application shows for a key (RFC 6238: SHA-1, 30 seconds); `ahead`: those of a later step, since
+ * the server takes no code twice, and takes the next one early.
+ */
+export function totpCode(secret: string, ahead = 0): string {
+  const bits = Array.from(secret.replace(/[\s=]/gu, ""))
+    .map((letter) => "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".indexOf(letter).toString(2).padStart(5, "0"))
+    .join("");
+  const key = Buffer.from((bits.match(/.{8}/gu) ?? []).map((byte) => Number.parseInt(byte, 2)));
+  const step = Buffer.alloc(8);
+  step.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30_000) + ahead));
+  const digest = createHmac("sha1", key).update(step).digest();
+  const offset = (digest.at(-1) ?? 0) & 0xf;
+  return String((digest.readUInt32BE(offset) & 0x7fffffff) % 1_000_000).padStart(6, "0");
+}
+
+/** Answers "Confirm it is you" with the password, and with its code when the account has a TOTP. */
+export async function confirmWithPassword(page: Page, m: Messages, password: string, code?: string): Promise<void> {
+  const window = page.getByTestId("confirm-window");
+  await window.getByLabel(m.confirm.password, { exact: true }).fill(password);
+  if (code !== undefined) await window.getByLabel(m.confirm.code).fill(code);
+  await window.getByRole("button", { name: m.confirm.submit }).click();
+}
+
+/** The text of a file the page has downloaded by an action, and its name. */
+export async function downloaded(
+  page: Page,
+  action: () => Promise<void>,
+): Promise<{ readonly name: string; readonly text: string }> {
+  const [download] = await Promise.all([page.waitForEvent("download"), action()]);
   const chunks: Buffer[] = [];
-  for await (const chunk of stream) {
+  for await (const chunk of await download.createReadStream()) {
     chunks.push(chunk as Buffer);
   }
-  const text = Buffer.concat(chunks).toString("utf8");
-  return { name, text, recoveryCodes: text.match(/[0-9A-Z]{4}(?:-[0-9A-Z]{4}){3}/gu) ?? [] };
+  return { name: download.suggestedFilename(), text: Buffer.concat(chunks).toString("utf8") };
+}
+
+/** The recovery codes a file holds. */
+export function codesOf(text: string): string[] {
+  return text.match(/\b[0-9A-Z]{4}(?:-[0-9A-Z]{4}){3}\b/gu) ?? [];
+}
+
+/** Downloads the rescue file, named with the short fingerprint of the master key, and reads it. */
+export async function downloadRescueFile(page: Page, m: Messages, confirm?: () => Promise<void>): Promise<RescueFile> {
+  const { name, text } = await downloaded(page, async () => {
+    await page.getByRole("button", { name: m.visit.rescueFile.download }).click();
+    await confirm?.();
+  });
+  expect(name).toMatch(/^pitrus-rescue-localhost-[0-9a-f]{8}\.txt$/u);
+  return { text, recoveryCodes: codesOf(text) };
 }
 
 /**
- * The second step of the first visit: the rescue file downloaded, then the master key kept sealed by Pitrus, or, not
- * kept, the file provided once more. Leads to the first settings.
+ * The fourth step: the rescue file downloaded, then kept. Leads to the alerts. `confirm`: what the person answers when
+ * the file replaces another.
  */
-export async function finishRescueFile(page: Page, m: Messages, { kept = true } = {}): Promise<RescueFile> {
-  await expect(page.getByRole("heading", { name: m.rescueFile.title })).toBeVisible();
-  const { name, text, recoveryCodes } = await downloadRescueFile(page, m);
-  expect(recoveryCodes).toHaveLength(10);
+export async function finishRescueFile(page: Page, m: Messages, confirm?: () => Promise<void>): Promise<RescueFile> {
+  await expect(page.getByRole("heading", { name: m.visit.rescueFile.title })).toBeVisible();
+  const file = await downloadRescueFile(page, m, confirm);
+  expect(file.recoveryCodes).toHaveLength(10);
   await page.getByLabel(m.rescueFile.confirm).check();
-  const next = page.getByRole("button", { name: m.rescueFile.continue });
-  if (!kept) {
-    await page.getByRole("button", { name: m.rescueFile.options }).click();
-    await page.getByLabel(m.masterKey.provide).check();
-    // Not kept, the key exists nowhere else: going on asks for the file downloaded.
-    await next.click();
-    await expect(page.getByRole("alert")).toHaveText(m.errors.not_a_key);
-    // The proof takes the file itself: there is nothing to paste on the first visit.
-    await expect(page.getByLabel(m.masterKeyInput.pasteLabel)).toBeHidden();
-    await page.getByLabel(m.masterKeyInput.fileLabel).setInputFiles({
-      name,
-      mimeType: "text/plain",
-      buffer: Buffer.from(text, "utf8"),
-    });
-  }
-  await next.click();
-  await expect(page.getByRole("heading", { name: m.firstSettings.title })).toBeVisible();
-  return { text, recoveryCodes };
-}
-
-/** Leaves the first settings for later: the installation stays at the strict level until someone chooses. */
-export async function leaveFirstSettings(page: Page, m: Messages): Promise<void> {
-  await page.getByRole("button", { name: m.firstSettings.later }).click();
-  await expect(page.getByRole("heading", { name: m.overview.title })).toBeVisible();
-}
-
-/** The whole first visit, its settings left for later. */
-export async function firstVisit(page: Page, m: Messages): Promise<RescueFile> {
-  await createFirstAccount(page, m);
-  const file = await finishRescueFile(page, m);
-  await leaveFirstSettings(page, m);
+  await page.getByRole("button", { name: m.visit.continue }).click();
+  await expect(page.getByRole("heading", { name: m.visit.alerts.title })).toBeVisible();
   return file;
+}
+
+/** The last step left for later, then the end of the visit, and the interface itself. */
+export async function skipAlerts(page: Page, m: Messages): Promise<void> {
+  await page.getByRole("link", { name: m.visit.alerts.skip }).click();
+  await expect(page.getByRole("heading", { name: m.visit.done.title })).toBeVisible();
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: m.overview.title, level: 1 })).toBeVisible();
+}
+
+/**
+ * Has each gesture ask again (docs/adr/0054), which a new installation does not do. The suites of the gestures
+ * themselves run at this level, where each asks for all it may ask.
+ */
+export async function goStrict(page: Page, m: Messages): Promise<void> {
+  await page.goto("/settings");
+  const section = page.locator("#key-opening");
+  await section.getByLabel(m.keyOpening.strict, { exact: true }).check();
+  await section.getByRole("button", { name: m.keyOpening.save }).click();
+  await expect(section.getByRole("status")).toHaveText(m.settings.saved);
+}
+
+/** The whole first visit, its alerts left for later, then the strict level. */
+export async function firstVisit(page: Page, m: Messages, access: Access = "sealed"): Promise<RescueFile> {
+  await createFirstAccount(page, m);
+  await saveVisitStorage(page, m);
+  await saveVisitPlatform(page, m, access);
+  const file = await finishRescueFile(page, m);
+  await skipAlerts(page, m);
+  await goStrict(page, m);
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: m.overview.title, level: 1 })).toBeVisible();
+  return file;
+}
+
+/** Hands the platform's key over from the settings, for the gestures that follow. */
+export async function handKeyOver(page: Page, m: Messages): Promise<void> {
+  await page.goto("/settings");
+  await page.locator("#access").getByRole("button", { name: m.settings.unlockAndHandOver }).click();
+  await expect(page.getByTestId("platform-key-held")).not.toHaveText(m.settings.notHeld);
 }
 
 /** Asks for the protection of the database shown, and confirms what it does to it. */

@@ -22,6 +22,8 @@ export interface AuditDetailsByAction {
   signed_out: Record<string, never>;
   invitation_created: { readonly expiresAt: string };
   passkey_added: Record<string, never>;
+  /** The first recovery codes of the account, made for its rescue file. */
+  recovery_codes_created: Record<string, never>;
   recovery_codes_replaced: Record<string, never>;
   passkey_removed: Record<string, never>;
   /** An administrator created the account key that the secrets are sealed to, opened by this method. */
@@ -154,6 +156,7 @@ export const AUDIT_ACTIONS = [
   "signed_out",
   "invitation_created",
   "passkey_added",
+  "recovery_codes_created",
   "recovery_codes_replaced",
   "passkey_removed",
   "account_key_created",
@@ -215,6 +218,7 @@ export const AUDIT_KIND_OF = {
   setup_refused: "accounts",
   invitation_created: "accounts",
   passkey_added: "accounts",
+  recovery_codes_created: "accounts",
   recovery_codes_replaced: "accounts",
   passkey_removed: "accounts",
   account_removed: "accounts",

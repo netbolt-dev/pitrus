@@ -42,9 +42,17 @@ describe("the server", () => {
   });
 
   it("asks for the first account until one exists", async () => {
-    expect(await (await get("/api/status")).json()).toEqual({ setupRequired: true, setupTokenConfigured: true });
+    expect(await (await get("/api/status")).json()).toEqual({
+      setupRequired: true,
+      setupTokenConfigured: true,
+      platform: "Dokploy",
+    });
     seedAccount("ada");
-    expect(await (await get("/api/status")).json()).toEqual({ setupRequired: false, setupTokenConfigured: true });
+    expect(await (await get("/api/status")).json()).toEqual({
+      setupRequired: false,
+      setupTokenConfigured: true,
+      platform: "Dokploy",
+    });
   });
 
   it("refuses a change from another origin, or without one", async () => {

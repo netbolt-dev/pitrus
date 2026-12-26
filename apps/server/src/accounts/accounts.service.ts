@@ -113,11 +113,6 @@ export interface CodeAwaited {
   readonly ceremonyToken: string;
 }
 
-/** A session opened by creating an account, with the recovery codes shown once. */
-export interface CreatedAccount extends OpenedSession {
-  readonly recoveryCodes: string[];
-}
-
 export function sameSecret(given: string, expected: string): boolean {
   const digest = (value: string) => createHash("sha256").update(value, "utf8").digest();
   return timingSafeEqual(digest(given), digest(expected));
@@ -179,21 +174,24 @@ export class AccountsService {
     ceremonyToken: string | undefined,
     response: RegistrationResponseJSON,
     ipAddress: string | undefined,
-  ): Promise<CreatedAccount> {
+    browserKey?: string,
+  ): Promise<OpenedSession> {
     const { ceremony, credential } = await this.finishRegistration(ceremonyToken, "setup", response);
     return this.database.transaction((tx) => {
-      this.checkNoAccount(tx);
+      this.startInstallation(tx);
       const { accountName, userHandle } = ceremony;
       const account = this.insertAccount(tx, { id: newId(), name: accountName ?? "", userHandle: userHandle ?? "" });
       this.insertPasskey(tx, account.id, credential);
-      return this.openCreated(tx, account, "setup_token", ipAddress);
+      return this.openCreated(account, "setup_token", ipAddress, browserKey);
     });
   }
 
-  private checkNoAccount(tx: Transaction): void {
+  /** What goes with the first account: there is no other, and Pitrus starts at the simple level (docs/adr/0057). */
+  private startInstallation(tx: Transaction): void {
     if (tx.select({ id: accounts.id }).from(accounts).limit(1).get() !== undefined) {
       throw new ApiError("setup_done");
     }
+    this.keyOpening.start(tx, this.clock.now());
   }
 
   /** The first account, with a password (docs/adr/0057). */
@@ -211,9 +209,9 @@ export class AccountsService {
     ceremonyToken: string | undefined,
     input: NewPasswordAccount,
     ipAddress: string | undefined,
-  ): CreatedAccount {
+  ): OpenedSession {
     return this.finishPassword(ceremonyToken, "setup_password", input, (tx, account) => {
-      this.checkNoAccount(tx);
+      this.startInstallation(tx);
       return this.insertWithPassword(tx, account, input, "setup_token", ipAddress);
     });
   }
@@ -258,14 +256,14 @@ export class AccountsService {
     response: RegistrationResponseJSON,
     ipAddress: string | undefined,
     browserKey?: string,
-  ): Promise<CreatedAccount> {
+  ): Promise<OpenedSession> {
     const { ceremony, credential } = await this.finishRegistration(ceremonyToken, "invitation", response);
     return this.database.transaction((tx) => {
       const { accountName, userHandle } = ceremony;
       const account = this.insertAccount(tx, { id: newId(), name: accountName ?? "", userHandle: userHandle ?? "" });
       this.insertPasskey(tx, account.id, credential);
       this.useInvitation(tx, ceremony.invitationId, account.id);
-      return this.openCreated(tx, account, "invitation", ipAddress, browserKey);
+      return this.openCreated(account, "invitation", ipAddress, browserKey);
     });
   }
 
@@ -292,7 +290,7 @@ export class AccountsService {
     ceremonyToken: string | undefined,
     input: NewPasswordAccount,
     ipAddress: string | undefined,
-  ): CreatedAccount {
+  ): OpenedSession {
     return this.finishPassword(ceremonyToken, "invitation_password", input, (tx, account, invitationId) => {
       const created = this.insertWithPassword(tx, account, input, "invitation", ipAddress);
       this.useInvitation(tx, invitationId, account.id);
@@ -794,15 +792,41 @@ export class AccountsService {
     return { secret, address: totpAddress(secret, name, new URL(this.config.origin).hostname) };
   }
 
-  /** Replaces every recovery code of the account, and closes its other sessions. */
-  replaceRecoveryCodes(account: AccountRef, sessionToken: string, ipAddress: string | undefined): string[] {
-    const codes = this.database.transaction((tx) => {
-      tx.delete(recoveryCodes).where(eq(recoveryCodes.accountId, account.id)).run();
-      return this.insertRecoveryCodes(tx, account.id);
+  /**
+   * Makes the recovery codes of the account, shown once: the first ones, or new ones in place of all the others, which
+   * also closes its other sessions. `onlyFirst`: the browser confirmed, not the person, who alone replaces codes.
+   */
+  makeRecoveryCodes(
+    account: AccountRef,
+    sessionToken: string,
+    onlyFirst: boolean,
+    ipAddress: string | undefined,
+  ): string[] {
+    const { codes, first } = this.database.transaction((tx) => {
+      const removed = tx.delete(recoveryCodes).where(eq(recoveryCodes.accountId, account.id)).run().changes;
+      if (onlyFirst && removed > 0) {
+        throw new ApiError("confirmation_required");
+      }
+      return { codes: this.insertRecoveryCodes(tx, account.id), first: removed === 0 };
     });
-    this.sessions.closeOthers(account.id, sessionToken);
-    this.audit.record("recovery_codes_replaced", { account, ipAddress }, {});
+    if (first) {
+      this.audit.record("recovery_codes_created", { account, ipAddress }, {});
+    } else {
+      this.sessions.closeOthers(account.id, sessionToken);
+      this.audit.record("recovery_codes_replaced", { account, ipAddress }, {});
+    }
     return codes;
+  }
+
+  /** Whether the account ever had recovery codes, used up or not: the visit ends only once it did. */
+  hasRecoveryCodes(accountId: string): boolean {
+    const any = this.database
+      .select({ hash: recoveryCodes.codeHash })
+      .from(recoveryCodes)
+      .where(eq(recoveryCodes.accountId, accountId))
+      .limit(1)
+      .get();
+    return any !== undefined;
   }
 
   // Shared steps.
@@ -878,8 +902,8 @@ export class AccountsService {
     ceremonyToken: string | undefined,
     kind: "setup_password" | "invitation_password",
     input: NewPasswordAccount,
-    create: (tx: Transaction, account: AccountRef, invitationId: string | null) => CreatedAccount,
-  ): CreatedAccount {
+    create: (tx: Transaction, account: AccountRef, invitationId: string | null) => OpenedSession,
+  ): OpenedSession {
     const ceremony = this.ceremonies.peek(ceremonyToken, kind);
     if (ceremony?.accountId == null || ceremony.accountName === null) {
       throw new ApiError("ceremony_expired");
@@ -903,10 +927,10 @@ export class AccountsService {
     { password, accountKey, browserKey }: NewPasswordAccount,
     via: "setup_token" | "invitation",
     ipAddress: string | undefined,
-  ): CreatedAccount {
+  ): OpenedSession {
     this.insertAccount(tx, { ...account, userHandle: randomBytes(32).toString("base64url") });
     this.passwords.set(tx, account, password, accountKey.sealed);
-    const created = this.openCreated(tx, account, via, ipAddress, browserKey);
+    const created = this.openCreated(account, via, ipAddress, browserKey);
     const copy = { method: "passphrase" as const, sealed: accountKey.sealed };
     this.keys.insertAccountKey(tx, { account, ipAddress }, accountKey.publicKey, copy);
     return created;
@@ -921,17 +945,15 @@ export class AccountsService {
     return { id, name };
   }
 
-  /** What follows any creation: the recovery codes, the audit log and the first session. */
+  /** What follows any creation: the audit log and the first session. The recovery codes come later in the visit. */
   private openCreated(
-    tx: Transaction,
     account: AccountRef,
     via: "setup_token" | "invitation",
     ipAddress: string | undefined,
     browserKey?: string,
-  ): CreatedAccount {
-    const recoveryCodes = this.insertRecoveryCodes(tx, account.id);
+  ): OpenedSession {
     this.audit.record("account_created", { account, ipAddress }, { via });
-    return { ...this.openSession(account, "registration", browserKey), recoveryCodes };
+    return this.openSession(account, "registration", browserKey);
   }
 
   private insertPasskey(tx: Transaction | Database, accountId: string, credential: NewCredential): void {

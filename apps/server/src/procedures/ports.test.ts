@@ -1,7 +1,7 @@
 import { OutboundAddressRefusedError, Secret, STRICT_OUTBOUND_RULE } from "@pitrus/core";
 import { describe, expect, it } from "vitest";
 
-import type { StorageAccess } from "../settings/settings.service.js";
+import type { StorageAccess } from "../settings/settings.js";
 import { productionPorts } from "./ports.js";
 
 // The adapters of production, which the other tests of the server replace with fakes: each one reached under the rule

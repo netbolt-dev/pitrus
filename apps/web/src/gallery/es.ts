@@ -145,6 +145,10 @@ export const es: Translation<typeof en> = {
       title: "Progreso",
       rule: "Para una espera de más de diez segundos, una barra con el porcentaje y el tiempo restante.",
     },
+    level: {
+      title: "Nivel",
+      rule: "Compara unas pocas opciones en una cualidad, como la protección de una forma de iniciar sesión: la palabra la dice, tres barras la repiten. El más bajo toma el color de un error: es el que hay que evitar. Una cantidad o un avance es una barra de progreso.",
+    },
     spinner: {
       title: "Espera",
       rule: "Menos de un segundo, nada; de dos a diez segundos, un indicador que dice lo que hace; más allá, una barra de progreso.",
@@ -211,7 +215,7 @@ export const es: Translation<typeof en> = {
     },
     journey: {
       title: "Recorrido",
-      rule: "Unas pocas páginas que se recorren en orden una vez, como la primera visita: dónde está la persona, qué está hecho, qué falta. Los pasos de un procedimiento son los Pasos.",
+      rule: "Unas pocas páginas que se recorren en orden una sola vez, como la primera visita: dónde está la persona, qué está hecho, qué queda, y una palabra de cada página cuando importa, como «opcional». Los pasos de una operación son Pasos.",
     },
     dayBar: {
       title: "Barra de días",
@@ -220,6 +224,10 @@ export const es: Translation<typeof en> = {
     dayBand: {
       title: "Banda de un día",
       rule: "Las 24 horas del día que eligió una barra de días, debajo de ella: sus partes con el color de su estado, o marcas a las horas en que algo ocurrió, y las horas debajo. Nunca sola: las líneas de debajo dicen con palabras lo que dibuja.",
+    },
+    qrCode: {
+      title: "Código QR",
+      rule: "Para un texto que otro dispositivo lee con su cámara, como la dirección de un TOTP, siempre junto al mismo texto escrito. Oscuro sobre blanco en los dos temas, con su margen: muchas aplicaciones no leen un código invertido.",
     },
     avatar: {
       title: "Iniciales",
@@ -446,7 +454,17 @@ export const es: Translation<typeof en> = {
     journeyAccount: "Cuenta",
     journeyCodes: "Códigos de recuperación",
     journeyKeys: "Sus claves",
-    journeyMaster: "Clave maestra",
+    journeyMandatory: "Obligatorio",
+    journeyOptional: "Opcional",
+    journeyAlerts: "Alertas",
+    levelLabel: "Protección",
+    levelHigh: "Muy fuerte",
+    levelMiddle: "Fuerte",
+    levelLow: "Débil",
+    qrCodeLabel: "Código QR de una dirección",
+    qrCodeText: "La misma dirección",
+    asideSafe: "Seguro",
+    asideRisky: "Arriesgado",
     dayBarLabel: "orders-prod en los últimos 14 días",
     dayTip: "{day} · {state}",
     legendOk: "Restaurable",

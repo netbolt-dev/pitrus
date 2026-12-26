@@ -11,6 +11,7 @@ import {
   UiConfirmDialog,
   UiDialog,
   UiEmptyState,
+  UiLevel,
   UiPopover,
   UiProgress,
   UiProperties,
@@ -161,6 +162,12 @@ function confirmed(): void {
     </p>
 
     <UiProgress v-else-if="page === 'progress'" :label="t('demo.uploading')" :value="62" :remaining="remaining" />
+
+    <template v-else-if="page === 'level'">
+      <UiLevel :label="t('demo.levelLabel')" :word="t('demo.levelHigh')" :level="3" />
+      <UiLevel :label="t('demo.levelLabel')" :word="t('demo.levelMiddle')" :level="2" />
+      <UiLevel :label="t('demo.levelLabel')" :word="t('demo.levelLow')" :level="1" />
+    </template>
 
     <div v-else-if="page === 'spinner'" class="demo-row">
       <UiSpinner :label="t('demo.loading')" />

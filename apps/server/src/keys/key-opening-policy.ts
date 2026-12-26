@@ -25,6 +25,18 @@ export class KeyOpeningPolicy {
     return parsed.success ? parsed.data : { level: "strict" };
   }
 
+  /**
+   * What a new installation starts with (docs/adr/0057): the simple level, until the sign-out, with its first account.
+   * An installation that has a setting keeps it.
+   */
+  start(tx: Pick<Database, "insert">, now: Date): void {
+    const value: KeyOpening = { level: "simple", duration: "until_sign_out" };
+    tx.insert(settings)
+      .values({ name: "key_opening", value, updatedAt: now.toISOString() })
+      .onConflictDoNothing()
+      .run();
+  }
+
   /** How long a browser remembers the keys, in milliseconds; undefined at the strict level, where none does. */
   lifetime(): number | undefined {
     const opening = this.current();

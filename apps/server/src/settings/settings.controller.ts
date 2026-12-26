@@ -1,8 +1,9 @@
 import { Body, Controller, Get, HttpCode, Inject, Post, Put, Req, Res, UseGuards } from "@nestjs/common";
+import { Throttle } from "@nestjs/throttler";
 import type { Response } from "express";
 
-import { giveSession } from "../accounts/accounts.controller.js";
-import { Confirmed } from "../keys/confirmations.js";
+import { ATTEMPTS, giveSession } from "../accounts/accounts.controller.js";
+import { Confirmed, filling } from "../keys/confirmations.js";
 import { KeyOpeningPolicy } from "../keys/key-opening-policy.js";
 import { ProceduresService } from "../procedures/procedures.service.js";
 import { RetentionService } from "../retention/retention.service.js";
@@ -15,7 +16,6 @@ import {
   namesTyped,
   samePlace,
   alertChannelInput,
-  firstSettings,
   keyOpeningChange,
   PLATFORM_INTERNAL_PANEL_ADDRESS,
   PLATFORM_NAME,
@@ -50,28 +50,6 @@ export class SettingsController {
   }
 
   /**
-   * The settings of the first visit, saved at once under one confirmation (docs/adr/0054). At the simple level, the
-   * browser that saves them remembers the keys from then on.
-   */
-  @Post("first")
-  @Confirmed()
-  @HttpCode(200)
-  async saveFirst(
-    @Body() body: unknown,
-    @Req() request: SignedInRequest,
-    @Res({ passthrough: true }) response: Response,
-  ): Promise<{ vaultHalf: string | null }> {
-    const value = parse(firstSettings, body);
-    const asked = this.retention.confirmationNames(value.storage);
-    if (!namesTyped(asked, value.storage.deletionConfirmation)) {
-      throw new ApiError("retention_confirmation_required", { field: "storage" });
-    }
-    await this.settings.saveFirst(actor(request), value, asked.length > 0);
-    void this.retention.inspect().catch(() => undefined);
-    return this.bind(request, response, value.browserKey);
-  }
-
-  /**
    * How often Pitrus asks for the keys (docs/adr/0054). Always confirmed by the person, so that a stolen session cannot
    * lower it. At the strict level, no browser remembers the keys any more: every session bound to one closes, but this
    * one, which goes on as a short one. A shorter duration ends the open ones sooner; a longer one prolongs only this one.
@@ -100,18 +78,18 @@ export class SettingsController {
   }
 
   @Put("platform-access")
-  @Confirmed()
+  @Confirmed({ byBrowser: "to_fill" })
   @HttpCode(204)
   async setPlatformAccess(@Body() body: unknown, @Req() request: SignedInRequest): Promise<void> {
-    const { copies, ...value } = parse(platformAccessChange, body);
+    const { sealed, ...value } = parse(platformAccessChange, body);
     // Manual mode finds an agent by the name its server is shown under, and sees no renaming: the names are read once
     // more while the key is there (docs/adr/0027).
     if (value.mode === "manual") await this.procedures.followServerNames(actor(request), request.sessionToken);
-    await this.settings.setPlatformAccess(actor(request), value, copies);
+    await this.settings.setPlatformAccess(actor(request), value, sealed, filling(request));
   }
 
   @Put("storage")
-  @Confirmed()
+  @Confirmed({ byBrowser: "to_fill" })
   @HttpCode(204)
   async setStorage(@Body() body: unknown, @Req() request: SignedInRequest): Promise<void> {
     const { deletionConfirmation, ...value } = parse(storageChange, body);
@@ -123,7 +101,10 @@ export class SettingsController {
     if (!namesTyped(asked, deletionConfirmation)) {
       throw new ApiError("retention_confirmation_required");
     }
-    await this.settings.setStorage(actor(request), value, asked.length > 0);
+    await this.settings.setStorage(actor(request), value, {
+      namesConfirmed: asked.length > 0,
+      onlyIfEmpty: filling(request),
+    });
     if (
       !samePlace(previous, value) ||
       previous?.accessKeyId !== value.accessKeyId ||
@@ -155,11 +136,20 @@ export class SettingsController {
   }
 
   @Put("alert-channel")
-  @Confirmed()
+  @Confirmed({ byBrowser: "to_fill" })
   @HttpCode(204)
   async setAlertChannel(@Body() body: unknown, @Req() request: SignedInRequest): Promise<void> {
     const value = parse(alertChannelInput, body);
-    await this.settings.setAlertChannel(actor(request), value);
+    await this.settings.setAlertChannel(actor(request), value, filling(request));
+  }
+
+  /** Sends a trial message to the address typed, or to the one saved: the person sees it arrive before they save. */
+  @Post("alert-channel/trial")
+  @Confirmed({ byBrowser: "always" })
+  @Throttle(ATTEMPTS)
+  @HttpCode(204)
+  async tryAlertChannel(@Body() body: unknown): Promise<void> {
+    await this.settings.tryAlertChannel(parse(alertChannelInput, body));
   }
 }
 

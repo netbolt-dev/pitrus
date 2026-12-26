@@ -4,18 +4,14 @@
 // show them the same way.
 import { useTexts } from "../i18n/index.js";
 import { UiButton, UiCopyValue, UiIcon } from "../kit/index.js";
+import { downloadText } from "./download.js";
 
 const props = defineProps<{ codes: readonly string[] }>();
 const { t } = useTexts();
 
 /** A text file of the codes, one a line, made here: the codes never travel again. */
 function download(): void {
-  const url = URL.createObjectURL(new Blob([`${props.codes.join("\n")}\n`], { type: "text/plain" }));
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = "pitrus-recovery-codes.txt";
-  link.click();
-  URL.revokeObjectURL(url);
+  downloadText("pitrus-recovery-codes.txt", `${props.codes.join("\n")}\n`);
 }
 </script>
 

@@ -1,7 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 
 import { refuseTakenPorts } from "./ports.ts";
-import { languagesOf, PLATFORM_KEY, SETUP_TOKEN, stopServersOnTerm, SUITES } from "./settings.ts";
+import { languagesOf, serverOf, startsItsServers, stopServersOnTerm, SUITES } from "./settings.ts";
 
 // End-to-end tests of the interface: the built server (apps/server/dist) serving the built interface (dist/, or
 // dist-gallery/ for the gallery of the kit), in Chromium with a virtual authenticator, once in English and once in
@@ -29,36 +29,28 @@ const config = defineConfig({
       use: { locale: language.locale, baseURL: `http://localhost:${String(language.port + suite.portOffset)}` },
     })),
   ),
-  webServer: SUITES.flatMap((suite) =>
+  webServer: SUITES.filter((suite) => !startsItsServers(suite)).flatMap((suite) =>
     languagesOf(suite).map((language) => {
-      const port = language.port + suite.portOffset;
-      const data = `e2e/.data/${suite.prefix}${language.name}`;
+      const { args, env, data } = serverOf(`${suite.prefix}${language.name}`);
       return {
         // A fresh tool data for each run: the server creates the folder. The shell gives its place to the server
-        // (exec), which ends with Playwright, even killed (e2e/while-parent-lives.ts): no port stays taken.
-        command: `rm -rf ${data} && exec node --import ./e2e/while-parent-lives.ts ../server/${suite.entry}`,
+        // (exec), which ends with Playwright.
+        command: `rm -rf ${data} && exec node ${args.join(" ")}`,
         cwd: "..",
-        url: `http://localhost:${String(port)}/api/status`,
+        url: `http://localhost:${String(language.port + suite.portOffset)}/api/status`,
         reuseExistingServer: false,
         stdout: "ignore" as const,
         stderr: "pipe" as const,
-        env: {
-          PITRUS_ORIGIN: `http://localhost:${String(port)}`,
-          PITRUS_HOST: "127.0.0.1",
-          PITRUS_PORT: String(port),
-          PITRUS_DATABASE: `${data}/pitrus.sqlite`,
-          PITRUS_SETUP_TOKEN: SETUP_TOKEN,
-          PITRUS_WEB_ROOT: suite.webRoot,
-          PITRUS_AGENT_IMAGE: "registry.example.invalid/pitrus/agent:e2e",
-          PITRUS_E2E_PLATFORM_KEY: PLATFORM_KEY,
-          ...("env" in suite ? suite.env : {}),
-        },
+        env,
       };
     }),
   ),
 });
 
 // Another program on the port of a server ends the run here, before Playwright starts the first one (e2e/ports.ts).
-await refuseTakenPorts(config);
+await refuseTakenPorts(
+  config,
+  SUITES.filter(startsItsServers).flatMap((suite) => languagesOf(suite).map(({ port }) => port + suite.portOffset)),
+);
 
 export default config;

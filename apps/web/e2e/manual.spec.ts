@@ -111,22 +111,7 @@ async function applyEveryStep(checks: boolean[], raise?: string): Promise<void> 
 }
 
 test("sets up the installation in manual mode", async () => {
-  await firstVisit(page, m);
-
-  await page.goto("/settings");
-  await page.getByLabel(m.settings.endpoint, { exact: true }).fill("https://storage.example.invalid");
-  await page.getByLabel(m.settings.region, { exact: true }).fill("test-region");
-  await page.getByLabel(m.settings.bucket, { exact: true }).fill("test-bucket");
-  await page.getByLabel(m.settings.prefix, { exact: true }).fill("pitrus-e2e");
-  await page.getByLabel(m.settings.accessKeyId, { exact: true }).fill("e2e-access-key-id");
-  await page.getByLabel(m.settings.secretAccessKey).fill("e2e-storage-secret-0123456789");
-  await page.getByLabel(m.settings.retentionLifecycle).check();
-  await page.getByRole("button", { name: m.settings.saveStorage }).click();
-  await expect(page.locator("#storage").getByRole("status")).toHaveText(m.settings.saved);
-  const access = page.locator("#access");
-  await access.getByLabel(m.settings.modeManual).check();
-  await access.getByRole("button", { name: m.settings.saveAccess }).click();
-  await expect(access.getByText(m.settings.saved)).toBeVisible();
+  await firstVisit(page, m, "manual");
 });
 
 test("enters a database by hand, then installs its server's agent step by step", async () => {

@@ -55,6 +55,8 @@ export function describeEntry(
       };
     case "passkey_added":
       return { key: "audit.actions.passkeyAdded", values: {} };
+    case "recovery_codes_created":
+      return { key: "audit.actions.recoveryCodesCreated", values: {} };
     case "recovery_codes_replaced":
       return { key: "audit.actions.recoveryCodesReplaced", values: {} };
     case "passkey_removed":

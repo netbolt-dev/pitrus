@@ -18,7 +18,7 @@ import { SessionsService } from "../security/sessions.service.js";
 import { SignedInGuard } from "../security/signed-in.guard.js";
 import { authenticationResponse, parse } from "../security/validation.js";
 import { SettingsService } from "../settings/settings.service.js";
-import { PLATFORM_NAME, platformApiKey } from "../settings/settings.js";
+import { PLATFORM_NAME, platformApiKey, sealedPlatformKey } from "../settings/settings.js";
 import { Confirmations, Confirmed, WithoutConfirmation } from "./confirmations.js";
 import { KeyOpeningPolicy } from "./key-opening-policy.js";
 import { type Actor, KeysService, type NewCopy } from "./keys.service.js";
@@ -79,12 +79,15 @@ export class InstallationController {
     @Inject(CONFIG) private readonly config: Config,
     @Inject(KeyOpeningPolicy) private readonly keyOpening: KeyOpeningPolicy,
     @Inject(AccountsService) private readonly accounts: AccountsService,
+    @Inject(SettingsService) private readonly settings: SettingsService,
   ) {}
 
   @Get()
   installation(@Req() request: SignedInRequest) {
     return {
       ...this.keys.summary(request.account.id),
+      // What the first visit still misses (docs/adr/0057), beside the keys.
+      inPlace: { ...this.settings.inPlace(), recoveryCodes: this.accounts.hasRecoveryCodes(request.account.id) },
       accountId: request.account.id,
       // Whenever Pitrus can delete: by the choice, or by what the check of its key found (docs/adr/0035).
       historyUnprotected: this.retention.historyUnprotected(),
@@ -269,7 +272,7 @@ export class KeysController {
   }
 
   @Post("master-key")
-  @Confirmed()
+  @Confirmed({ byBrowser: "to_fill" })
   @HttpCode(204)
   createMasterKey(@Body() body: unknown, @Req() request: SignedInRequest): void {
     const input = parse(
@@ -313,12 +316,8 @@ export class KeysController {
   @Post("platform-key")
   @Confirmed()
   @HttpCode(204)
-  sealPlatformKey(@Body() body: unknown, @Req() request: SignedInRequest): void {
-    const { copies } = parse(z.strictObject({ copies: sealedSecretsByAccount }), body);
-    if (this.settings.platformAccess()?.mode !== "sealed") {
-      throw new ApiError("platform_key_not_used");
-    }
-    this.keys.sealPlatformKey(actor(request), copies);
+  async sealPlatformKey(@Body() body: unknown, @Req() request: SignedInRequest): Promise<void> {
+    await this.settings.sealPlatformKey(actor(request), parse(sealedPlatformKey, body));
   }
 
   @Post("share")

@@ -18,26 +18,32 @@ export type StorageSettings = TestBucket & { readonly prefix: string };
 export const T = {
   setupToken: "Setup token",
   setupName: "Your name",
-  setupSubmit: "Create the account with a passkey",
+  setupStart: "Start",
+  setupSubmit: "Create my passkey",
+  /** The first visit, after the account (docs/adr/0057). */
+  visit: {
+    storage: "Where to keep your backups?",
+    endpoint: "Address of the storage",
+    bucket: "Name of the bucket",
+    accessKeyId: "Key ID",
+    secretAccessKey: "Secret key",
+    advanced: "Advanced settings, optional: region, folder, old backups",
+    prefix: "Folder in the bucket",
+    check: "Check and continue",
+    modes: { sealed: "With a key it keeps", disposable: "With a single-use key", manual: "Without a key, by hand" },
+    panel: "Address of Dokploy",
+    apiKey: "API key of Dokploy",
+    skipAlerts: "Skip this step",
+    done: "Pitrus is ready",
+  },
+  keyOpeningStrict: "Strict",
+  keyOpeningSave: "Save the opening of the keys",
   rescueDownload: "Download the rescue file",
   rescueSaved: "I have kept this file off this server",
   rescueContinue: "Continue",
-  settingsLater: "Later",
   overview: "Overview",
-  endpoint: "Endpoint address",
   region: "Region",
-  bucket: "Bucket",
-  prefix: "Prefix of this installation",
-  accessKeyId: "Access key ID",
-  secretAccessKey: "Secret access key",
-  saveStorage: "Save the storage",
   saved: "Saved.",
-  modes: { sealed: "Sealed key", disposable: "Disposable key", manual: "By hand" },
-  panel: "Address of the Dokploy panel",
-  saveAccess: "Save the access",
-  apiKey: "New API key",
-  sealKey: "Seal this key",
-  keySealed: "A key is sealed",
   unlockAndHandOver: "Open my keys for 15 minutes",
   disposableKey: "Disposable API key",
   handOver: "Hand over this key",
@@ -142,24 +148,21 @@ export const FR: ProcedureTexts = {
     "La clé d'API de la plateforme est nécessaire : transmettez-la dans les réglages de l'accès à la plateforme.",
 };
 
-/**
- * The first visit: the account, its keys protected by the passkey, and the rescue file. The first settings are left
- * for later, each trial entering its own (`settle`): the installation then stays at the strict level (docs/adr/0054),
- * where a procedure goes on to the next one only when the person asks for it.
- */
+/** The first step of the first visit (docs/adr/0057): the account, its keys protected by its passkey. */
 export async function firstVisit(page: Page, setupToken: string): Promise<void> {
   await page.goto("/setup");
-  await page.getByLabel(T.setupToken).fill(setupToken);
+  await page.getByRole("link", { name: T.setupStart, exact: true }).click();
+  await page.getByLabel(T.setupToken, { exact: true }).fill(setupToken);
   await page.getByLabel(T.setupName).fill("Trial person");
   await page.getByRole("button", { name: T.setupSubmit }).click();
-  await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: T.rescueDownload }).click()]);
-  await page.getByLabel(T.rescueSaved).check();
-  await page.getByRole("button", { name: T.rescueContinue }).click();
-  await page.getByRole("button", { name: T.settingsLater }).click();
-  await expectPage(page.getByRole("heading", { name: T.overview })).toBeVisible({ timeout: 30_000 });
+  await expectPage(page.getByRole("heading", { name: T.visit.storage })).toBeVisible({ timeout: 30_000 });
 }
 
-/** The storage, in the step's folder of the test bucket, and the access to Dokploy. */
+/**
+ * The steps that follow: the storage, in the step's folder of the test bucket, which Pitrus tries before it saves it;
+ * the access to Dokploy, its key tried too; the rescue file; the alerts, left for later. Then the strict level
+ * (docs/adr/0054), where a procedure goes on to the next one only when the person asks for it.
+ */
 export async function settle(
   page: Page,
   mode: Mode,
@@ -167,26 +170,33 @@ export async function settle(
   panel: string,
   memberKey: Secret,
 ): Promise<void> {
-  const bucket = storage;
+  const patient = { timeout: 30_000 };
+  await page.goto("/visit/storage");
+  await page.getByLabel(T.visit.endpoint).fill(storage.endpoint);
+  await page.getByLabel(T.visit.bucket).fill(storage.bucket);
+  await page.getByLabel(T.visit.accessKeyId).fill(storage.accessKey.reveal());
+  await page.getByLabel(T.visit.secretAccessKey, { exact: true }).fill(storage.secretKey.reveal());
+  await page.getByRole("button", { name: T.visit.advanced }).click();
+  await page.getByLabel(T.region, { exact: true }).fill(storage.region);
+  await page.getByLabel(T.visit.prefix).fill(storage.prefix);
+  await page.getByRole("button", { name: T.visit.check }).click();
+
+  await page.getByRole("radio", { name: T.visit.modes[mode] }).check(patient);
+  if (mode !== "manual") await page.getByLabel(T.visit.panel, { exact: true }).fill(panel);
+  if (mode === "sealed") await page.getByLabel(T.visit.apiKey, { exact: true }).fill(memberKey.reveal());
+  await page.getByRole("button", { name: mode === "sealed" ? T.visit.check : T.rescueContinue }).click();
+
+  await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: T.rescueDownload }).click()]);
+  await page.getByLabel(T.rescueSaved).check();
+  await page.getByRole("button", { name: T.rescueContinue }).click();
+  await page.getByRole("link", { name: T.visit.skipAlerts }).click(patient);
+  await expectPage(page.getByRole("heading", { name: T.visit.done })).toBeVisible(patient);
+
   await page.goto("/settings");
-  await page.getByLabel(T.endpoint, { exact: true }).fill(bucket.endpoint);
-  await page.getByLabel(T.region, { exact: true }).fill(bucket.region);
-  await page.getByLabel(T.bucket, { exact: true }).fill(bucket.bucket);
-  await page.getByLabel(T.prefix, { exact: true }).fill(storage.prefix);
-  await page.getByLabel(T.accessKeyId, { exact: true }).fill(bucket.accessKey.reveal());
-  await page.getByLabel(T.secretAccessKey).fill(bucket.secretKey.reveal());
-  await page.getByRole("button", { name: T.saveStorage }).click();
-  await expectPage(page.locator("#storage").getByText(T.saved)).toBeVisible({ timeout: 30_000 });
-  const accessSection = page.locator("#access");
-  await accessSection.getByLabel(T.modes[mode]).check();
-  if (mode !== "manual") await accessSection.getByLabel(T.panel).fill(panel);
-  await accessSection.getByRole("button", { name: T.saveAccess }).click();
-  await expectPage(accessSection.getByText(T.saved)).toBeVisible({ timeout: 30_000 });
-  if (mode === "sealed") {
-    await accessSection.getByLabel(T.apiKey).fill(memberKey.reveal());
-    await accessSection.getByRole("button", { name: T.sealKey }).click();
-    await expectPage(page.getByTestId("platform-key-state")).toHaveText(T.keySealed, { timeout: 30_000 });
-  }
+  const opening = page.locator("#key-opening");
+  await opening.getByLabel(T.keyOpeningStrict, { exact: true }).check();
+  await opening.getByRole("button", { name: T.keyOpeningSave, exact: true }).click();
+  await expectPage(opening.getByRole("status")).toHaveText(T.saved, patient);
 }
 
 /**

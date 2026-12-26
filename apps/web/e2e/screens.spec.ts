@@ -12,7 +12,10 @@ import {
   chooseInRowMenu,
   confirmProtection,
   finishRescueFile,
-  leaveFirstSettings,
+  goStrict,
+  saveVisitPlatform,
+  saveVisitStorage,
+  skipAlerts,
 } from "./steps.ts";
 
 // Each screen of the interface, and its dialogs, in each of its languages (docs/adr/0043): no text left in English
@@ -91,44 +94,32 @@ async function runUntilFinished(): Promise<void> {
   }).toPass({ timeout: 45_000 });
 }
 
-test("the first visit: setup, rescue file, first settings", async () => {
+// The steps themselves are in visit.spec.ts, with each way to sign in and on a phone.
+test("the restore of an installation, a setup refused, and what follows the first visit", async () => {
   await page.goto("/setup/restore");
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   await expectComplete(page, m, "the restore of an installation");
 
-  await page.goto("/setup");
-  await expect(page.getByRole("heading", { name: m.setup.title })).toBeVisible();
-  await expectComplete(page, m, "the setup");
-  await page.getByLabel(m.setup.tokenLabel).fill("wrong-token-0123456789abcdefghijklmnopqrstuv");
+  await page.goto("/setup/account");
+  await page.getByLabel(m.setup.tokenLabel, { exact: true }).fill("wrong-token-0123456789abcdefghijklmnopqrstuv");
   await page.getByLabel(m.setup.nameLabel).fill("Ada Lovelace");
-  await page.getByRole("button", { name: m.setup.submit }).click();
+  await page.getByRole("button", { name: m.visit.account.createPasskey }).click();
   await expect(page.getByText(m.errors.invalid_setup_token)).toBeVisible();
   await expectComplete(page, m, "the setup, refused");
-  await page.getByLabel(m.setup.tokenLabel).fill(SETUP_TOKEN);
-  await page.getByRole("button", { name: m.setup.submit }).click();
-
-  await expect(page.getByRole("heading", { name: m.rescueFile.title })).toBeVisible();
-  await expectComplete(page, m, "the rescue file");
-  // A reload loses the codes made with the account: the page says that the file takes new ones.
-  await page.reload();
-  await expect(page.getByTestId("new-codes")).toBeVisible();
-  await page.getByRole("button", { name: m.rescueFile.options }).click();
-  await expectComplete(page, m, "the rescue file, new codes and options");
+  await page.getByLabel(m.setup.tokenLabel, { exact: true }).fill(SETUP_TOKEN);
+  await page.getByRole("button", { name: m.visit.account.createPasskey }).click();
+  await saveVisitStorage(page, m);
+  await saveVisitPlatform(page, m, "manual");
   await finishRescueFile(page, m);
-  await expectComplete(page, m, "the first settings");
-  for (const label of [m.firstSettings.otherAccess, m.firstSettings.storageOptions]) {
-    await page.getByRole("button", { name: label }).click();
-  }
-  await page.getByLabel(m.keyOpening.strict, { exact: true }).check();
-  await expectComplete(page, m, "the first settings, unfolded, the strict level chosen");
-  await leaveFirstSettings(page, m);
-  await expectComplete(page, m, "the overview, before any setting");
+  await skipAlerts(page, m);
+  await expectComplete(page, m, "the overview, before any database");
+  await goStrict(page, m);
 });
 
-test("the settings, empty then filled, with the platform key handed over", async () => {
+test("the settings, after the visit then changed, with the platform key handed over", async () => {
   await page.goto("/settings");
   await expect(page.getByLabel(m.settings.endpoint, { exact: true })).toBeVisible();
-  await expectComplete(page, m, "the settings, empty");
+  await expectComplete(page, m, "the settings, after the visit");
   await page.getByLabel(m.settings.endpoint, { exact: true }).fill("https://storage.example.invalid");
   await page.getByLabel(m.settings.region, { exact: true }).fill("test-region");
   await page.getByLabel(m.settings.bucket, { exact: true }).fill("test-bucket");
@@ -356,8 +347,20 @@ test("the invitation, and the sign-in", async ({ browser }, testInfo) => {
   });
   const guest = await guestContext.newPage();
   await guest.goto(link);
-  await expect(guest.getByRole("heading", { name: m.invitation.title })).toBeVisible();
+  await expect(guest.getByRole("heading", { name: m.visit.account.guestTitle })).toBeVisible();
   await expectComplete(guest, m, "the invitation");
+  await addAuthenticator(guest, { prf: false });
+  await guest.getByLabel(m.setup.nameLabel).fill("Grace Hopper");
+  await guest.getByRole("button", { name: m.visit.account.createPasskey }).click();
+  await expect(guest.getByRole("heading", { name: m.visit.backupPassword.title })).toBeVisible();
+  await expectComplete(guest, m, "the password of the backups");
+  const words = guest.getByTestId("backup-password");
+  await words.getByLabel(m.visit.backupPassword.label, { exact: true }).fill("correct horse battery staple");
+  await words.getByLabel(m.visit.account.again, { exact: true }).fill("correct horse battery staple");
+  await words.getByRole("button", { name: m.visit.continue }).click();
+  await expect(guest.getByRole("heading", { name: m.visit.codes.title })).toBeVisible();
+  await expect(guest.getByTestId("own-fingerprint")).toBeVisible();
+  await expectComplete(guest, m, "the recovery codes of an invited administrator");
   await guestContext.close();
 
   await page.getByRole("button", { name: m.nav.signOut }).click();

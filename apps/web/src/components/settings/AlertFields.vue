@@ -1,13 +1,13 @@
 <script setup lang="ts">
 // The alert channel: its format and its address, a secret read from its input by the form that sends it, and never
-// kept in Vue's state. In the settings, and in the last page of the first visit.
+// kept in Vue's state. The settings' form; the first visit has its own (views/VisitAlertsView.vue).
 import { computed, useTemplateRef } from "vue";
 
 import type { AlertFormat } from "../../api.js";
 import { useTexts } from "../../i18n/index.js";
 import { type FieldApi, type RadioOption, UiRadioGroup, UiSecretField } from "../../kit/index.js";
 
-withDefaults(defineProps<{ kept?: boolean; optional?: boolean }>(), { kept: false, optional: false });
+defineProps<{ kept?: boolean }>();
 const format = defineModel<AlertFormat>({ required: true });
 const { t } = useTexts();
 const url = useTemplateRef<FieldApi>("url");
@@ -33,7 +33,7 @@ defineExpose({
     :label="t('settings.url')"
     :hint="kept ? t('settings.urlSet') : t('settings.urlHint')"
     :kept="kept"
-    :required="!kept && !optional"
+    :required="!kept"
     mono
   />
 </template>

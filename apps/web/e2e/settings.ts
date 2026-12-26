@@ -18,9 +18,43 @@ export const EVERY_LANGUAGE = [...LANGUAGES, { name: "es", locale: "es-ES", port
  * suite runs in the languages of the whole suite, or in every language.
  */
 export const SUITES = [
-  { prefix: "", file: "interface.spec.ts", portOffset: 0, webRoot: "dist", entry: "dist/main.js" },
-  { prefix: "keys-", file: "keys.spec.ts", portOffset: 10, webRoot: "dist", entry: "dist/main.js" },
-  { prefix: "tool-backup-", file: "tool-backup.spec.ts", portOffset: 50, webRoot: "dist", entry: "dist/main.js" },
+  // The adapters of a deployed server, whose addresses do not exist here, but for the trials of the first visit
+  // (docs/adr/0057), which the development entry answers.
+  {
+    prefix: "",
+    file: "interface.spec.ts",
+    portOffset: 0,
+    webRoot: "dist",
+    entry: "dist-e2e/e2e.js",
+    env: { PITRUS_E2E_SCENE: "trials-only" },
+  },
+  {
+    prefix: "keys-",
+    file: "keys.spec.ts",
+    portOffset: 10,
+    webRoot: "dist",
+    entry: "dist-e2e/e2e.js",
+    env: { PITRUS_E2E_SCENE: "trials-only" },
+  },
+  {
+    prefix: "tool-backup-",
+    file: "tool-backup.spec.ts",
+    portOffset: 50,
+    webRoot: "dist",
+    entry: "dist-e2e/e2e.js",
+    env: { PITRUS_E2E_SCENE: "trials-only" },
+  },
+  // The first visit (docs/adr/0057), played with each way to sign in, on a desktop and on a phone: each test starts a
+  // server of its own, on an empty tool data.
+  {
+    prefix: "visit-",
+    file: "visit.spec.ts",
+    portOffset: 25,
+    webRoot: "dist",
+    entry: "dist-e2e/e2e.js",
+    every: true,
+    startedByTests: true,
+  },
   // The kit, on its gallery: the build of the interface made with it (build:gallery), served by the same server.
   { prefix: "kit-", file: "kit.spec.ts", portOffset: 20, webRoot: "dist-gallery", entry: "dist/main.js" },
   // The procedures, against the development entry of the server: a fake platform, a bucket in memory, a fake agent.
@@ -45,8 +79,8 @@ export const SUITES = [
     file: "clear-outbound.spec.ts",
     portOffset: 60,
     webRoot: "dist",
-    entry: "dist/main.js",
-    env: { PITRUS_ALLOW_CLEAR_OUTBOUND_HOSTS: "203.0.113.7" },
+    entry: "dist-e2e/e2e.js",
+    env: { PITRUS_ALLOW_CLEAR_OUTBOUND_HOSTS: "203.0.113.7", PITRUS_E2E_SCENE: "trials-only" },
   },
   // A server that refuses to start (docs/adr/0038): the origin over plain HTTP that the domain of a template is.
   {
@@ -93,6 +127,34 @@ export function languageOf(project: string): Language {
 /** The port of the server of a project. */
 export function portOf(project: string): number {
   return languageOf(project).port + suiteOf(project).portOffset;
+}
+
+/** The server of a project: its arguments of Node.js from the folder of the interface, its variables, its tool data. */
+export function serverOf(project: string): { args: string[]; env: Record<string, string>; data: string } {
+  const suite = suiteOf(project);
+  const port = String(portOf(project));
+  const data = `e2e/.data/${project}`;
+  return {
+    data,
+    // It ends with what started it, even killed (e2e/while-parent-lives.ts): no port stays taken.
+    args: ["--import", "./e2e/while-parent-lives.ts", `../server/${suite.entry}`],
+    env: {
+      PITRUS_ORIGIN: `http://localhost:${port}`,
+      PITRUS_HOST: "127.0.0.1",
+      PITRUS_PORT: port,
+      PITRUS_DATABASE: `${data}/pitrus.sqlite`,
+      PITRUS_SETUP_TOKEN: SETUP_TOKEN,
+      PITRUS_WEB_ROOT: suite.webRoot,
+      PITRUS_AGENT_IMAGE: "registry.example.invalid/pitrus/agent:e2e",
+      PITRUS_E2E_PLATFORM_KEY: PLATFORM_KEY,
+      ...("env" in suite ? suite.env : {}),
+    },
+  };
+}
+
+/** The projects whose tests start their servers themselves. */
+export function startsItsServers(suite: (typeof SUITES)[number]): boolean {
+  return "startedByTests" in suite;
 }
 
 /**

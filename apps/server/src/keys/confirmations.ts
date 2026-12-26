@@ -95,9 +95,15 @@ export class Confirmations {
   }
 }
 
+/**
+ * Whether the signature of a browser that remembers the keys confirms in place of the person: never, always, or only to
+ * fill an empty place, which the service checks in the transaction that writes (`request.confirmedBy`).
+ */
+export type ByBrowser = false | "always" | "to_fill";
+
 /** What a route that writes says of confirmations: it needs one, or it does without, for a reason. */
 export type ConfirmationRule =
-  | { readonly kind: "confirmed"; readonly unlessRecovering: boolean; readonly byBrowser: boolean }
+  | { readonly kind: "confirmed"; readonly unlessRecovering: boolean; readonly byBrowser: ByBrowser }
   | { readonly kind: "exempt"; readonly reason: string };
 
 export const CONFIRMATION_RULE = "pitrus:confirmation-rule";
@@ -120,7 +126,7 @@ export class ConfirmationGuard implements CanActivate {
       throw new ApiError("not_signed_in");
     }
     const carried = request.headers?.[CONFIRMATION_HEADER] !== undefined;
-    if (rule?.kind === "confirmed" && rule.byBrowser && request.provenByBrowser === true && !carried) {
+    if (rule?.kind === "confirmed" && rule.byBrowser !== false && request.provenByBrowser === true && !carried) {
       request.confirmedBy = "browser";
     } else if (rule?.kind === "confirmed" && rule.unlessRecovering) {
       request.confirmedBy = this.confirmations.takeUnlessRecovering(request as SignedInRequest);
@@ -135,14 +141,24 @@ export class ConfirmationGuard implements CanActivate {
  * The route changes a key, a sealed copy, a setting with a secret, or who may do so: it needs a fresh confirmation
  * (docs/adr/0011), taken before anything else. With `unlessRecovering`, a session opened by a recovery code a short
  * while ago passes without one. With `byBrowser`, the signature of a browser that remembers the keys confirms in place
- * of the person, at the simple level only (docs/adr/0054): for a gesture that deletes nothing and changes neither a key
- * nor who administers.
+ * of the person, at the simple level only (docs/adr/0054): `always` for a gesture that deletes nothing and changes
+ * neither a key nor who administers; `to_fill` for what the first visit puts in an empty place, each step without a
+ * passkey (docs/adr/0057). The handler of a `to_fill` route passes {@link filling} to its service, which refuses with
+ * `confirmation_required` when the place is taken.
  */
-export function Confirmed({ unlessRecovering = false, byBrowser = false } = {}) {
+export function Confirmed({
+  unlessRecovering = false,
+  byBrowser = false,
+}: { readonly unlessRecovering?: boolean; readonly byBrowser?: ByBrowser } = {}) {
   return applyDecorators(
     SetMetadata(CONFIRMATION_RULE, { kind: "confirmed", unlessRecovering, byBrowser } satisfies ConfirmationRule),
     UseGuards(ConfirmationGuard),
   );
+}
+
+/** Whether the browser alone confirmed the request, on a `to_fill` route: it may then only fill an empty place. */
+export function filling(request: SignedInRequest): boolean {
+  return request.confirmedBy === "browser";
 }
 
 /** The route writes, but needs no confirmation, for the reason given: read by the test of every route. */

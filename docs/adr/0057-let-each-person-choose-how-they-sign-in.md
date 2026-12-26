@@ -238,3 +238,26 @@ words, a run of the keyboard or of the alphabet, a character repeated, a year or
 The browser refuses a password made of such pieces only, and one made of them with the account's name, `pitrus` or the
 address. The list ships in the code, in the languages of the interface, and refuses `Password2026!` as well as the
 variants no list would hold.
+
+**2026-12-26, with the first visit.** What building the five steps settled:
+
+- The platform's key goes to the server once with its sealed copies, over the same request, to be tried on the platform
+  before anything is kept. The server drops it with the request. It already sees this key at each procedure, for 15
+  minutes at most, and a key that does not work is said on the step where it was typed rather than at the first
+  protection.
+- The recovery codes are made at the rescue file's step, not with the account. A page closed after the download makes
+  another file: its codes replace the former ones, behind a confirmation since the place is no longer empty, and the page
+  says to throw the former file away. The master key is recorded only once the person has said the file is kept, so a
+  file lost on the way never leaves an installation sealed to a key nobody has.
+- Filling an empty place takes the signature of the browser at the simple level, and the server checks at the moment it
+  writes that the place is still empty: two pages open at once cannot replace each other's setting.
+- A passkey that cannot decrypt leaves two ways: the password of the backups, or another passkey, made elsewhere, that
+  can.
+- The address of the platform starts filled in with its address inside its own network, which is right for whoever
+  installed Pitrus from the catalog.
+- The public status names the platform, for the pages shown before any account. It is what the interface is made for, not
+  something of this installation.
+- The storage is tried with an object at a name of its own, `.pitrus-storage-trial`, that the monitoring knows and does not
+  report. The key may only write, so the object stays.
+- The QR code of the TOTP is drawn in the browser by the interface's own encoder, a few hundred lines tested against codes
+  that a phone's decoder read back, rather than by a dependency that would hold the secret.

@@ -40,7 +40,6 @@ export type ErrorCode =
   | "confirmation_required"
   | "browser_proof_required"
   | "browser_not_remembered"
-  | "settings_done"
   | "unlock_method_exists"
   | "unlock_method_missing"
   | "key_changed"
@@ -50,6 +49,14 @@ export type ErrorCode =
   | "storage_secret_missing"
   | "retention_confirmation_required"
   | "storage_unreachable"
+  | "storage_address_refused"
+  | "storage_region_refused"
+  | "storage_bucket_refused"
+  | "storage_key_refused"
+  | "storage_read_refused"
+  | "platform_address_refused"
+  | "platform_key_refused"
+  | "alert_not_sent"
   | "certificate_refused"
   | "restore_not_prepared"
   | "tool_backup_not_found"
@@ -163,7 +170,6 @@ const STATUS: Record<ErrorCode, HttpStatus> = {
   confirmation_required: HttpStatus.FORBIDDEN,
   browser_proof_required: HttpStatus.FORBIDDEN,
   browser_not_remembered: HttpStatus.CONFLICT,
-  settings_done: HttpStatus.CONFLICT,
   unlock_method_exists: HttpStatus.CONFLICT,
   unlock_method_missing: HttpStatus.NOT_FOUND,
   key_changed: HttpStatus.CONFLICT,
@@ -173,6 +179,14 @@ const STATUS: Record<ErrorCode, HttpStatus> = {
   storage_secret_missing: HttpStatus.BAD_REQUEST,
   retention_confirmation_required: HttpStatus.CONFLICT,
   storage_unreachable: HttpStatus.BAD_GATEWAY,
+  storage_address_refused: HttpStatus.UNPROCESSABLE_ENTITY,
+  storage_region_refused: HttpStatus.UNPROCESSABLE_ENTITY,
+  storage_bucket_refused: HttpStatus.UNPROCESSABLE_ENTITY,
+  storage_key_refused: HttpStatus.UNPROCESSABLE_ENTITY,
+  storage_read_refused: HttpStatus.UNPROCESSABLE_ENTITY,
+  platform_address_refused: HttpStatus.UNPROCESSABLE_ENTITY,
+  platform_key_refused: HttpStatus.UNPROCESSABLE_ENTITY,
+  alert_not_sent: HttpStatus.UNPROCESSABLE_ENTITY,
   certificate_refused: HttpStatus.BAD_REQUEST,
   restore_not_prepared: HttpStatus.CONFLICT,
   tool_backup_not_found: HttpStatus.NOT_FOUND,

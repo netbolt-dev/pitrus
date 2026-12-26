@@ -122,6 +122,9 @@ const TRANSLATIONS: readonly Translation[] = [
       "retention.placeSegment",
       // The name of the strict level, the same word in French (docs/glossary.md, key opening).
       "keyOpening.strict",
+      // The same words in French: a passkey, and the protection it gives.
+      "visit.account.passkey",
+      "visit.account.protection",
     ],
     chainKey: /clés? de chaîne/iu,
   },

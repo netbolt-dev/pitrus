@@ -102,7 +102,7 @@ function addPasskey(): Promise<void> {
 
 function replaceRecoveryCodes(): Promise<void> {
   return run(async () => {
-    recoveryCodes.value = (await api.replaceRecoveryCodes(await confirmation("recoveryCodes"))).recoveryCodes;
+    recoveryCodes.value = (await api.makeRecoveryCodes(await confirmation("recoveryCodes"))).recoveryCodes;
     codesKept.value = false;
     replaced.value = true;
   });

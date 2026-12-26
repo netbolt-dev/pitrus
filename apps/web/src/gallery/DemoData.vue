@@ -20,6 +20,7 @@ import {
   UiBulletList,
   UiButton,
   UiCard,
+  UiCopyValue,
   UiDayBand,
   UiDayBar,
   UiDisclosure,
@@ -32,6 +33,7 @@ import {
   UiPageHeader,
   UiProperties,
   UiProperty,
+  UiQrCode,
   UiRelativeTime,
   UiSecretField,
   UiSection,
@@ -150,11 +152,12 @@ const waiting = computed<Step[]>(() => [
   { label: t("demo.stepConfirm"), state: "waiting", key: "confirm" },
   { label: t("demo.stepCheck"), state: "todo" },
 ]);
+const QR_TEXT = "https://pitrus.dev";
 const journey = computed(() => [
-  t("demo.journeyAccount"),
-  t("demo.journeyCodes"),
-  t("demo.journeyKeys"),
-  t("demo.journeyMaster"),
+  { label: t("demo.journeyAccount"), note: t("demo.journeyMandatory") },
+  { label: t("demo.journeyCodes"), note: t("demo.journeyMandatory") },
+  { label: t("demo.journeyKeys"), note: t("demo.journeyMandatory") },
+  { label: t("demo.journeyAlerts"), note: t("demo.journeyOptional") },
 ]);
 const LEGEND = [
   { tone: "ok", key: "demo.legendOk" },
@@ -399,6 +402,11 @@ const tapItems = computed<TapItem[]>(() => [
     </template>
 
     <UiJourney v-else-if="page === 'journey'" :label="t('demo.journeyLabel')" :steps="journey" :current="1" />
+
+    <div v-else-if="page === 'qrCode'" class="demo-row">
+      <UiQrCode :text="QR_TEXT" :label="t('demo.qrCodeLabel')" />
+      <UiCopyValue :value="QR_TEXT" :label="t('demo.qrCodeText')" />
+    </div>
 
     <template v-else-if="page === 'dayBar'">
       <UiDayBar v-model="chosenDay" :label="t('demo.dayBarLabel')" :days="days" />

@@ -8,8 +8,16 @@ import { fr } from "../src/i18n/fr.ts";
 import type { Messages } from "../src/i18n/messages.ts";
 import { expectAccessible } from "./accessibility.ts";
 import { addAuthenticator } from "./authenticator.ts";
-import { languageOf, PLATFORM_KEY, portOf } from "./settings.ts";
-import { chooseFiveMinutesAgo, chooseInRowMenu, createFirstAccount, finishRescueFile } from "./steps.ts";
+import { languageOf, portOf } from "./settings.ts";
+import {
+  chooseFiveMinutesAgo,
+  chooseInRowMenu,
+  createFirstAccount,
+  finishRescueFile,
+  saveVisitPlatform,
+  saveVisitStorage,
+  skipAlerts,
+} from "./steps.ts";
 
 // Two databases of the same name in two projects of the platform (docs/adr/0055), against the development entry of the
 // server (apps/server/src/e2e.ts, PITRUS_E2E_SCENE=same-names): each list, each confirmation and each procedure says
@@ -112,16 +120,10 @@ async function finishesAlone(): Promise<void> {
 test("protects both, each step saying which one, and how long the agent takes to answer", async () => {
   test.setTimeout(180_000);
   await createFirstAccount(page, m);
+  await saveVisitStorage(page, m);
+  await saveVisitPlatform(page, m);
   await finishRescueFile(page, m);
-  await page.getByLabel(format(m.settings.panelLabel, { platform: "Dokploy" })).fill("https://panel.example.invalid");
-  await page.getByLabel(m.settings.keyTitle).fill(PLATFORM_KEY);
-  await page.getByLabel(m.settings.endpoint, { exact: true }).fill("https://storage.example.invalid");
-  await page.getByLabel(m.settings.region, { exact: true }).fill("test-region");
-  await page.getByLabel(m.settings.bucket, { exact: true }).fill("test-bucket");
-  await page.getByLabel(m.settings.accessKeyId, { exact: true }).fill("e2e-access-key-id");
-  await page.getByLabel(m.settings.secretAccessKey).fill("e2e-storage-secret-0123456789");
-  await page.getByRole("button", { name: m.firstSettings.submit }).click();
-  await expect(page.getByRole("heading", { name: m.overview.title })).toBeVisible();
+  await skipAlerts(page, m);
 
   for (const place of [SHOP, BLOG]) {
     await open(m.nav.databases);

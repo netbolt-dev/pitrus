@@ -1,34 +1,15 @@
-import { ageStreamEncryption, parsePublicKey } from "@pitrus/core";
 import type { PublicKeyCredentialRequestOptionsJSON } from "@simplewebauthn/server";
+import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import type { Database } from "../database/database.js";
 import { DATABASE } from "../database/database.module.js";
 import { settings } from "../database/schema.js";
 import { SESSION_IDLE_TIMEOUT } from "../security/sessions.service.js";
-import {
-  app,
-  auditRows,
-  Browser,
-  clock,
-  newPasskey,
-  SETUP_TOKEN,
-  startServer,
-  stopServer,
-} from "../server.test-support.js";
-import { CONFIRMATION_HEADER } from "./confirmations.js";
+import { app, auditRows, Browser, clock, startServer, stopServer } from "../server.test-support.js";
 import { KEY_OPENING_LIFETIMES } from "./key-opening.js";
 import { newSigningKey, remembering, RememberingBrowser, setSimple } from "./key-opening.test-support.js";
-import {
-  type Admin,
-  code,
-  confirmed,
-  createAccountKey,
-  createMasterKey,
-  firstAdmin,
-  prfCopy,
-  sealTo,
-} from "./keys.test-support.js";
+import { code, confirmed, createAccountKey, createMasterKey, firstAdmin, sealTo } from "./keys.test-support.js";
 
 // How often Pitrus asks for the keys (docs/adr/0054): at each gesture, the strict level, or at the sign-in, the simple
 // one. The attacks are in key-opening.attacks.test.ts.
@@ -38,26 +19,32 @@ afterEach(stopServer);
 
 const HOUR = 3_600_000;
 const HALF = /^[A-Za-z0-9_-]{43}$/u;
-const STORAGE = {
-  endpoint: "https://s3.example.test",
-  region: "eu-west-1",
-  bucket: "backups-for-tests",
-  prefix: "pitrus",
-  pathStyle: true,
-  accessKeyId: "ACCESS-KEY-ID",
-  secretAccessKey: "storage-secret-key-of-the-tests",
-  retention: "lifecycle_rules",
-};
 
 const installation = async (browser: Browser) =>
   (await (await browser.get("/api/installation")).json()) as { keyOpening: unknown; remembered: boolean };
 const signInOptions = async (browser: Browser) =>
   (await (await browser.post("/api/sign-in/options")).json()) as PublicKeyCredentialRequestOptionsJSON;
-const actions = () => auditRows().map((row) => row.action);
+
+/** An installation made before the levels existed: its tool data holds no level. */
+function forgetLevel(): void {
+  app.get<Database>(DATABASE).delete(settings).where(eq(settings.name, "key_opening")).run();
+}
+
+describe("a new installation", () => {
+  it("starts at the simple level, until the sign-out, with its first account", async () => {
+    const { browser } = await firstAdmin();
+    expect(await installation(browser)).toMatchObject({
+      keyOpening: { level: "simple", duration: "until_sign_out" },
+      // This browser gave no key: it is not one that remembers.
+      remembered: false,
+    });
+  });
+});
 
 describe("an installation that never chose", () => {
   it("is strict: one that Pitrus updates asks for the passkey as before", async () => {
     const ada = await firstAdmin();
+    forgetLevel();
     await createAccountKey(ada);
     expect(await installation(ada.browser)).toMatchObject({ keyOpening: { level: "strict" }, remembered: false });
     // The sign-in asks nothing more of the passkey, and gives no sealed key.
@@ -68,6 +55,7 @@ describe("an installation that never chose", () => {
 
   it("stays strict when its setting cannot be read", async () => {
     const ada = await firstAdmin();
+    forgetLevel();
     app
       .get<Database>(DATABASE)
       .insert(settings)
@@ -203,125 +191,20 @@ describe("the simple level", () => {
   });
 });
 
-describe("the first visit", () => {
-  /** The first administrator as the interface leads them: one passkey for the account and its key. */
-  async function created(): Promise<Admin & { readonly publicKey: string }> {
-    const browser = new Browser();
-    const passkey = newPasskey();
-    const response = await browser.register("/api/setup", { setupToken: SETUP_TOKEN, name: "Ada" }, passkey);
-    const { account, confirmation } = (await response.json()) as { account: { id: string }; confirmation: string };
-    const pair = await ageStreamEncryption.generateKeyPair();
-    const copy = { method: "passkey", credentialId: passkey.id.toString("base64url"), sealed: prfCopy() };
-    const body = { publicKey: pair.publicKey, copy };
-    const header = { [CONFIRMATION_HEADER]: confirmation };
-    expect((await browser.post("/api/keys/account-key", body, header)).status).toBe(204);
-    // Used once, as any confirmation.
-    expect(await code(await browser.post("/api/keys/account-key", body, header))).toBe("confirmation_required");
-    return { browser, passkey, id: account.id, publicKey: pair.publicKey };
-  }
-
-  const first = (changes: object = {}) => ({
-    platformAccess: { mode: "sealed", panelUrl: "https://panel.example.test" },
-    storage: STORAGE,
-    alertChannel: null,
-    keyOpening: { level: "simple", duration: "until_sign_out" },
-    ...changes,
-  });
-
-  it("creates the account key with the passkey just made, then saves every setting under one confirmation", async () => {
-    const ada = await created();
-    const copies = { [ada.id]: await sealTo(parsePublicKey(ada.publicKey), "platform-key") };
-    const key = newSigningKey();
-    const body = first({
-      platformAccess: { mode: "sealed", panelUrl: "https://panel.example.test", copies },
-      alertChannel: { format: "discord", url: "https://hooks.example.test/secret-path" },
-      browserKey: key.publicKey,
-    });
-    const response = await ada.browser.post("/api/settings/first", body, await confirmed(ada));
-    expect(response.status).toBe(200);
-    expect(((await response.json()) as { vaultHalf: string }).vaultHalf).toMatch(HALF);
-    expect(response.headers.get("set-cookie")).toMatch(/Max-Age=2592000/u);
-
-    expect(await installation(ada.browser)).toMatchObject({ remembered: true, keyOpening: body.keyOpening });
-    const shown = await (await ada.browser.get("/api/settings")).text();
-    expect(JSON.parse(shown)).toMatchObject({
-      platformAccess: { mode: "sealed", panelUrl: "https://panel.example.test" },
-      storage: { bucket: STORAGE.bucket, keepDays: 30, secretAccessKeySet: true },
-      alertChannel: { format: "discord", urlSet: true },
-    });
-    expect(shown).not.toContain("secret-path");
-    expect(shown).not.toContain(STORAGE.secretAccessKey);
-    expect(await (await ada.browser.get("/api/keys")).json()).toMatchObject({ platformKeySealed: true });
-    expect(actions()).toEqual(
-      expect.arrayContaining([
-        "platform_access_changed",
-        "platform_key_sealed",
-        "storage_changed",
-        "alert_channel_changed",
-        "key_opening_changed",
-      ]),
-    );
-    expect(JSON.stringify(auditRows())).not.toContain("secret-path");
-  });
-
-  it("saves nothing when one part is refused, and names that part", async () => {
-    const ada = await created();
-    for (const [changes, refused] of [
-      [
-        { platformAccess: { mode: "sealed", panelUrl: "https://127.0.0.1" } },
-        { code: "outbound_address_refused", field: "platformAccess" },
-      ],
-      [
-        { storage: { ...STORAGE, endpoint: "https://127.0.0.1" } },
-        { code: "outbound_address_refused", field: "storage" },
-      ],
-      [
-        { alertChannel: { format: "json", url: "https://127.0.0.1" } },
-        { code: "outbound_address_refused", field: "alertChannel" },
-      ],
-      [{ storage: { ...STORAGE, secretAccessKey: undefined } }, { code: "storage_secret_missing", field: "storage" }],
-    ] as const) {
-      const response = await ada.browser.post("/api/settings/first", first(changes), await confirmed(ada));
-      expect(await response.json()).toEqual(refused);
-    }
-    const copies = {
-      "account-unknown": await sealTo((await ageStreamEncryption.generateKeyPair()).publicKey, "platform-key"),
-    };
-    const unknown = first({ platformAccess: { mode: "sealed", panelUrl: "https://panel.example.test", copies } });
-    expect((await ada.browser.post("/api/settings/first", unknown, await confirmed(ada))).status).toBe(400);
-    expect(await (await ada.browser.get("/api/settings")).json()).toMatchObject({
-      platformAccess: null,
-      storage: null,
-      alertChannel: null,
-      keyOpening: { level: "strict" },
-    });
-    expect(actions()).not.toContain("storage_changed");
-  });
-
-  it("is saved once: an installation already set keeps its settings", async () => {
-    const ada = await created();
-    const strict = first({ keyOpening: { level: "strict" } });
-    expect((await ada.browser.post("/api/settings/first", strict, await confirmed(ada))).status).toBe(200);
-    expect(await code(await ada.browser.post("/api/settings/first", first(), await confirmed(ada)))).toBe(
-      "settings_done",
-    );
-    expect(await installation(ada.browser)).toMatchObject({ keyOpening: { level: "strict" }, remembered: false });
-  });
-});
-
 describe("a new address of the panel", () => {
   it("forgets the key, unless the browser sealed it again for that address", async () => {
     const ada = await firstAdmin();
     const accountKey = await createAccountKey(ada);
-    const copies = { [ada.id]: await sealTo(accountKey.publicKey, "platform-key") };
+    const key = "platform-key-of-the-tests";
+    const resealed = { key, copies: { [ada.id]: await sealTo(accountKey.publicKey, key) } };
     const put = async (body: object) =>
       (await ada.browser.put("/api/settings/platform-access", body, await confirmed(ada))).status;
     const sealed = async () =>
       ((await (await ada.browser.get("/api/keys")).json()) as { platformKeySealed: boolean }).platformKeySealed;
 
-    expect(await put({ mode: "sealed", panelUrl: "https://panel.example.test", copies })).toBe(204);
+    expect(await put({ mode: "sealed", panelUrl: "https://panel.example.test", sealed: resealed })).toBe(204);
     expect(await sealed()).toBe(true);
-    expect(await put({ mode: "sealed", panelUrl: "https://new.example.test", copies })).toBe(204);
+    expect(await put({ mode: "sealed", panelUrl: "https://new.example.test", sealed: resealed })).toBe(204);
     expect(await sealed()).toBe(true);
     expect(await put({ mode: "sealed", panelUrl: "https://newer.example.test" })).toBe(204);
     expect(await sealed()).toBe(false);

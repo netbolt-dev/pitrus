@@ -288,7 +288,7 @@ export async function installFromTemplate(
     "Pitrus to start over HTTPS",
     (status) => status.refused === undefined,
   );
-  if (JSON.stringify(started) !== JSON.stringify({ setupRequired: true, setupTokenConfigured: true })) {
+  if (!started.setupRequired || !started.setupTokenConfigured) {
     throw new Error(`Over HTTPS, Pitrus gives the status ${JSON.stringify(started)}, not a first visit to make.`);
   }
   const unexpectedProblems = unexpectedBeforeHttps(person.problems.splice(0));

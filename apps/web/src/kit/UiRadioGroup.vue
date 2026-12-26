@@ -32,6 +32,11 @@ const value = computed({
   },
 });
 const id = useId();
+/** What a screen reader says after the label: the word at the right, then the sentence. */
+function described(option: RadioOption<T>, index: number): string | undefined {
+  const parts = [option.aside ? "aside" : "", option.hint ? "hint" : ""].filter(Boolean);
+  return parts.length === 0 ? undefined : parts.map((part) => `${id}-${String(index)}-${part}`).join(" ");
+}
 warnOverLimit("UiRadioGroup", () => props.options.length, 6, "UiSelect");
 </script>
 
@@ -55,7 +60,7 @@ warnOverLimit("UiRadioGroup", () => props.options.length, 6, "UiSelect");
           :value="String(option.value)"
           class="ui-radio__dot"
           :aria-labelledby="`${id}-${index}-label`"
-          :aria-describedby="option.hint ? `${id}-${index}-hint` : undefined"
+          :aria-describedby="described(option, index)"
         >
           <RadioGroupIndicator class="ui-radio__indicator" />
         </RadioGroupItem>
@@ -66,6 +71,12 @@ warnOverLimit("UiRadioGroup", () => props.options.length, 6, "UiSelect");
           </label>
           <span v-if="option.hint" :id="`${id}-${index}-hint`" class="ui-radio__hint">{{ option.hint }}</span>
         </span>
+        <span
+          v-if="option.aside"
+          :id="`${id}-${index}-aside`"
+          :class="['ui-radio__aside', { 'ui-radio__aside--err': option.aside.tone === 'err' }]"
+          >{{ option.aside.text }}</span
+        >
       </div>
     </RadioGroupRoot>
   </div>
@@ -165,6 +176,22 @@ warnOverLimit("UiRadioGroup", () => props.options.length, 6, "UiSelect");
   font-size: 12px;
   font-weight: 400;
   color: var(--muted);
+}
+
+.ui-radio__text {
+  flex: 1;
+  min-width: 0;
+}
+
+.ui-radio__aside {
+  flex: none;
+  font-size: 13px;
+  line-height: 22px;
+  color: var(--muted);
+}
+
+.ui-radio__aside--err {
+  color: var(--err);
 }
 
 .ui-radio__hint {

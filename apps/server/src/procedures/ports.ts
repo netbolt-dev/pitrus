@@ -1,21 +1,30 @@
 import { type Engine, type ObjectStorage, type OutboundRule, type Platform, Secret } from "@pitrus/core";
 import { PostgresEngine } from "@pitrus/engine-postgres";
-import { DokployError, DokployPlatform } from "@pitrus/platform-dokploy";
+import { DokployError, DokployKeyRefused, DokployPlatform } from "@pitrus/platform-dokploy";
 import { S3ObjectStorage } from "@pitrus/storage-s3";
 
-import type { StorageAccess } from "../settings/settings.service.js";
+import type { StorageAccess } from "../settings/settings.js";
 
 /**
  * The adapters the procedures go through (docs/adr/0016): the platform, the engine and the repository's storage,
  * each reached under the rule of the outbound addresses (docs/adr/0028). Tests give fakes.
  */
 export interface ProcedurePorts {
-  /** The platform at its panel's address; without one, in manual mode, it only writes instructions. */
-  platform(panelUrl: string | null, rule: OutboundRule): Platform;
+  /**
+   * The platform at its panel's address; without one, in manual mode, it only writes instructions. `patience`: `trial`
+   * while a person waits to know whether the address and the key work.
+   */
+  platform(panelUrl: string | null, rule: OutboundRule, patience?: Patience): Platform;
   readonly engine: Engine;
   /** The repository, in the installation's folder of the bucket. */
   storage(access: StorageAccess, rule: OutboundRule): ObjectStorage;
 }
+
+/** How long a port insists: as long as a procedure needs, or as a person who waits for a form does. */
+export type Patience = "procedure" | "trial";
+
+/** How long each call of a trial may take. */
+export const TRIAL_TIMEOUT_MS = 10_000;
 
 export const PROCEDURE_PORTS = Symbol("PROCEDURE_PORTS");
 
@@ -28,10 +37,13 @@ const NO_PANEL = "https://panel.invalid";
  */
 export function productionPorts(creationLock?: string): ProcedurePorts {
   return {
-    platform: (panelUrl, rule) =>
+    platform: (panelUrl, rule, patience) =>
       new DokployPlatform({
         url: panelUrl ?? NO_PANEL,
         outboundRule: rule,
+        ...(patience === "trial"
+          ? { callTimeoutMs: TRIAL_TIMEOUT_MS, retries: { attempts: 1, firstDelayMs: 0 }, log: () => undefined }
+          : {}),
         ...(creationLock === undefined ? {} : { creationLock }),
       }),
     engine: new PostgresEngine(),
@@ -55,6 +67,11 @@ export function productionPorts(creationLock?: string): ProcedurePorts {
  */
 export function platformRateLimited(error: unknown): boolean {
   return error instanceof DokployError && error.status === 429;
+}
+
+/** Whether the platform refused the key itself: wrong, expired or deleted. */
+export function platformKeyRefused(error: unknown): boolean {
+  return error instanceof DokployKeyRefused;
 }
 
 /** The folder of the installation in the bucket, as the storage and the agents take it: ending with `/`. */

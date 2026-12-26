@@ -94,7 +94,7 @@ export class ProceduresController {
 
   /** Renames a protected database on the platform, and in Pitrus with it (docs/adr/0056). */
   @Put("databases/:id/name")
-  @Confirmed({ byBrowser: true })
+  @Confirmed({ byBrowser: "always" })
   @HttpCode(204)
   async renameDatabase(@Param("id") id: string, @Body() body: unknown, @Req() request: SignedInRequest): Promise<void> {
     const { name } = parse(z.strictObject({ name: shownName }), body);
@@ -103,7 +103,7 @@ export class ProceduresController {
 
   /** Plans an agent's installation: its signing key is sealed for administrators, a secret kept from now on. */
   @Post("agents")
-  @Confirmed({ byBrowser: true })
+  @Confirmed({ byBrowser: "always" })
   @HttpCode(201)
   async install(@Body() body: unknown, @Req() request: SignedInRequest): Promise<{ procedureId: string }> {
     const input = parse(
@@ -131,7 +131,7 @@ export class ProceduresController {
 
   /** Answers the question of a server without an agent: it is the server of this agent, under another name. */
   @Post("agents/:id/server")
-  @Confirmed({ byBrowser: true })
+  @Confirmed({ byBrowser: "always" })
   @HttpCode(204)
   async matchServer(@Param("id") id: string, @Body() body: unknown, @Req() request: SignedInRequest): Promise<void> {
     const input = parse(
@@ -161,7 +161,7 @@ export class ProceduresController {
 
   /** Plans a database's protection: it gives the agent rights in the database. */
   @Post("protections")
-  @Confirmed({ byBrowser: true })
+  @Confirmed({ byBrowser: "always" })
   @HttpCode(201)
   async protect(
     @Body() body: unknown,
@@ -235,7 +235,7 @@ export class ProceduresController {
    * as sensitive as a protection. Gives the chains whose keys the browser opens next.
    */
   @Post("restores")
-  @Confirmed({ byBrowser: true })
+  @Confirmed({ byBrowser: "always" })
   @HttpCode(201)
   async restore(
     @Body() body: unknown,
@@ -302,7 +302,7 @@ export class ProceduresController {
 
   /** Plans the copy back a finished check found possible: destructive, its name typed once its warnings are read. */
   @Post("procedures/:id/copy-back")
-  @Confirmed({ byBrowser: true })
+  @Confirmed({ byBrowser: "always" })
   @HttpCode(201)
   async copyBack(
     @Param("id") id: string,
@@ -319,7 +319,7 @@ export class ProceduresController {
    * original abandoned. Destructive, its name typed once its warnings are read.
    */
   @Post("restored/:id/repoint")
-  @Confirmed({ byBrowser: true })
+  @Confirmed({ byBrowser: "always" })
   @HttpCode(201)
   async repoint(
     @Param("id") id: string,

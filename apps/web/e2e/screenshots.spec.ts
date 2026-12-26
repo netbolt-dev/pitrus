@@ -8,8 +8,8 @@ import { es } from "../src/i18n/es.ts";
 import { fr } from "../src/i18n/fr.ts";
 import type { Messages } from "../src/i18n/messages.ts";
 import { addAuthenticator } from "./authenticator.ts";
-import { languageOf, PLATFORM_KEY, SCREENS_DIR, SCREENS_SIZES, SCREENS_VIEWPORT } from "./settings.ts";
-import { confirmProtection, firstVisit, protectNext } from "./steps.ts";
+import { languageOf, SCREENS_DIR, SCREENS_SIZES, SCREENS_VIEWPORT } from "./settings.ts";
+import { confirmProtection, firstVisit, handKeyOver, protectNext } from "./steps.ts";
 
 // The screenshots of the public site (apps/site, docs/adr/0051): the real screens, on the scene of the development
 // entry of the server made for them (apps/server/src/e2e.ts, PITRUS_E2E_SCENE=screenshots: a fake platform with three
@@ -246,27 +246,7 @@ async function protect(): Promise<void> {
 
 test("sets up an installation with an alert channel, and installs the agent", async () => {
   await firstVisit(page, m);
-
-  await page.goto("/settings");
-  await page.getByLabel(m.settings.endpoint, { exact: true }).fill("https://storage.example.invalid");
-  await page.getByLabel(m.settings.region, { exact: true }).fill("test-region");
-  await page.getByLabel(m.settings.bucket, { exact: true }).fill("test-bucket");
-  await page.getByLabel(m.settings.prefix, { exact: true }).fill("pitrus");
-  await page.getByLabel(m.settings.accessKeyId, { exact: true }).fill("e2e-access-key-id");
-  await page.getByLabel(m.settings.secretAccessKey).fill("e2e-storage-secret-0123456789");
-  await page.getByLabel(m.settings.retentionLifecycle).check();
-  await page.getByRole("button", { name: m.settings.saveStorage }).click();
-  await expect(page.locator("#storage").getByRole("status")).toHaveText(m.settings.saved);
-
-  const access = page.locator("#access");
-  await access.getByLabel(m.settings.modeSealed).check();
-  await access.getByLabel(format(m.settings.panelLabel, { platform: "Dokploy" })).fill("https://panel.example.invalid");
-  await access.getByRole("button", { name: m.settings.saveAccess }).click();
-  await access.getByLabel(m.settings.keyLabel).fill(PLATFORM_KEY);
-  await access.getByRole("button", { name: m.settings.sealKey }).click();
-  await expect(page.getByTestId("platform-key-state")).toHaveText(m.settings.keySealedState);
-  await access.getByRole("button", { name: m.settings.unlockAndHandOver }).click();
-  await expect(page.getByTestId("platform-key-held")).not.toHaveText(m.settings.notHeld);
+  await handKeyOver(page, m);
 
   // An alert channel: the installation has nothing left to set up.
   const alerts = page.locator("#alerts");

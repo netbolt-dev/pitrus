@@ -4,7 +4,7 @@ import type { AddressInfo } from "node:net";
 import { type AlertRequest, OutboundAddressRefusedError, Secret, STRICT_OUTBOUND_RULE } from "@pitrus/core";
 import { afterEach, describe, expect, it } from "vitest";
 
-import type { StorageAccess } from "../settings/settings.service.js";
+import type { StorageAccess } from "../settings/settings.js";
 import { defaultMonitoringPorts, postAlert, sendAlert } from "./monitoring.ports.js";
 
 // The sending of the interface's alerts (docs/adr/0023-monitoring.md) against a real HTTP server: no redirection

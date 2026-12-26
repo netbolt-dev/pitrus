@@ -9,6 +9,7 @@ import {
   Browser,
   clock,
   newPasskey,
+  recoveryCodesOf,
   SETUP_TOKEN,
   setUp,
   startServer,
@@ -190,7 +191,8 @@ describe("signing in with a password", () => {
     });
     expect(started.status).toBe(200);
     const created = await browser.post("/api/setup/password/verify", await newAccountWith(PASSWORD));
-    const { recoveryCodes } = (await created.json()) as { recoveryCodes: string[] };
+    const { confirmation } = (await created.json()) as { confirmation: string };
+    const recoveryCodes = await recoveryCodesOf(browser, confirmation);
     for (let failure = 0; failure < 5; failure++) await signInWith(new Browser(), "Ada", WRONG);
     expect((await signInWith(new Browser(), "Ada", PASSWORD)).status).toBe(429);
     const code = recoveryCodes[0] ?? "";
@@ -300,7 +302,8 @@ describe("an account created with a password", () => {
 
     const created = await browser.post("/api/setup/password/verify", await newAccountWith(PASSWORD, codeOf(secret)));
     expect(created.status).toBe(200);
-    expect(((await created.json()) as { recoveryCodes: string[] }).recoveryCodes).not.toHaveLength(0);
+    // The recovery codes come later, with the rescue file.
+    expect(await created.json()).not.toHaveProperty("recoveryCodes");
     for (const table of [accounts, accountKeys, passwords, totpSecrets]) {
       expect(database().select().from(table).all()).toHaveLength(1);
     }

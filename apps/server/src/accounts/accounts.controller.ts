@@ -3,7 +3,7 @@ import { Throttle } from "@nestjs/throttler";
 import type { Request, Response } from "express";
 import { z } from "zod";
 
-import { Confirmations, Confirmed, WithoutConfirmation } from "../keys/confirmations.js";
+import { Confirmations, Confirmed, filling, WithoutConfirmation } from "../keys/confirmations.js";
 import { sealedCopy } from "../keys/sealed-forms.js";
 import { browserKey, BrowserProofs, WithoutBrowserProof } from "../security/browser-proof.js";
 import {
@@ -19,7 +19,6 @@ import { SignedInGuard } from "../security/signed-in.guard.js";
 import { accountName, authenticationResponse, parse, registrationResponse, secret } from "../security/validation.js";
 import {
   AccountsService,
-  type CreatedAccount,
   type OpenedSession,
   PASSWORD_SETUP_LIFETIME,
   type RemovedAccount,
@@ -27,6 +26,7 @@ import {
   type StartedCeremony,
 } from "./accounts.service.js";
 import { CEREMONY_LIFETIME } from "./ceremonies.service.js";
+import { PLATFORM_NAME } from "../settings/settings.js";
 import { newPassword, passwordSignature, totpCodeText } from "./passwords.service.js";
 
 /** The routes that try a secret: ten attempts a minute from one address. */
@@ -59,13 +59,12 @@ function openSession(response: Response, opened: OpenedSession): { account: { id
  */
 function openCreated(
   response: Response,
-  created: CreatedAccount,
+  created: OpenedSession,
   confirmations: Confirmations,
   by: ConfirmedBy = "passkey",
 ) {
   return {
     ...openSession(response, created),
-    recoveryCodes: created.recoveryCodes,
     vaultHalf: created.session.vaultHalf,
     ...confirmations.issue(created.account.id, created.session.token, by),
   };
@@ -110,10 +109,14 @@ function endChoice(response: Response): void {
 export class StatusController {
   constructor(@Inject(AccountsService) private readonly accounts: AccountsService) {}
 
-  /** What the first screen needs: whether the first account is still to create. */
+  /** What the first screen needs: whether the first account is still to create, and the platform it speaks of. */
   @Get("status")
-  status(): { setupRequired: boolean; setupTokenConfigured: boolean } {
-    return { setupRequired: !this.accounts.hasAccounts(), setupTokenConfigured: this.accounts.setupTokenConfigured() };
+  status(): { setupRequired: boolean; setupTokenConfigured: boolean; platform: string } {
+    return {
+      setupRequired: !this.accounts.hasAccounts(),
+      setupTokenConfigured: this.accounts.setupTokenConfigured(),
+      platform: PLATFORM_NAME,
+    };
   }
 }
 
@@ -137,8 +140,13 @@ export class SetupController {
   @HttpCode(200)
   @WithoutConfirmation("creates the first account: there is no session yet")
   async verify(@Body() body: unknown, @Req() request: Request, @Res({ passthrough: true }) response: Response) {
-    const { credential } = parse(z.object({ credential: registrationResponse }), body);
-    const created = await this.accounts.finishSetup(ceremonyToken(request, response), credential, request.ip);
+    const input = parse(z.object({ credential: registrationResponse, browserKey: browserKey.optional() }), body);
+    const created = await this.accounts.finishSetup(
+      ceremonyToken(request, response),
+      input.credential,
+      request.ip,
+      input.browserKey,
+    );
     return openCreated(response, created, this.confirmations);
   }
 
@@ -460,9 +468,10 @@ export class AccountController {
 
   @Post("recovery-codes")
   @HttpCode(200)
-  @Confirmed()
-  replaceRecoveryCodes(@Req() request: SignedInRequest): { recoveryCodes: string[] } {
-    return { recoveryCodes: this.accounts.replaceRecoveryCodes(request.account, request.sessionToken, request.ip) };
+  @Confirmed({ byBrowser: "to_fill" })
+  makeRecoveryCodes(@Req() request: SignedInRequest): { recoveryCodes: string[] } {
+    const { account, sessionToken, ip } = request;
+    return { recoveryCodes: this.accounts.makeRecoveryCodes(account, sessionToken, filling(request), ip) };
   }
 }
 

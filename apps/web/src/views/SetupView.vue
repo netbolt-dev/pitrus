@@ -1,160 +1,208 @@
 <script setup lang="ts">
-// The first account: the setup token and a passkey, first step of the first visit. The same passkey seals the keys of
-// the account, or a passphrase asked for in place when it cannot (docs/adr/0054); the recovery codes go with the
-// master key into the rescue file of the next page. Without a token on the server, the
-// form stays in sight, inactive, under what to do. A reinstallation goes to the restore of Pitrus instead.
-import type { PrivateKey } from "@pitrus/core";
-import { computed, ref, useTemplateRef } from "vue";
-import { useRouter } from "vue-router";
+// Before the first account (docs/adr/0057): what Pitrus is about to set up, drawn whole, then the five steps, whether
+// each has to be done, what it is for and what happens without it, and what to have at hand. A reinstallation goes to
+// the restore of Pitrus instead.
+import { computed } from "vue";
 
-import { api, type ErrorCode } from "../api.js";
-import ErrorMessage from "../components/ErrorMessage.vue";
-import FirstVisitJourney from "../components/FirstVisitJourney.vue";
-import NewAccountPassphrase from "../components/NewAccountPassphrase.vue";
-import { keepForVisit } from "../first-visit.js";
+import InstallationPlan from "../components/visit/InstallationPlan.vue";
+import SetupTokenMissing from "../components/visit/SetupTokenMissing.vue";
+import StepKind from "../components/visit/StepKind.vue";
 import { useTexts } from "../i18n/index.js";
-import { type FieldApi, UiBanner, UiButton, UiIcon, UiSecretField, UiText, UiTextField } from "../kit/index.js";
-import { createAccount, type NewAccount } from "../keys/flows.js";
-import { errorCode } from "../passkeys.js";
-import { refresh, state } from "../session.js";
+import { type TableColumn, UiButton, UiIcon, UiTable, UiText, useNarrow } from "../kit/index.js";
+import { platformName } from "../session.js";
 
 const { t } = useTexts();
-const router = useRouter();
-const token = useTemplateRef<FieldApi>("token");
-const name = ref("");
-const busy = ref(false);
-const error = ref<ErrorCode>();
-/** The account made, whose keys wait for a passphrase: its passkey cannot seal them. Never in the state of Vue. */
-let account: NewAccount | undefined;
-const passphraseAsked = ref(false);
-const missing = computed(() => state.status !== undefined && !state.status.setupTokenConfigured);
-/** A wrong token is said under its field; any other failure under the button. */
-const tokenError = computed(() =>
-  error.value === "invalid_setup_token" ? t("errors.invalid_setup_token") : undefined,
-);
+const narrow = useNarrow();
 
-async function submit(): Promise<void> {
-  busy.value = true;
-  error.value = undefined;
-  try {
-    // The token is read from its field, never kept in the state of Vue, and emptied once it has served.
-    const setupToken = token.value?.read().trim() ?? "";
-    account = await createAccount(
-      () => api.setupOptions(setupToken, name.value),
-      (credential) => api.setupVerify(credential),
-    );
-    token.value?.clear();
-    if (account.accountKey === undefined) passphraseAsked.value = true;
-    else await done(account.accountKey);
-  } catch (failure) {
-    error.value = errorCode(failure);
-    // The account may exist all the same: the visit then goes on from what is missing.
-    await refresh().catch(() => undefined);
-    if (state.session !== undefined) await router.push({ name: "overview" });
-  } finally {
-    busy.value = false;
-  }
+interface VisitRow {
+  readonly key: string;
+  readonly name: string;
+  readonly purpose: string;
+  readonly without: string;
+  readonly optional: boolean;
 }
-
-async function protect(passphrase: string): Promise<void> {
-  if (account !== undefined) await done(await account.protectWithPassphrase(passphrase));
-}
-
-async function done(accountKey: PrivateKey): Promise<void> {
-  keepForVisit({ recoveryCodes: account?.recoveryCodes ?? [], accountKey });
-  await refresh();
-  await router.push({ name: "overview" });
-}
+const rows = computed<VisitRow[]>(() => [
+  {
+    key: "account",
+    name: `1. ${t("visit.steps.account")}`,
+    purpose: t("visit.welcome.accountPurpose"),
+    without: t("visit.welcome.accountWithout"),
+    optional: false,
+  },
+  {
+    key: "storage",
+    name: `2. ${t("visit.steps.storage")}`,
+    purpose: t("visit.welcome.storagePurpose"),
+    without: t("visit.welcome.storageWithout"),
+    optional: false,
+  },
+  {
+    key: "platform",
+    name: `3. ${platformName.value}`,
+    purpose: t("visit.welcome.platformPurpose"),
+    without: t("visit.welcome.platformWithout"),
+    optional: false,
+  },
+  {
+    key: "rescue-file",
+    name: `4. ${t("visit.steps.rescueFile")}`,
+    purpose: t("visit.welcome.rescueFilePurpose"),
+    without: t("visit.welcome.rescueFileWithout"),
+    optional: false,
+  },
+  {
+    key: "alerts",
+    name: `5. ${t("visit.steps.alerts")}`,
+    purpose: t("visit.welcome.alertsPurpose"),
+    without: t("visit.welcome.alertsWithout"),
+    optional: true,
+  },
+]);
+const columns = computed<TableColumn[]>(() => [
+  { key: "name", label: t("visit.welcome.step") },
+  { key: "kind", label: t("visit.welcome.needed") },
+  { key: "purpose", label: t("visit.welcome.purpose") },
+  { key: "without", label: t("visit.welcome.without") },
+]);
 /** The variable of the service that holds the setup token: a name, the same in every language. */
 const TOKEN_VARIABLE = "PITRUS_SETUP_TOKEN";
 </script>
 
 <template>
-  <section v-if="passphraseAsked" class="stack" aria-labelledby="passphrase-title">
-    <FirstVisitJourney :current="0" />
-    <h1 id="passphrase-title">{{ t("keySetup.passphraseTitle") }}</h1>
-    <NewAccountPassphrase :protect="protect" />
-  </section>
-  <section v-else class="stack" aria-labelledby="setup-title">
-    <FirstVisitJourney :current="0" />
-    <div class="stack-sm">
-      <h1 id="setup-title">{{ t("setup.title") }}</h1>
-      <p class="lead">{{ t("setup.intro") }}</p>
-    </div>
-    <UiBanner v-if="missing" tone="err" data-testid="setup-token-missing">
-      <UiText text="setup.tokenMissing">
-        <template #variable
-          ><code class="mono">{{ TOKEN_VARIABLE }}</code></template
+  <section class="welcome" aria-labelledby="setup-title">
+    <header class="welcome__head">
+      <h1 id="setup-title" class="welcome__title">{{ t("visit.welcome.title") }}</h1>
+      <p class="welcome__lead">{{ t("visit.welcome.lead") }}</p>
+    </header>
+    <SetupTokenMissing />
+    <InstallationPlan detailed />
+    <p class="welcome__safe">
+      <UiIcon name="lock" :size="20" class="welcome__safe-icon" />
+      <span
+        ><strong>{{ t("visit.welcome.encrypted") }}</strong> {{ t("visit.welcome.encryptedText") }}</span
+      >
+    </p>
+    <div class="stack">
+      <h2 class="welcome__subtitle">{{ t("visit.welcome.stepsTitle") }}</h2>
+      <ul v-if="narrow" class="welcome__steps">
+        <li v-for="row in rows" :key="row.key" class="welcome__step">
+          <span class="welcome__step-name">{{ row.name }} <StepKind :optional="row.optional" /></span>
+          <span class="muted">{{ row.purpose }}</span>
+        </li>
+      </ul>
+      <UiTable
+        v-else
+        :caption="t('visit.welcome.stepsTitle')"
+        :columns="columns"
+        :rows="rows"
+        :row-key="(row) => row.key"
+      >
+        <template #cell-name="{ row }"
+          ><strong>{{ row.name }}</strong></template
         >
-      </UiText>
-    </UiBanner>
-    <form class="form" @submit.prevent="submit">
-      <UiSecretField
-        ref="token"
-        :label="t('setup.tokenLabel')"
-        :hint="t('setup.tokenHint')"
-        :error="tokenError"
-        :disabled="missing"
-        required
-        mono
-      />
-      <UiTextField
-        v-model="name"
-        :label="t('setup.nameLabel')"
-        :hint="t('setup.nameHint')"
-        :disabled="missing"
-        autocomplete="name"
-        maxlength="64"
-        required
-      />
-      <ErrorMessage v-if="tokenError === undefined" :code="error" />
-      <UiButton type="submit" variant="primary" icon="key" :loading="busy" :disabled="missing" class="wide">
-        {{ busy ? t("setup.waiting") : t("setup.submit") }}
+        <template #cell-kind="{ row }"><StepKind :optional="row.optional" /></template>
+      </UiTable>
+    </div>
+    <UiText tag="p" text="visit.welcome.ready" :values="{ platform: platformName }" class="muted">
+      <template #variable
+        ><code class="mono">{{ TOKEN_VARIABLE }}</code></template
+      >
+    </UiText>
+    <div class="actions">
+      <UiButton variant="primary" :to="{ name: 'setup-account' }">{{ t("visit.welcome.start") }}</UiButton>
+      <UiButton variant="ghost" :to="{ name: 'restore' }" data-testid="restore-link">
+        {{ t("visit.welcome.restore") }}
       </UiButton>
-    </form>
-    <RouterLink :to="{ name: 'restore' }" class="link-card" data-testid="restore-link">
-      <UiIcon name="restore" :size="16" class="link-card__icon" />
-      <span class="link-card__text">
-        <strong>{{ t("setup.restoreIntro") }}</strong>
-        <span class="muted">{{ t("setup.restoreLink") }}</span>
-      </span>
-      <UiIcon name="chevronRight" :size="14" class="link-card__icon" />
-    </RouterLink>
+    </div>
   </section>
 </template>
 
 <style scoped>
-.wide {
-  width: 100%;
-  justify-content: center;
-}
-
-.link-card {
+.welcome {
   display: flex;
-  align-items: center;
-  gap: 14px;
-  margin-top: 16px;
-  padding: 16px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  color: var(--text);
-  text-decoration: none;
-  font-size: 13px;
-}
-
-.link-card:hover {
-  background: var(--hover);
-}
-
-.link-card__text {
-  display: flex;
-  flex: 1;
   flex-direction: column;
-  gap: 2px;
+  gap: 36px;
 }
 
-.link-card__icon {
-  flex: none;
+.welcome__head {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.welcome__title {
+  font-size: 38px;
+  line-height: 44px;
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+}
+
+.welcome__lead {
+  max-width: 760px;
+  font-size: 17px;
+  line-height: 27px;
   color: var(--muted);
+  text-wrap: pretty;
+}
+
+.welcome__safe {
+  display: flex;
+  gap: 12px;
+  max-width: 860px;
+  font-size: 15px;
+  line-height: 24px;
+}
+
+.welcome__safe-icon {
+  flex: none;
+  margin-top: 2px;
+  color: var(--ok);
+}
+
+.welcome__subtitle {
+  font-size: 22px;
+  line-height: 30px;
+  letter-spacing: -0.01em;
+}
+
+.welcome__steps {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.welcome__step {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.welcome__step-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 10px;
+  font-weight: 600;
+}
+
+@media (width <= 760px) {
+  .welcome {
+    gap: 28px;
+  }
+
+  .welcome__title {
+    font-size: 28px;
+    line-height: 34px;
+  }
+
+  .welcome__lead {
+    font-size: 16px;
+    line-height: 25px;
+  }
 }
 </style>

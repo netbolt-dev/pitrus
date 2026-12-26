@@ -17,6 +17,7 @@ import {
   RepositoryError,
   retireInterface,
   SigningKey,
+  STORAGE_TRIAL_KEY,
   storeInterfaceRetirement,
   toolBackupIdAt,
   toolBackupKeys,
@@ -152,7 +153,7 @@ describe("the certificate of the interface key", () => {
     expect((await status()).missing).toEqual(["storage", "certificate"]);
     await configure();
     await service().look();
-    expect(storage.current.keys()).toEqual([]);
+    expect(storage.current.keys()).toEqual([STORAGE_TRIAL_KEY]);
     expect((await status()).nextAt).toBeNull();
   });
 

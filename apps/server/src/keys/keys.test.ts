@@ -395,8 +395,8 @@ describe("the platform API key", () => {
   it("is sealed only in the sealed mode, and leaving that mode deletes it", async () => {
     const ada = await signedInWithMode("disposable");
     const accountKey = await createAccountKey(ada);
-    const copies = { [ada.id]: await sealTo(accountKey.publicKey, KEY) };
-    expect(await code(await ada.browser.post("/api/keys/platform-key", { copies }, await confirmed(ada)))).toBe(
+    const sealed = { key: KEY, copies: { [ada.id]: await sealTo(accountKey.publicKey, KEY) } };
+    expect(await code(await ada.browser.post("/api/keys/platform-key", sealed, await confirmed(ada)))).toBe(
       "platform_key_not_used",
     );
 
@@ -405,7 +405,8 @@ describe("the platform API key", () => {
       { mode: "sealed", panelUrl: "https://panel.example.test" },
       await confirmed(ada),
     );
-    expect((await ada.browser.post("/api/keys/platform-key", { copies }, await confirmed(ada))).status).toBe(204);
+    expect((await ada.browser.post("/api/keys/platform-key", sealed, await confirmed(ada))).status).toBe(204);
+    expect(toolDataDump()).not.toContain(KEY);
     expect(
       ((await (await ada.browser.get("/api/keys")).json()) as { platformKeySealed: boolean }).platformKeySealed,
     ).toBe(true);
@@ -518,8 +519,7 @@ describe("the settings", () => {
       platformAccess: null,
       storage: { ...STORAGE, retention: "pitrus_deletes", keepDays: 30, secretAccessKeySet: true },
       alertChannel: { format: "discord", urlSet: true },
-      // An installation that never chose is strict (docs/adr/0054).
-      keyOpening: { level: "strict" },
+      keyOpening: { level: "simple", duration: "until_sign_out" },
     });
     expect(shown).not.toContain(SECRET_KEY);
     expect(shown).not.toContain("secret-path");

@@ -44,6 +44,7 @@ import { SessionsService } from "./security/sessions.service.js";
 import { SignedInGuard } from "./security/signed-in.guard.js";
 import { SettingsController } from "./settings/settings.controller.js";
 import { SettingsService } from "./settings/settings.service.js";
+import { SettingsTrials } from "./settings/settings-trials.js";
 import { RestoreService } from "./tool-backup/restore.service.js";
 import { RestoreController, ToolBackupController } from "./tool-backup/tool-backup.controller.js";
 import { ToolBackupService } from "./tool-backup/tool-backup.service.js";
@@ -101,6 +102,7 @@ export class AppModule {
         KeysService,
         PlatformKeyHolder,
         SettingsService,
+        SettingsTrials,
         { provide: RESOLVER, useValue: resolver },
         OutboundAddresses,
         RegistryService,

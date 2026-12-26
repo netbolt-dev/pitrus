@@ -145,6 +145,10 @@ export const fr: Translation<typeof en> = {
       title: "Progression",
       rule: "Pour une attente de plus de dix secondes, une barre avec le pourcentage et le temps restant.",
     },
+    level: {
+      title: "Niveau",
+      rule: "Compare quelques choix sur une qualité, comme la protection d'une façon de se connecter : le mot la dit, trois barres la répètent. Le plus bas prend la couleur d'une erreur : c'est celui à éviter. Une quantité ou une progression est une barre de progression.",
+    },
     spinner: {
       title: "Attente",
       rule: "Sous une seconde, rien ; de deux à dix secondes, un indicateur qui dit ce qu'il fait ; au-delà, une barre de progression.",
@@ -211,7 +215,7 @@ export const fr: Translation<typeof en> = {
     },
     journey: {
       title: "Parcours",
-      rule: "Quelques pages prises dans l'ordre, une fois, comme la première visite : où l'on en est, ce qui est fait, ce qui reste. Les étapes d'une procédure sont les Étapes.",
+      rule: "Quelques pages prises dans l'ordre une seule fois, comme la première visite : où en est la personne, ce qui est fait, ce qui reste, et un mot de chaque page quand il compte, comme « facultatif ». Les étapes d'un geste sont des Étapes.",
     },
     dayBar: {
       title: "Barre de jours",
@@ -220,6 +224,10 @@ export const fr: Translation<typeof en> = {
     dayBand: {
       title: "Bande d'une journée",
       rule: "Les 24 heures du jour qu'une barre de jours a choisi, sous elle : ses parties colorées selon leur état, ou des repères aux heures où quelque chose s'est passé, et les heures dessous. Jamais seule : les lignes dessous disent en mots ce qu'elle dessine.",
+    },
+    qrCode: {
+      title: "QR code",
+      rule: "Pour un texte qu'un autre appareil lit avec son appareil photo, comme l'adresse d'un TOTP, toujours à côté du même texte écrit. Sombre sur blanc dans les deux thèmes, avec sa marge : beaucoup d'applications ne lisent pas un code inversé.",
     },
     avatar: {
       title: "Initiales",
@@ -446,7 +454,17 @@ export const fr: Translation<typeof en> = {
     journeyAccount: "Compte",
     journeyCodes: "Codes de secours",
     journeyKeys: "Vos clés",
-    journeyMaster: "Clé maîtresse",
+    journeyMandatory: "Obligatoire",
+    journeyOptional: "Facultatif",
+    journeyAlerts: "Alertes",
+    levelLabel: "Protection",
+    levelHigh: "Très forte",
+    levelMiddle: "Forte",
+    levelLow: "Faible",
+    qrCodeLabel: "QR code d'une adresse",
+    qrCodeText: "La même adresse",
+    asideSafe: "Sûr",
+    asideRisky: "Risqué",
     dayBarLabel: "orders-prod sur les 14 derniers jours",
     dayTip: "{day} · {state}",
     legendOk: "Restaurable",

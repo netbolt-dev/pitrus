@@ -13,11 +13,15 @@ import { ENGINE_NAME, PostgresEngine } from "@pitrus/engine-postgres";
 import { S3ObjectStorage } from "@pitrus/storage-s3";
 
 import { guardedFetch } from "../outbound/guarded-fetch.js";
-import type { StorageAccess } from "../settings/settings.service.js";
+import { type Patience, TRIAL_TIMEOUT_MS } from "../procedures/ports.js";
+import type { StorageAccess } from "../settings/settings.js";
 
 export interface MonitoringPorts {
-  /** The repository in the storage the settings name, reached where the rule of outbound addresses allows. */
-  storage(access: StorageAccess, rule: OutboundRule): ObjectStorage;
+  /**
+   * The repository in the storage the settings name, reached where the rule of outbound addresses allows. `patience`:
+   * `trial` while a person waits to know whether the storage they gave works.
+   */
+  storage(access: StorageAccess, rule: OutboundRule, patience?: Patience): ObjectStorage;
   /**
    * Checks what the storage's key may do and reads the bucket's settings where it may (docs/adr/0035). Its error, of
    * the storage itself, names no secret.
@@ -75,8 +79,9 @@ export async function sendAlert(url: Secret, request: AlertRequest, rule: Outbou
 /** The ports of a deployed server. */
 export function defaultMonitoringPorts(): MonitoringPorts {
   const engines: Readonly<Record<string, Engine>> = { [ENGINE_NAME]: new PostgresEngine() };
-  const s3 = (access: StorageAccess, rule: OutboundRule) =>
+  const s3 = (access: StorageAccess, rule: OutboundRule, patience?: Patience) =>
     new S3ObjectStorage({
+      ...(patience === "trial" ? { requestTimeoutMs: TRIAL_TIMEOUT_MS, retries: 1 } : {}),
       outboundRule: rule,
       endpoint: access.endpoint,
       region: access.region,

@@ -264,8 +264,9 @@ describe("D: the panel's address", () => {
     const panel = { mode: "sealed", panelUrl: "https://panel.example.test" };
     expect(await code(await ada.browser.put("/api/settings/platform-access", panel))).toBe("confirmation_required");
     expect((await ada.browser.put("/api/settings/platform-access", panel, await confirmed(ada))).status).toBe(204);
-    const copies = { [ada.id]: await sealTo(adaKey.publicKey, "platform-key-for-the-tests") };
-    expect((await ada.browser.post("/api/keys/platform-key", { copies }, await confirmed(ada))).status).toBe(204);
+    const key = "platform-key-for-the-tests";
+    const sealed = { key, copies: { [ada.id]: await sealTo(adaKey.publicKey, key) } };
+    expect((await ada.browser.post("/api/keys/platform-key", sealed, await confirmed(ada))).status).toBe(204);
     await ada.browser.post("/api/platform-key/handover", { key: "platform-key-for-the-tests" });
 
     const moved = await ada.browser.put(

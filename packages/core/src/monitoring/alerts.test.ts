@@ -9,6 +9,7 @@ import {
   alertRequest,
   alertKey,
   alertsDue,
+  alertTrialRequest,
   INTERFACE_ALERT_KINDS,
 } from "./alerts.js";
 
@@ -118,6 +119,16 @@ describe("an alert", () => {
     const { content } = bodyOf(named, "discord") as { content: string };
     expect(content).toContain(`database ${"x".repeat(100)} (`);
     expect(content).not.toContain("x".repeat(101));
+  });
+});
+
+describe("the message that tries a channel", () => {
+  it("says that it is a trial, in the shape of each channel, and mentions no one", () => {
+    const read = (format: "discord" | "slack" | "json") => JSON.parse(alertTrialRequest(format, TIME).body) as object;
+    const text = expect.stringMatching(/^Pitrus: This is a trial message\./u) as string;
+    expect(read("discord")).toEqual({ content: text, allowed_mentions: { parse: [] } });
+    expect(read("slack")).toEqual({ text });
+    expect(read("json")).toMatchObject({ kind: "trial", time: "2026-12-19T10:00:00.000Z" });
   });
 });
 

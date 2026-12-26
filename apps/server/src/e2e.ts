@@ -6,7 +6,11 @@
 // by them: the fake agent writes its state too. A restore's download task writes its files, and its summary task
 // prints two tables. The check of a copy back finds what the copy back would remove (docs/adr/0037).
 //
-// It plays one of three scenes, chosen by PITRUS_E2E_SCENE:
+// What a setting is tried with before it is saved (docs/adr/0057) is answered here too: every storage works, but a
+// bucket named `refused-bucket`, which it does not have; the platform takes its key and no other; and a message is sent
+// to any address, but one that holds `refused`.
+//
+// It plays one of four scenes, chosen by PITRUS_E2E_SCENE:
 // - The end-to-end tests' (the default). Two databases stand on the platform, `orders` and `billing`, and `archive` on
 //   another server; `orders` sets in its files a setting that runs a command. Once a database is tracked, the fake
 //   agent writes two chains of it, sealed to the master public key of its settings: a full backup an hour ago and a log
@@ -15,6 +19,9 @@
 //   identifier.
 // - Two databases of the same name (`same-names`, apps/web/e2e/places.spec.ts): the end-to-end tests' scene, with two
 //   databases both named `database` alone on the platform, in the projects `Shop` and `Blog` (docs/adr/0055).
+// - A server that reaches nothing (`trials-only`, apps/web/e2e/interface.spec.ts and others): the adapters of a
+//   deployed server, whose addresses do not exist in these tests, but for the trials, answered as above, which the
+//   first visit needs to go on.
 // - The screenshots of the public site (`screenshots`, apps/web/e2e/screenshots.spec.ts): the product in a healthy
 //   state. Three databases of PostgreSQL 17, `shop`, `crm` and `analytics`, stand in one place of the platform's own
 //   server, none with a setting that runs a command. Once a database is tracked, the fake agent writes a chain a night for the last
@@ -66,14 +73,22 @@ import {
   MemoryObjectStorage,
 } from "@pitrus/core/testing";
 import { ENGINE_NAME } from "@pitrus/engine-postgres";
+import { DokployKeyRefused } from "@pitrus/platform-dokploy";
+import { S3StorageError } from "@pitrus/storage-s3";
 
 import { createApp } from "./app.js";
 import { readConfig } from "./config.js";
+import { defaultMonitoringPorts, type MonitoringPorts } from "./monitoring/monitoring.ports.js";
+import { productionPorts, type ProcedurePorts } from "./procedures/ports.js";
 
 /** Whether the entry plays the scene of the site's screenshots, rather than the end-to-end tests'. */
 const SCREENSHOTS = process.env.PITRUS_E2E_SCENE === "screenshots";
 /** Whether the platform holds two databases of the same name, in two projects. */
 const SAME_NAMES = process.env.PITRUS_E2E_SCENE === "same-names";
+/** Whether the adapters of a deployed server answer, but for the trials of the settings. */
+const TRIALS_ONLY = process.env.PITRUS_E2E_SCENE === "trials-only";
+/** The key the platform takes. */
+const PLATFORM_KEY = Secret.of(process.env.PITRUS_E2E_PLATFORM_KEY ?? "e2e-platform-key");
 /** The version of the engine the databases run, and which wrote their chains. */
 const ENGINE_VERSION = SCREENSHOTS ? "17" : "1";
 // In the screenshots' scene, the engine goes by the name of PostgreSQL's, so that the screens name it as they would on a
@@ -155,7 +170,7 @@ if (SCREENSHOTS) {
 }
 const platform = new FakePlatform({
   engine,
-  apiKey: Secret.of(process.env.PITRUS_E2E_PLATFORM_KEY ?? "e2e-platform-key"),
+  apiKey: PLATFORM_KEY,
   // The agent's download task of a restore: it writes each object it was given to its file, decrypted.
   agentCommand: (command, task, work) => {
     if (command !== "restore-fetch") return 127;
@@ -429,32 +444,66 @@ async function writeStates(): Promise<void> {
 }
 
 const config = readConfig(process.env);
+/** The storage a trial writes to and reads back. */
+function trialStorage(bucket: string): MemoryObjectStorage {
+  const trial = new MemoryObjectStorage();
+  if (bucket === "refused-bucket") {
+    trial.put = () => Promise.reject(new S3StorageError("write", 404, "NoSuchBucket", "trial"));
+  }
+  return trial;
+}
+
+/** The platform a trial calls once: it takes its key, and refuses any other as the platform's adapter says it. */
+function trialPlatform(): FakePlatform {
+  const trial = new FakePlatform();
+  const open = trial.open.bind(trial);
+  trial.open = (apiKey) => {
+    if (!PLATFORM_KEY.equals(apiKey)) throw new DokployKeyRefused();
+    return open(apiKey);
+  };
+  return trial;
+}
+
 // The monitoring reads the same bucket in memory, with the same engine, and sends its alerts nowhere: it computes the
 // restore window the restore screen shows.
-const app = await createApp(config, {
-  ports: { platform: () => platform, engine, storage: () => storage },
-  monitoring: {
-    storage: () => storage,
-    // The bucket in memory as a protected one: a key that only writes, versions kept (docs/adr/0035). In the
-    // screenshots' scene, with the lifecycle rules Pitrus guides to, so that nothing is said of them.
-    inspect: (access, _rule, now) =>
-      Promise.resolve({
-        checkedAt: now,
-        deletes: false,
-        erases: false,
-        versioning: "enabled",
-        lifecycle: SCREENSHOTS
-          ? lifecycleGuide({
-              prefix: `${access.prefix}/`,
-              keep: access.keepDays * DAY,
-              fullEvery: DEFAULT_BACKUP_SCHEDULE.fullEvery,
-            })
-          : [],
+const deployed = { ports: productionPorts(), monitoring: defaultMonitoringPorts() };
+const ports: ProcedurePorts = {
+  ...(TRIALS_ONLY ? deployed.ports : { engine, storage: () => storage }),
+  platform: (url, rule, patience) =>
+    patience === "trial" ? trialPlatform() : TRIALS_ONLY ? deployed.ports.platform(url, rule) : platform,
+};
+const monitoring: MonitoringPorts = {
+  ...(TRIALS_ONLY
+    ? deployed.monitoring
+    : {
+        // The bucket in memory as a protected one: a key that only writes, versions kept (docs/adr/0035). In the
+        // screenshots' scene, with the lifecycle rules Pitrus guides to, so that nothing is said of them.
+        inspect: (access, _rule, now) =>
+          Promise.resolve({
+            checkedAt: now,
+            deletes: false,
+            erases: false,
+            versioning: "enabled",
+            lifecycle: SCREENSHOTS
+              ? lifecycleGuide({
+                  prefix: `${access.prefix}/`,
+                  keep: access.keepDays * DAY,
+                  fullEvery: DEFAULT_BACKUP_SCHEDULE.fullEvery,
+                })
+              : [],
+          }),
+        send: (url) =>
+          url.reveal().includes("refused") ? Promise.reject(new Error("The channel refuses.")) : Promise.resolve(),
+        engine: (name) => (name === engine.name ? engine : undefined),
       }),
-    send: () => Promise.resolve(),
-    engine: (name) => (name === engine.name ? engine : undefined),
-  },
-});
+  storage: (access, rule, patience) =>
+    patience === "trial"
+      ? trialStorage(access.bucket)
+      : TRIALS_ONLY
+        ? deployed.monitoring.storage(access, rule)
+        : storage,
+};
+const app = await createApp(config, { ports, monitoring });
 setInterval(() => {
   writeStates().catch((error: unknown) => {
     // On the error output, which the end-to-end tests show: the message of a fake carries no secret.

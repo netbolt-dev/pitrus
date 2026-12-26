@@ -12,3 +12,10 @@ export interface MasterKeyInputApi {
   read(): Promise<string>;
   clear(): void;
 }
+
+/** NewPasswordFields.vue: the new password, typed twice, and the inputs emptied. */
+export interface NewPasswordFieldsApi {
+  /** The password once it holds the rules for this account; otherwise undefined, what is wrong said under its field. */
+  take(account: { readonly name: string; readonly host: string }): string | undefined;
+  clear(): void;
+}
