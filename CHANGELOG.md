@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.2.0](https://github.com/netbolt-dev/pitrus/compare/v1.1.0...v1.2.0) (2026-12-26)
+
+
+### Features
+
+* let each person choose how they sign in ([#10](https://github.com/netbolt-dev/pitrus/issues/10)) ([31012ea](https://github.com/netbolt-dev/pitrus/commit/31012eae7f95e62a01a5667cb83e00f491301627))
+* **server:** give the agents' signing keys back with the rescue file ([31012ea](https://github.com/netbolt-dev/pitrus/commit/31012eae7f95e62a01a5667cb83e00f491301627))
+* **web:** add, replace and remove the ways to sign in ([31012ea](https://github.com/netbolt-dev/pitrus/commit/31012eae7f95e62a01a5667cb83e00f491301627))
+* **web:** come back with the rescue file after losing every way in ([31012ea](https://github.com/netbolt-dev/pitrus/commit/31012eae7f95e62a01a5667cb83e00f491301627))
+* **web:** guide the first visit through five steps saved one by one ([31012ea](https://github.com/netbolt-dev/pitrus/commit/31012eae7f95e62a01a5667cb83e00f491301627))
+
 ## [1.1.0](https://github.com/netbolt-dev/pitrus/compare/v1.0.1...v1.1.0) (2026-12-24)
 
 
