@@ -1,5 +1,5 @@
 ---
-sourceHash: 282f3cae59a61f37
+sourceHash: d3e596a2cd7d04b1
 description: Comment Pitrus protège les sauvegardes de vos bases PostgreSQL, ce contre quoi il ne protège pas, comment signaler une vulnérabilité et vérifier une version.
 ---
 
@@ -38,8 +38,9 @@ pas.
   supprimer ou que le bucket ne garde pas de versions ; la clé propre à un agent n'est pas vérifiée. Une clé volée
   peut encore écrire par-dessus une copie : avec le versioning activé, le bucket garde la version précédente sept jours
   avec les règles que donne Pitrus, plus longtemps avec le verrouillage d'objets.
-- **Rien n'est envoyé au projet.** Aucune télémétrie, aucune recherche de mises à jour : Pitrus ne parle qu'à Dokploy,
-  à vos bases, à votre bucket, à vos canaux d'alerte et à l'adresse du signe de vie.
+- **Rien n'est envoyé au projet.** Aucune télémétrie : Pitrus ne parle qu'à Dokploy, à vos bases, à votre bucket, à
+  vos canaux d'alerte, à l'adresse du signe de vie et au registre public de son image. Il y cherche ses nouvelles
+  versions, et n'envoie rien sur votre installation. `PITRUS_CHECK_UPDATES=false` l'empêche de le faire tout seul.
 
 ## Ce contre quoi Pitrus ne protège pas {#what-pitrus-does-not-protect-against}
 
