@@ -187,6 +187,29 @@ export async function confirmProtection(page: Page, m: Messages): Promise<void> 
   await dialog.getByTestId("protect-confirm").click();
 }
 
+/**
+ * Opens the page that protects a database, by its link, and leaves it for the overview before it asks for the database:
+ * it reads the settings first, held back meanwhile. Gives the request it then sends for the database.
+ */
+export async function askedOnceLeft(page: Page, m: Messages, link: Locator): Promise<string> {
+  await expect(link).toBeVisible();
+  const left = Promise.withResolvers<undefined>();
+  await page.route("**/api/settings", async (route) => {
+    await left.promise;
+    await route.continue();
+  });
+  const settings = page.waitForRequest("**/api/settings");
+  await link.click();
+  await settings;
+  await page.getByRole("navigation", { name: m.nav.label }).getByRole("link", { name: m.nav.overview }).click();
+  await expect(page.getByRole("heading", { name: m.overview.title, level: 1 })).toBeVisible();
+  const asked = page.waitForRequest(/\/api\/(?:platform|manual)\/databases\/[^/]+$/u);
+  left.resolve(undefined);
+  const request = await asked;
+  await page.unroute("**/api/settings");
+  return `${request.method()} ${new URL(request.url()).pathname}`;
+}
+
 /** Goes on from the agent's installation to the protection asked with it, as the strict level does: with a button. */
 export async function protectNext(page: Page, m: Messages): Promise<void> {
   await page.getByRole("button", { name: m.procedure.next }).click();

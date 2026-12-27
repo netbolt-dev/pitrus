@@ -10,6 +10,7 @@ import { rescueFile } from "../src/keys/master-key-file.ts";
 import { addAuthenticator, withholdPrf } from "./authenticator.ts";
 import { languageOf, portOf } from "./settings.ts";
 import {
+  askedOnceLeft,
   cancelPassphraseOver,
   chooseInRowMenu,
   expectPassphraseInFront,
@@ -168,6 +169,16 @@ test("asks for the master key in a window to install an agent while Pitrus does 
   });
   await section.getByRole("button", { name: m.settings.keep }).click();
   await expect(page.getByTestId("master-key-state")).toHaveText(m.settings.masterKeyKept);
+});
+
+test("asks for the database it was opened on, even once the person has left the page", async () => {
+  await page.getByRole("navigation", { name: m.nav.label }).getByRole("link", { name: m.nav.databases }).click();
+  const protect = page
+    .getByTestId("platform-databases")
+    .locator('[data-platform-database="orders"]')
+    .getByRole("link", { name: m.databases.protect });
+  const reference = /\/databases\/([^/]+)\/protect$/u.exec((await protect.getAttribute("href")) ?? "")?.[1] ?? "";
+  expect(await askedOnceLeft(page, m, protect)).toBe(`GET /api/platform/databases/${reference}`);
 });
 
 test("protects a database: first the agent of its server, its key made in the browser", async () => {
