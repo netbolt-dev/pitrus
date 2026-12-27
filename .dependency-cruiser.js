@@ -34,11 +34,11 @@ export default {
       comment:
         "A package imports no file of the repository outside apps/ and packages/, but those named in pathNot: " +
         "such a file could relay an import between packages. docs/logo/ holds images, which the web interface " +
-        "shows and which import nothing.",
+        "shows and which import nothing; vitest.shared.ts, the limits of the tests, which imports nothing either.",
       severity: "error",
       from: { path: "^(apps|packages)/" },
       to: {
-        pathNot: ["^(apps|packages)/", "(^|/)node_modules/", "^docs/logo/[^/]+\\.svg$"],
+        pathNot: ["^(apps|packages)/", "(^|/)node_modules/", "^docs/logo/[^/]+\\.svg$", "^vitest\\.shared\\.ts$"],
         couldNotResolve: false,
         dependencyTypesNot: ["core"],
       },

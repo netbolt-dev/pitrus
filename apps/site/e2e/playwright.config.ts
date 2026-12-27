@@ -17,7 +17,9 @@ export default defineConfig({
   outputDir: "../test-results",
   fullyParallel: true,
   forbidOnly: Boolean(process.env.CI),
-  retries: 0,
+  // In the CI, a test that fails runs once more: Playwright names it among the unstable ones when it then passes
+  // (docs/adr/0060).
+  retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [["list"], ["github"]] : [["list"]],
   use: {
     ...devices["Desktop Chrome"],

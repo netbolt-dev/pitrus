@@ -12,7 +12,7 @@
     "lint": "eslint --max-warnings=0 .",
     "test": "vitest run",
     "dev": "vite",
-    "e2e": "playwright test --config e2e/playwright.config.ts",
+    "e2e": "node e2e/run.ts",
     "screenshots": "playwright test --config e2e/screenshots.config.ts"
   },
   "dependencies": {

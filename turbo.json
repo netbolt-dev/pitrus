@@ -8,7 +8,12 @@
   "noUpdateNotifier": true,
   "remoteCache": { "enabled": false },
   "cacheDir": ".turbo/cache",
+  // Half as many tasks at once as the machine has processors: `pnpm check` then runs two test files in each, and the two
+  // together leave room to the machine (docs/adr/0060). Turborepo's ten took longer, and failed tests on their limits.
+  "concurrency": "50%",
   "globalDependencies": [".nvmrc"],
+  // How many test files a package runs at once: `pnpm check` sets it (package.json). It changes no result: not hashed.
+  "globalPassThroughEnv": ["VITEST_MAX_WORKERS"],
   "tasks": {
     // Package tasks. Each one reads the dist/ of the packages it depends on, hence "^build", whose hash
     // covers their sources: a change in a package reruns the tasks of every package that depends on it.
@@ -20,7 +25,7 @@
     },
     "typecheck": {
       "dependsOn": ["^build"],
-      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/tsconfig.base.json"]
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/tsconfig.base.json", "$TURBO_ROOT$/vitest.shared.ts"]
     },
     "lint": {
       "dependsOn": ["^build"],
@@ -28,7 +33,7 @@
     },
     "test": {
       "dependsOn": ["^build"],
-      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/tsconfig.base.json"]
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/tsconfig.base.json", "$TURBO_ROOT$/vitest.shared.ts"]
     },
     // Repository tasks, scripts of the root package.json. "$TURBO_DEFAULT$" is every file git does not
     // ignore; local Claude Code files (.claude/) are left out of the formatting check. The dependency check

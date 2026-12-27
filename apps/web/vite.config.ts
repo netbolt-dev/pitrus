@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 
 import vue from "@vitejs/plugin-vue";
-import { defineConfig } from "vitest/config";
+import { defineConfig } from "vite";
 
 import { thirdPartyLicenses } from "./build/licenses.ts";
 
@@ -41,8 +41,5 @@ export default defineConfig({
   // `pnpm dev`: the server runs apart, with PITRUS_ORIGIN=http://localhost:5173, and Vite passes it the API.
   server: {
     proxy: { "/api": "http://localhost:3000" },
-  },
-  test: {
-    include: ["src/**/*.test.ts", "test/**/*.test.ts"],
   },
 });

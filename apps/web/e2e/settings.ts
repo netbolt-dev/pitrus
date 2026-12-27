@@ -142,6 +142,42 @@ export function languagesOf(suite: (typeof SUITES)[number]): readonly Language[]
   return "every" in suite ? EVERY_LANGUAGE : LANGUAGES;
 }
 
+/** A project of Playwright: a suite in a language, against a server of its own. */
+export interface Project {
+  readonly name: string;
+  /** The name of its suite: its file, without its extension. */
+  readonly suite: string;
+  readonly file: string;
+  readonly locale: string;
+  readonly port: number;
+  /** Whether its tests start their servers themselves. */
+  readonly startedByTests: boolean;
+}
+
+/** Every project, in the order of the suites. */
+export const PROJECTS: readonly Project[] = SUITES.flatMap((suite) =>
+  languagesOf(suite).map((language) => ({
+    name: `${suite.prefix}${language.name}`,
+    suite: suite.file.replace(".spec.ts", ""),
+    file: suite.file,
+    locale: language.locale,
+    port: language.port + suite.portOffset,
+    startedByTests: "startedByTests" in suite,
+  })),
+);
+
+/** The variable by which e2e/run.ts names the projects to run, separated by commas. */
+export const PROJECTS_OF_RUN = "PITRUS_E2E_PROJECTS";
+
+/** The projects of this run: those e2e/run.ts chose, or all of them. */
+export function projectsOfRun(): readonly Project[] {
+  const chosen = process.env[PROJECTS_OF_RUN]?.split(",");
+  return PROJECTS.filter(({ name }) => chosen?.includes(name) ?? true);
+}
+
+/** Where Playwright writes its report for e2e/run.ts, from the folder of the interface. */
+export const RESULTS = "test-results/results.json";
+
 /** The platform key of the fake platform of the procedures' server. */
 export const PLATFORM_KEY = "e2e-platform-key-0123456789abcdefghij";
 
@@ -182,11 +218,6 @@ export function serverOf(project: string): { args: string[]; env: Record<string,
       ...("env" in suite ? suite.env : {}),
     },
   };
-}
-
-/** The projects whose tests start their servers themselves. */
-export function startsItsServers(suite: (typeof SUITES)[number]): boolean {
-  return "startedByTests" in suite;
 }
 
 /**
