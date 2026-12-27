@@ -1,0 +1,12 @@
+{
+  "src/retention/retention.test.ts": {
+    "local/no-fixed-wait": {
+      "count": 1
+    }
+  },
+  "src/update/update.test.ts": {
+    "local/no-fixed-wait": {
+      "count": 1
+    }
+  }
+}

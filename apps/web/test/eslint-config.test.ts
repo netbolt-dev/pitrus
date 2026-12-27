@@ -5,8 +5,8 @@ import tseslint from "typescript-eslint";
 import { describe, expect, it, vi } from "vitest";
 
 // The guards of eslint.config.js at the root of the repository, run on code written here: the imports that the
-// dependency rules cannot follow, the texts written in a template, and the global names refused in the core. The
-// type-aware rules are left out, since these snippets belong to no tsconfig.
+// dependency rules cannot follow, the fixed waits of the tests, the texts written in a template, and the global names
+// refused in the core. The type-aware rules are left out, since these snippets belong to no tsconfig.
 
 const root = fileURLToPath(new URL("../../..", import.meta.url));
 
@@ -253,5 +253,36 @@ describe("the core", () => {
     expect(rules(await lint("packages/core/src/fixture.ts", "export const here = window.location.href;"))).toContain(
       "no-restricted-globals",
     );
+  });
+});
+
+describe("the ban of the fixed waits in the tests", () => {
+  const waits = async (file: string, code: string): Promise<number> =>
+    rules(await lint(file, code)).filter((rule) => rule === "local/no-fixed-wait").length;
+
+  it("refuses a wait for a fixed time, whatever its form", async () => {
+    for (const code of [
+      "await new Promise((resolve) => setTimeout(resolve, 500));",
+      "await new Promise((resolve) => { setTimeout(resolve, 500); });",
+      "await sleep(500);",
+      "await page.waitForTimeout(500);",
+    ]) {
+      expect(await waits("apps/server/src/fixture.test.ts", code), code).toBe(1);
+      expect(await waits("apps/web/e2e/fixture.spec.ts", code), code).toBe(1);
+      expect(await waits("packages/core/test/suite.ts", code), code).toBe(1);
+    }
+  });
+
+  it("lets through a loop on a condition, a helper that takes its delay, a time limit, and the code of a program", async () => {
+    for (const code of [
+      "while (!ready()) await sleep(5);",
+      "while (!ready()) await new Promise((resolve) => setTimeout(resolve, 5));",
+      "const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));",
+      "test.setTimeout(90_000);",
+      "setTimeout(() => { answer(); }, 20);",
+    ]) {
+      expect(await waits("apps/server/src/fixture.test.ts", code), code).toBe(0);
+    }
+    expect(await waits("apps/server/src/fixture.ts", "await sleep(500);")).toBe(0);
   });
 });

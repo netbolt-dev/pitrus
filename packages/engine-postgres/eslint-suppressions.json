@@ -1,0 +1,17 @@
+{
+  "src/backup.test.ts": {
+    "local/no-fixed-wait": {
+      "count": 1
+    }
+  },
+  "src/capture.test.ts": {
+    "local/no-fixed-wait": {
+      "count": 10
+    }
+  },
+  "test/suite.ts": {
+    "local/no-fixed-wait": {
+      "count": 8
+    }
+  }
+}

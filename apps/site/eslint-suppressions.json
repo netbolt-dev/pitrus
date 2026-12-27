@@ -1,0 +1,7 @@
+{
+  "e2e/carousel.spec.ts": {
+    "local/no-fixed-wait": {
+      "count": 4
+    }
+  }
+}
