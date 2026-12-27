@@ -68,7 +68,12 @@ const { t, server } = useTexts();
 const narrow = useNarrow();
 const route = useRoute();
 const router = useRouter();
-const ref_ = computed(() => String(route.params.ref));
+/**
+ * The database, and whether it is entered by hand: read once, as the page opens. Left while it still loads, the page
+ * finishes what it began, and the route is then that of another page.
+ */
+const ref_ = String(route.params.ref);
+const manual = route.name === "protect-manual";
 const check = ref<DatabaseCheck>();
 const masterKept = ref(true);
 const installation = ref<ProcedureView>();
@@ -80,7 +85,6 @@ const busy = ref(false);
 const heartbeat = useTemplateRef<FieldApi>("heartbeat");
 const masterKey = useTemplateRef<MasterKeyInputApi>("masterKey");
 const mainPassword = useTemplateRef<FieldApi>("mainPassword");
-const manual = computed(() => route.name === "protect-manual");
 /** The platform Pitrus drives: its name, and in manual mode its own words for where it shows a server's name. */
 const platform = ref<string>();
 const platformName = computed(() => platform.value ?? "");
@@ -197,7 +201,7 @@ const restoreRiskText = computed(() =>
     ? t("protect.restoreRiskImage", { engine: check.value.engineName })
     : t("protect.restoreRisk"),
 );
-useTrail(() => [{ label: manual.value && check.value === undefined ? t("manual.title") : title.value }]);
+useTrail(() => [{ label: manual && check.value === undefined ? t("manual.title") : title.value }]);
 const place = computed(() => check.value?.place.join(" / ") ?? "");
 const installationId = computed(() => installation.value?.id ?? "");
 /** What stops the protection before anything: shown, and the button disabled with it. */
@@ -215,7 +219,7 @@ const subtitle = computed(() => {
 /** No agent on the server yet: outside manual mode, it is installed with the protection. */
 const agentMissing = computed(() => check.value?.agent === null && !asking.value && !check.value.serverAmbiguous);
 /** Whether the protection can be asked, as far as the agent goes. */
-const agentReady = computed(() => installed.value || (agentMissing.value && !manual.value));
+const agentReady = computed(() => installed.value || (agentMissing.value && !manual));
 const steps = computed<{ database: SectionStepState; agent: SectionStepState; protect: SectionStepState }>(() => ({
   database: blocked.value ? "current" : "done",
   agent: installed.value && !blocked.value ? "done" : blocked.value || agentReady.value ? "todo" : "current",
@@ -225,7 +229,7 @@ const steps = computed<{ database: SectionStepState; agent: SectionStepState; pr
 const protectReason = computed(() => {
   if (blocked.value) return t("protect.reasonBlocked", { platform: platformName.value });
   if (check.value?.agent?.state === "installing") return t("protect.reasonInstalling");
-  if (!agentReady.value) return manual.value && !asking.value ? t("protect.reasonAgent") : t("protect.reasonServer");
+  if (!agentReady.value) return manual && !asking.value ? t("protect.reasonAgent") : t("protect.reasonServer");
   if (check.value?.restoreRisk !== null && !riskAccepted.value) return t("protect.reasonRisk");
   return undefined;
 });
@@ -235,8 +239,8 @@ onMounted(async () => {
     const [keys, list] = await Promise.all([api.keys(), api.procedures()]);
     masterKept.value = keys.masterKey?.kept === true;
     platform.value = (await api.settings().catch(() => undefined))?.platform;
-    if (!manual.value) {
-      const checked = await withKeys(() => api.checkDatabase(ref_.value));
+    if (!manual) {
+      const checked = await withKeys(() => api.checkDatabase(ref_));
       check.value = checked;
       version.value = checked.versionHint ?? "";
     } else if (manualDraft.value !== undefined) {
@@ -260,10 +264,10 @@ onMounted(async () => {
 
 /** Reads the database's check again, after the registry changed. */
 async function checkAgain(): Promise<void> {
-  if (manual.value) {
+  if (manual) {
     if (manualDraft.value !== undefined) await checkManual(manualDraft.value);
   } else {
-    check.value = await withKeys(() => api.checkDatabase(ref_.value));
+    check.value = await withKeys(() => api.checkDatabase(ref_));
   }
 }
 
@@ -281,7 +285,7 @@ async function answerServer(): Promise<void> {
   try {
     await api.matchServer(
       serverAnswer.value,
-      { server: manual.value ? null : database.server, serverName: database.serverName ?? "" },
+      { server: manual ? null : database.server, serverName: database.serverName ?? "" },
       await lightConfirmation(),
     );
     serverAnswer.value = "";
@@ -320,7 +324,7 @@ function askProtection(): void {
   error.value = undefined;
   if (version.value.trim() === "") {
     error.value = "invalid_request";
-  } else if (manual.value && (mainPassword.value?.read() ?? "") === "") {
+  } else if (manual && (mainPassword.value?.read() ?? "") === "") {
     error.value = "main_password_needed";
   } else {
     confirming.value = "protect";
@@ -346,7 +350,7 @@ async function run(action: () => Promise<string>): Promise<void> {
     await router.push({
       name: "procedure",
       params: { id: procedureId },
-      ...(installed.value ? {} : { query: { then: manual.value ? "manual" : asked.value.ref } }),
+      ...(installed.value ? {} : { query: { then: manual ? "manual" : asked.value.ref } }),
     });
   } catch (failure) {
     error.value = errorCode(failure);
@@ -376,13 +380,13 @@ async function install(): Promise<string> {
   );
   heartbeat.value?.clear();
   masterKey.value?.clear();
-  startOnArrival(procedureId, manual.value ? {} : { next: asked.value });
+  startOnArrival(procedureId, manual ? {} : { next: asked.value });
   return procedureId;
 }
 
 /** Protects the database, once its agent is in place. */
 async function protect(): Promise<string> {
-  const details = manual.value ? manualDraft.value : undefined;
+  const details = manual ? manualDraft.value : undefined;
   const password = mainPassword.value?.read() ?? "";
   const procedureId = await planProtection(
     asked.value,

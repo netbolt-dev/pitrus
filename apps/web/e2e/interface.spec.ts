@@ -374,6 +374,8 @@ test("makes a new file, after which the codes of the previous one stop working",
   await expect(page.getByText(m.errors.invalid_recovery_code)).toBeVisible();
   await page.goto("/sign-in");
   await page.getByRole("button", { name: m.signIn.passkey }).click();
+  // The menu shows before the sign-in leads to the overview, which would then take the place of the security.
+  await expect(page.getByRole("heading", { name: m.overview.title, level: 1 })).toBeVisible();
   await page.getByTestId("account-link").click();
   await expect(page.getByRole("heading", { name: m.security.title, level: 1 })).toBeVisible();
   recoveryCodes = [...recoveryCodes, ...replaced];

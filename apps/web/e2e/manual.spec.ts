@@ -6,7 +6,7 @@ import type { Messages } from "../src/i18n/messages.ts";
 import { expectAccessible } from "./accessibility.ts";
 import { addAuthenticator } from "./authenticator.ts";
 import { languageOf, portOf } from "./settings.ts";
-import { chooseFiveMinutesAgo, chooseInRowMenu, confirmProtection, firstVisit } from "./steps.ts";
+import { askedOnceLeft, chooseFiveMinutesAgo, chooseInRowMenu, confirmProtection, firstVisit } from "./steps.ts";
 
 // The procedures of S16 in manual mode (docs/adr/0027), against the development entry of the server: Pitrus does not
 // read the platform, the person enters what it shows of a database, then applies each step shown and reports it. The
@@ -299,6 +299,13 @@ async function enterDatabase(name: string, server: string): Promise<void> {
   await form.getByRole("button", { name: m.manual.check }).click();
   await expect(page.getByRole("heading", { name: format(m.protect.title, { name }) })).toBeVisible();
 }
+
+test("checks a database entered by hand as such, even once the person has left the page", async () => {
+  await enterDatabase("billing", "north");
+  await page.getByRole("navigation", { name: m.nav.label }).getByRole("link", { name: m.nav.databases }).click();
+  const link = page.getByRole("link", { name: m.databases.addManual });
+  expect(await askedOnceLeft(page, m, link)).toBe("POST /api/manual/databases/check");
+});
 
 test("asks whether a server under a new name is the server of the agent installed earlier", async () => {
   // The platform now shows the agent's server as "polar": the person says it is the server once named "north".
