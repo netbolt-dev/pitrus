@@ -1,19 +1,27 @@
-# Continuous integration: `pnpm check`, the end-to-end tests of the interface and the integration tests of the
-# PostgreSQL engine, the S3 adapter and the agent on every pull request and on main, zizmor's online audit of the
-# workflows, the checksum of the buildx that release.yml installs, and the commit messages and sign-offs of a pull
-# request. No secret is used anywhere: a pull request from a fork runs the same jobs, with a read-only token. The title
-# of a pull request is checked by pull-request-title.yml.
+# Continuous integration: `pnpm check`, zizmor's online audit of the workflows, the checksum of the buildx that
+# release.yml installs, and the commit messages and sign-offs of a pull request, on every pull request; and the long
+# tests, the end-to-end tests of the interface and of the site and the integration tests of the PostgreSQL engine, the
+# S3 adapter and the agent. A pull request runs those of what it touches, on PostgreSQL 15 and 19; main, each night, a
+# release's pull request and a run started by hand on a branch (Actions, CI, Run workflow) run them all, on 15 to 19
+# (docs/adr/0060). A test that fails is run once more, and named in the run's summary when it then passes.
+# No secret is used anywhere: a pull request from a fork runs the same jobs, with a read-only token. The title of a pull
+# request is checked by pull-request-title.yml.
 name: CI
 
 on:
   pull_request:
   push:
     branches: [main]
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
 
 permissions: {}
 
+# A new push to a pull request cancels the run of the one before. Each commit of main has its own, never cancelled nor
+# left out: release.yml waits for the one of the version it publishes.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 defaults:
@@ -92,10 +100,92 @@ jobs:
       - name: Run pnpm check
         run: pnpm check
 
+  needed:
+    name: Tests this change needs
+    # Reads the files a pull request changes, and says which of the long tests below run, how they are shared out, and
+    # on which versions of PostgreSQL (apps/live/src/tests-needed.ts). Everywhere else than on a pull request, and on a
+    # release's, all of them.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read # check out the repository
+    outputs:
+      web: ${{ steps.needed.outputs.web }}
+      site: ${{ steps.needed.outputs.site }}
+      storage: ${{ steps.needed.outputs.storage }}
+      engine: ${{ steps.needed.outputs.engine }}
+      engine-files: ${{ steps.needed.outputs.engine-files }}
+      agent: ${{ steps.needed.outputs.agent }}
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # On a pull request, its merge into the base branch, and the commit of that branch, its first parent.
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Install Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+
+      - name: Choose the tests
+        id: needed
+        env:
+          # A fork may name its branch as release-please does: it then runs them all, which harms nothing.
+          PITRUS_BASE: >-
+            ${{ github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release-please--') && 'HEAD^1' || '' }}
+        run: node apps/live/src/tests-needed.ts
+
   e2e:
-    name: End-to-end tests
+    name: End-to-end tests of the interface (${{ matrix.part }}/${{ strategy.job-total }})
     # The interface in Chromium with a virtual authenticator, in English and in French (apps/web/e2e). Apart from
-    # `pnpm check`, which stays fast.
+    # `pnpm check`, which stays fast. Each runner takes a part of the projects, a suite in a language, and starts the
+    # servers of its own alone (apps/web/e2e/run.ts).
+    needs: needed
+    if: needs.needed.outputs.web != '[]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read # check out the repository
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.needed.outputs.web) }}
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install pnpm
+        # The version of "packageManager" in package.json.
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Install Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Chromium
+        # The build of Chromium that matches the version of Playwright, with the system libraries it needs.
+        run: pnpm --filter @pitrus/web exec playwright install --with-deps chromium
+
+      - name: Run the end-to-end tests
+        env:
+          PART: ${{ matrix.part }}/${{ strategy.job-total }}
+        run: pnpm -w turbo run e2e --filter=@pitrus/web --output-logs=new-only -- --part="$PART"
+
+  e2e-site:
+    name: End-to-end tests of the site
+    # Every page of the public site in every language, light and dark (apps/site/e2e).
+    needs: needed
+    if: needs.needed.outputs.site == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -121,17 +211,19 @@ jobs:
 
       - name: Install Chromium
         # The build of Chromium that matches the version of Playwright, with the system libraries it needs.
-        run: pnpm --filter @pitrus/web exec playwright install --with-deps chromium
+        run: pnpm --filter @pitrus/site exec playwright install --with-deps chromium
 
       - name: Run the end-to-end tests
-        run: pnpm e2e
+        run: pnpm -w turbo run e2e --filter=@pitrus/site --output-logs=new-only
 
   engine-postgres:
-    name: PostgreSQL engine on PostgreSQL 15 to 19 (${{ matrix.shard }}/8)
+    name: PostgreSQL engine (${{ matrix.shard }}/${{ strategy.job-total }})
     # The integration tests of packages/engine-postgres, minutes long, apart from pnpm check: Docker and the
     # official postgres images, pinned by digest in the tests. No secret: the databases are created by the tests.
-    # On eight runners, three test files at most on each: the images and the databases of all of them together fill
-    # the disk of one. Vitest shares the files out, so that a new one always runs.
+    # Three test files at most on a runner: the images and the databases of all of them together fill the disk of one.
+    # Vitest shares the files out, so that a new one always runs.
+    needs: needed
+    if: needs.needed.outputs.engine != '[]'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
@@ -139,7 +231,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+        shard: ${{ fromJSON(needs.needed.outputs.engine) }}
     steps:
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -164,8 +256,12 @@ jobs:
 
       - name: Run the integration tests
         env:
-          SHARD: ${{ matrix.shard }}
-        run: pnpm --filter @pitrus/engine-postgres test:integration --shard="$SHARD/8"
+          SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+          FILES: ${{ needs.needed.outputs.engine-files }}
+        # The files are words of their paths, none for all of them.
+        run: |
+          read -r -a files <<< "$FILES"
+          pnpm --filter @pitrus/engine-postgres test:integration --shard="$SHARD" "${files[@]}"
 
   workflows-online:
     name: Online audit of the workflows
@@ -304,6 +400,8 @@ jobs:
     # The integration tests of packages/storage-s3, apart from pnpm check: Docker and Garage, an S3-compatible
     # storage, pinned by digest in the tests. No secret: the tests create the bucket and its key. The run against
     # a real bucket needs its variables, which the CI never has: it is skipped.
+    needs: needed
+    if: needs.needed.outputs.storage == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -334,13 +432,20 @@ jobs:
         run: pnpm --filter @pitrus/storage-s3 test:integration
 
   agent:
-    name: Agent on PostgreSQL 15 to 19 and Garage
+    name: Agent on PostgreSQL and Garage (${{ matrix.files }})
     # The integration tests of apps/agent, minutes long, apart from pnpm check: Docker, the official postgres images
     # and Garage's, pinned by digest in the tests. No secret: the databases and the bucket are created by the tests.
+    # The failures the agent alerts on have a runner of their own: they wait ten minutes for the delays to pass.
+    needs: needed
+    if: needs.needed.outputs.agent != '[]'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
       contents: read # check out the repository
+    strategy:
+      fail-fast: false
+      matrix:
+        files: ${{ fromJSON(needs.needed.outputs.agent) }}
     steps:
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -361,5 +466,9 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Run the integration tests
-        # The script builds the agent and the packages it depends on first.
-        run: pnpm --filter @pitrus/agent test:integration
+        # The script builds the agent and the packages it depends on first. The files are words of their paths.
+        env:
+          FILES: ${{ matrix.files }}
+        run: |
+          read -r -a files <<< "$FILES"
+          pnpm --filter @pitrus/agent test:integration "${files[@]}"

@@ -4,7 +4,8 @@
 - Date: 2026-12-21
 - Amended: 2026-12-24, the restores alone gate a release (see "Amendment of 2026-12-24: a short trial gates a release"
   below); 2026-12-24, and only a release that changes what a restore goes through (see "Second amendment of 2026-12-24:
-  no trial for what a restore does not go through" below)
+  no trial for what a restore does not go through" below); 2026-12-27, and once the whole CI passed on its commit (see
+  "Fourth amendment of 2026-12-27: the images wait for the CI" below)
 
 ## Context
 
@@ -146,3 +147,11 @@ Each person now chooses how they sign in (docs/adr/0057), and the trials knew th
   restores a database to a minute. It shows on a real Dokploy that the file is enough to read the backups, and that the
   signing keys of the agents came back with it. It is played by default, and on demand beside `restore` for a version
   that changes the rescue file.
+
+## Fourth amendment of 2026-12-27: the images wait for the CI
+
+"The CI" of the table above meant what each pull request had run. A pull request now runs the tests of what it touches,
+on PostgreSQL 15 and 19 (docs/adr/0060): the versions between them, and the extensions, are tested on `main` and on the
+pull request of the release. `release.yml` therefore waits for the CI of the commit it publishes, every long test on
+every version, before it builds an image. When a test fails there, the version is tagged and nothing is published: once
+the failed jobs of the CI pass, those of `release.yml` run again.

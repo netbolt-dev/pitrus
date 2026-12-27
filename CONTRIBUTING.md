@@ -40,6 +40,7 @@ pnpm check     # the checks of the CI
 | `pnpm format`                                            | Formats every file with Prettier.                                                                                                                 |
 | `pnpm -w turbo run test --filter=@pitrus/core`           | Runs one task for one package (and what it depends on).                                                                                           |
 | `pnpm e2e`                                               | Builds the server, the interface and the site, then runs their end-to-end tests in Chromium.                                                      |
+| `pnpm -w turbo run e2e --filter=@pitrus/web -- keys`     | Runs one suite of the end-to-end tests of the interface, named after its file, or several.                                                        |
 | `pnpm --filter @pitrus/site dev`                         | Serves the website with its reload, to write a page or a translation.                                                                             |
 | `pnpm --filter @pitrus/engine-postgres test:integration` | Tests the PostgreSQL engine against PostgreSQL 15 to 19 in Docker. Minutes long, outside `pnpm check`; the CI runs it apart.                      |
 | `pnpm --filter @pitrus/agent test:integration`           | Tests the agent against PostgreSQL 15 to 19 and Garage in Docker, killed and restarted. Minutes long, outside `pnpm check`; the CI runs it apart. |
@@ -52,6 +53,16 @@ the local cache, so running it again is fast. Its output shows only the tasks th
 [`turbo.json`](turbo.json) turns off its remote cache and update check. Started this way, Turborepo sends nothing.
 Never start it any other way (`npx turbo`, `pnpm exec turbo`, `pnpm turbo` from a package folder): it would send
 its telemetry.
+
+`pnpm check`, `pnpm e2e` and `pnpm screenshots` run one at a time on a machine: started in another worktree meanwhile, a
+second one says that it waits, then runs. Two at once would take longer, and fail tests on their time limits.
+`PITRUS_NO_TURN=1` does not wait.
+
+On a pull request, the CI runs `pnpm check` and the long tests, end to end and integration, of what the change touches,
+on PostgreSQL 15 and 19. The summary of the run says which. On `main`, each night and for a release, it runs them all, on
+PostgreSQL 15 to 19; to have them all on your branch, start the workflow by hand (Actions, CI, Run workflow). Locally,
+the suites of what you change are enough. In the CI, a test that fails runs once more: when it then passes, the summary
+names it as unstable, and it is to be repaired (docs/adr/0060).
 
 The end-to-end tests (`apps/web/e2e`) drive the interface in Chromium with a virtual authenticator, in English and in
 French, against servers on `localhost`; a journey through each screen runs in the three languages of the interface.

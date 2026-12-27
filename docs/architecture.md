@@ -593,7 +593,8 @@ created before it by a volume helper, so that deleting the job never reaches it
 
 - TypeScript everywhere, in a single repository: pnpm workspaces, orchestrated by Turborepo. Turborepo runs the tasks
   of each package (build, types, lint, tests) in the order of their dependencies and caches what has not changed:
-  `pnpm check` stays fast for the sessions that run it again and again. Local cache only, telemetry off
+  `pnpm check` stays fast for the sessions that run it again and again, and leaves room to the machine they share
+  ([ADR 0060](adr/0060-run-the-long-tests-a-change-needs.md)). Local cache only, telemetry off
   (`TURBO_TELEMETRY_DISABLED=1`): nothing goes to Vercel.
 - **Interface and API**: NestJS, with a Vue 3 interface (a Vite application served by Nest). Security is assembled
   from recognized libraries: rate limiting (`@nestjs/throttler`), headers (helmet), sessions, passkeys (WebAuthn,
@@ -1257,10 +1258,12 @@ The tool can read all the data of the databases and replace it: it is treated as
   PostgreSQL before a release that changes what a backup or a restore goes through: the `journeys` suite, at the
   interface of a Pitrus installed from the template, protects a database of each of the five versions and restores it to
   the minute, and plays its switchovers when their code changed; the trials' large database is played on demand. The CI
-  is enough for any other release, and says which one it is on the release pull request (ADR 0041). Images built by
-  the CI only, signed (cosign, with the CI's identity), with their SBOM and a provenance attestation; third-party
-  actions pinned by their digest; no secret for a PR from a fork; the catalog template points to a precise version,
-  never `latest`.
+  is enough for any other release, and says which one it is on the release pull request (ADR 0041). On a pull request,
+  the CI runs the long tests of what it touches, on PostgreSQL 15 and 19; on `main`, each night and for a release, all
+  of them, on the five versions, and no image is published before they pass
+  ([ADR 0060](adr/0060-run-the-long-tests-a-change-needs.md)). Images built by the CI only, signed (cosign, with the CI's
+  identity), with their SBOM and a provenance attestation; third-party actions pinned by their digest; no secret for a
+  PR from a fork; the catalog template points to a precise version, never `latest`.
 
 ## 7. Known pitfalls
 
