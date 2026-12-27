@@ -510,6 +510,8 @@ test("shares the keys with the new administrator, who unlocks them with the pass
   // Signing out forgets the key the server held for the session.
   await guest.getByRole("button", { name: m.nav.signOut }).click();
   await guest.getByRole("button", { name: m.signIn.passkey }).click();
+  // The menu shows before the sign-in leads to the overview, which would then take the place of the settings.
+  await expect(guest.getByRole("heading", { name: m.overview.title, level: 1 })).toBeVisible();
   await openSettings(guest);
   await expect(guest.getByTestId("platform-key-held")).toHaveText(m.settings.notHeld);
 });
