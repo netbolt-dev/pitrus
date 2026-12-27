@@ -352,8 +352,31 @@ the new version, the former one keeps running and the page says so. To go back a
   permissions of its member and give it access to the service of Pitrus. This is done once.
 - **By hand**, or if the image of the service comes from somewhere else than its compose file in Dokploy, the page gives
   the line to put in that file.
-- **The agents already installed keep their version**: the update is that of the interface alone.
+- **The agents already installed keep their version**: you then [update each of them](#update-the-agents).
 - An update is refused while a procedure is under way, and is made on a computer.
+
+### Update the agents
+
+After an update of Pitrus, the **Overview** says how many agents run an earlier version. In **Agents**, each of them
+shows the version available:
+
+1. Click **Update** beside the agent. If you have several, start with the least important server.
+2. Read what the update does, and what makes another moment better: a database that already holds a lot of log for the
+   agent, or a first full backup not finished yet. Then click **Update the agent**.
+3. Wait on the page of the procedure: Pitrus deploys the agent's service again in Dokploy with the new image, then waits
+   until the new version follows every database the agent followed. Allow one to two minutes.
+
+Your databases keep running: none restarts. They keep their log for the agent while it stops, so no minute is missing
+from the restore window. A full backup under way starts again from the beginning.
+
+- **If Dokploy cannot deploy the new version**, the former one keeps running, and the procedure stops and says so.
+- **If the new version does not take over**, click **Go back to version** and the former one. Pitrus puts this button
+  forward after five minutes, and never goes back by itself. Do not leave an agent stopped: a database keeps at most
+  2 GiB of log for it ([`log-retained`](alerts.md#log-retained)).
+- **By hand**, the page gives the compose file and the environment to put in the agent's service. Change the service that
+  is there: its volume holds what the agent has not sent yet.
+- One agent is updated at a time, on a computer. While its update is under way, no database of that agent can be
+  protected or deactivated.
 
 ## Next
 

@@ -22,6 +22,7 @@ import type { ResourceName, TimeRange } from "../seams/values.js";
 export type ProcedureKind =
   | "install-agent"
   | "configure-agent"
+  | "update-agent"
   | "activate"
   | "deactivate"
   | "restore"
@@ -167,7 +168,22 @@ export type AgentCondition =
    * The agent released what the database held for it and closed its chains: its state lists the database as
    * `released`, or no longer lists it.
    */
-  | "abandoned";
+  | "abandoned"
+  /**
+   * The agent, deployed again, took up the databases it followed: a state written after the deployment lists each of
+   * them, with the log it holds for the agent wherever the agent read it before (docs/adr/0059).
+   */
+  | "resumed";
+
+/** A database an agent followed before it was deployed again, as its last state told. */
+export interface FollowedDatabase {
+  readonly database: DatabaseId;
+  /**
+   * Whether the state told how much log the database holds for the agent. The agent reads it in the database itself,
+   * and never keeps it from one start to the next: a state that tells it again proves that the new agent reached it.
+   */
+  readonly readsLog: boolean;
+}
 
 interface StepBase {
   readonly id: StepId;
@@ -206,7 +222,14 @@ export type PlanStep =
       readonly kind: "agent";
       readonly agent: AgentId;
       readonly database?: DatabaseId;
-      readonly until: AgentCondition;
+      readonly until: Exclude<AgentCondition, "resumed">;
+    })
+  | (StepBase & {
+      readonly kind: "agent";
+      readonly agent: AgentId;
+      readonly until: "resumed";
+      /** The databases the agent must take up again. */
+      readonly followed: readonly FollowedDatabase[];
     });
 
 /** What the person is warned of before typing the confirmation of a destructive procedure. Codes the interface translates. */
@@ -381,6 +404,18 @@ export interface ProcedureProgress {
    * reads it again rather than create a second one beside a resource the key no longer sees.
    */
   readonly created?: readonly CreatedResource[];
+  /** For each step that waits for an agent to resume, the state it then had: only a later one counts. */
+  readonly agentMarks?: readonly AgentMark[];
+}
+
+/**
+ * The state an agent had when a step started waiting for it to resume, its deployment done: the last one of the former
+ * agent, or one the new agent had already written. Kept, so that a procedure stopped meanwhile waits for the same.
+ */
+export interface AgentMark {
+  readonly step: StepId;
+  /** The sequence of that state (`AgentState.sequence`), which grows with each state, from one agent to the next. */
+  readonly sequence: number;
 }
 
 /** A resource the platform created for a step, by a reference opaque to the core. */

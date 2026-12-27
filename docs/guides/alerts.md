@@ -185,7 +185,8 @@ silent under **Failures**, and the restore window of its databases stops.
 
 - **Meanwhile**: a stopped agent takes no log and no backup. Its databases keep their log for it, up to 2 GiB each.
 - **Check**: in Dokploy, the server of the agent, then the agent's service: whether it runs, and what its log says.
-  An agent that runs but cannot reach the storage is silent too.
+  An agent that runs but cannot reach the storage is silent too. If it was just
+  [updated](install.md#update-the-agents), go back to its former version from the page of the update.
 - **Ends**: when Pitrus reads a new state of the agent.
 
 ### `repository-damaged`

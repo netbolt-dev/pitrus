@@ -1,5 +1,5 @@
 ---
-sourceHash: 96943546ffbee572
+sourceHash: aa46f340192be04f
 ---
 
 # Répondre à une alerte {#respond-to-an-alert}
@@ -209,7 +209,8 @@ l'agent muet sous **Échecs**, et la fenêtre de restauration de ses bases s'arr
 - **En attendant** : un agent arrêté ne prend ni journal ni copie. Ses bases gardent leur journal pour lui, jusqu'à
   2 Gio chacune.
 - **À vérifier** : dans Dokploy, le serveur de l'agent, puis le service de l'agent : s'il tourne, et ce que disent ses
-  journaux. Un agent qui tourne mais ne parvient pas à joindre le stockage est muet aussi.
+  journaux. Un agent qui tourne mais ne parvient pas à joindre le stockage est muet aussi. S'il vient d'être
+  [mis à jour](install.md#update-the-agents), revenez à son ancienne version depuis la page de la mise à jour.
 - **Fin** : quand Pitrus lit un nouvel état de l'agent.
 
 ### `repository-damaged` {#repository-damaged}

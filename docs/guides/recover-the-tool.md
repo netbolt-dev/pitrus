@@ -162,6 +162,10 @@ earlier schema, before any other. To go back to the previous version:
 
 What was done between the upgrade and the rollback is not in that backup, as after any restore.
 
+The agents are not touched, and the previous version of Pitrus never offers to take one back. One
+[updated](install.md#update-the-agents) meanwhile keeps running its new version, until the next procedure that changes its
+databases: the backup names its former image, which that procedure deploys again.
+
 > [!WARNING]
 > Versions up to 1.1.0 know passkeys alone. After a rollback to one of them, the accounts and passwords created since
 > the upgrade are gone, the backup being older than they are: each administrator signs in with the passkey they had

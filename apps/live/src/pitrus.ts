@@ -35,37 +35,54 @@ export class PitrusServer {
   /** Every line the server wrote, on its output and its errors. */
   readonly output: string[] = [];
 
-  readonly #process: ChildProcess;
+  #process: ChildProcess | undefined;
+  readonly #port: number;
   readonly #folder: string;
 
   private constructor(
-    readonly origin: string,
+    port: number,
     /** The token of the first visit. */
     readonly setupToken: string,
-    child: ChildProcess,
     folder: string,
   ) {
-    this.#process = child;
+    this.#port = port;
     this.#folder = folder;
   }
 
   /** Starts a fresh installation, and waits until it answers. */
   static async start(agentImage: string): Promise<PitrusServer> {
-    const port = await freePort();
     const folder = await mkdtemp(join(tmpdir(), "pitrus-live-"));
-    const setupToken = randomBytes(24).toString("hex");
-    const origin = `http://localhost:${String(port)}`;
+    const server = new PitrusServer(await freePort(), randomBytes(24).toString("hex"), folder);
+    await server.#run(agentImage);
+    return server;
+  }
+
+  /** Its address, the same through a restart. */
+  get origin(): string {
+    return `http://localhost:${String(this.#port)}`;
+  }
+
+  /**
+   * Starts it again on the same tool data, installing another version of the agent, as an update of Pitrus does
+   * (docs/adr/0058): it forgets the keys it held.
+   */
+  async restart(agentImage: string): Promise<void> {
+    await this.#end();
+    await this.#run(agentImage);
+  }
+
+  async #run(agentImage: string): Promise<void> {
     // The test Dokploy answers over plain http on its public address: the server may call that host in clear, and
     // no other (docs/adr/0034). Its interface says so on every page.
     const panel = new URL(readTestAccess().url);
     const child = spawn(process.execPath, [SERVER], {
       env: {
         PATH: process.env.PATH,
-        PITRUS_ORIGIN: origin,
+        PITRUS_ORIGIN: this.origin,
         PITRUS_HOST: "127.0.0.1",
-        PITRUS_PORT: String(port),
-        PITRUS_DATABASE: join(folder, "pitrus.sqlite"),
-        PITRUS_SETUP_TOKEN: setupToken,
+        PITRUS_PORT: String(this.#port),
+        PITRUS_DATABASE: join(this.#folder, "pitrus.sqlite"),
+        PITRUS_SETUP_TOKEN: this.setupToken,
         PITRUS_AGENT_IMAGE: agentImage,
         // Its creations go one at a time with those of the trials beside it (docs/adr/0014).
         PITRUS_DOKPLOY_CREATION_LOCK: creationLockFolder(),
@@ -73,35 +90,42 @@ export class PitrusServer {
       },
       stdio: ["ignore", "pipe", "pipe"],
     });
-    const server = new PitrusServer(origin, setupToken, child, folder);
+    this.#process = child;
     for (const stream of [child.stdout, child.stderr]) {
       stream.setEncoding("utf8");
-      stream.on("data", (chunk: string) => server.output.push(...chunk.split("\n").filter((line) => line !== "")));
+      stream.on("data", (chunk: string) => this.output.push(...chunk.split("\n").filter((line) => line !== "")));
     }
     for (let attempt = 0; attempt < 60; attempt += 1) {
       if (child.exitCode !== null) {
-        throw new Error(`The server stopped as it started:\n${server.output.slice(-20).join("\n")}`);
+        throw new Error(`The server stopped as it started:\n${this.output.slice(-20).join("\n")}`);
       }
-      const answered = await fetch(`${origin}/api/status`).then(
+      const answered = await fetch(`${this.origin}/api/status`).then(
         (response) => response.ok,
         () => false,
       );
-      if (answered) return server;
+      if (answered) return;
       await sleep(500);
     }
-    await server.stop();
+    await this.stop();
     throw new Error("The server did not answer within 30 seconds.");
   }
 
   /** Stops the server, and deletes its tool data. */
   async stop(): Promise<void> {
-    const running = (): boolean => this.#process.exitCode === null;
-    if (running()) {
-      const exited = new Promise((resolve) => this.#process.once("exit", resolve));
-      this.#process.kill("SIGTERM");
-      await Promise.race([exited, sleep(10_000)]);
-      if (running()) this.#process.kill("SIGKILL");
-    }
+    await this.#end();
     await rm(this.#folder, { recursive: true, force: true });
+  }
+
+  async #end(): Promise<void> {
+    const child = this.#process;
+    if (child?.exitCode !== null) return;
+    const exited = new Promise((resolve) => child.once("exit", resolve));
+    child.kill("SIGTERM");
+    await Promise.race([exited, sleep(10_000)]);
+    // Read again: the process may have ended meanwhile.
+    if ((child.exitCode as number | null) === null) {
+      child.kill("SIGKILL");
+      await exited;
+    }
   }
 }

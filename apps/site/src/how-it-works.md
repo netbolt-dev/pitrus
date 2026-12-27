@@ -169,8 +169,10 @@ bucket's settings against SeaweedFS only: Garage has no versioning), and the tri
 
 ### Does Pitrus send anything to its project?
 
-No. No telemetry, no check for updates: the interface talks to Dokploy, your bucket and your alert channels, and the
-agent to its databases, your bucket, your alert channels and the heartbeat's address.
+No. No telemetry: the interface talks to Dokploy, your bucket, your alert channels and the public registry of its
+image, and the agent to its databases, your bucket, your alert channels and the heartbeat's address. The interface looks
+for its new versions in that registry, and sends nothing about your installation. `PITRUS_CHECK_UPDATES=false` keeps it
+from doing so by itself.
 
 ### How is a release tested?
 

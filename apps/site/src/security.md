@@ -34,8 +34,9 @@ summarizes how it protects the backups, and how to report a vulnerability. The
   on every page while that key can delete or the bucket keeps no versions; an agent's own key is not checked. A stolen
   key can still write over a backup: with versioning on, the bucket keeps the earlier version seven days under the
   rules Pitrus gives, longer with object lock.
-- **Nothing sent to the project.** No telemetry, no check for updates: Pitrus talks only to Dokploy, your databases,
-  your bucket, your alert channels and the heartbeat's address.
+- **Nothing sent to the project.** No telemetry: Pitrus talks only to Dokploy, your databases, your bucket, your alert
+  channels, the heartbeat's address and the public registry of its image. It looks for its new versions there, and
+  sends nothing about your installation. `PITRUS_CHECK_UPDATES=false` keeps it from doing so by itself.
 
 ## What Pitrus does not protect against
 

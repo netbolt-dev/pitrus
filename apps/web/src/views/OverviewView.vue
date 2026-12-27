@@ -12,6 +12,7 @@ import {
   type Monitoring,
   type Settings,
 } from "../api.js";
+import AgentsBehind from "../components/AgentsBehind.vue";
 import ErrorMessage from "../components/ErrorMessage.vue";
 import MonitoringPanel from "../components/MonitoringPanel.vue";
 import OverviewPhone from "../components/OverviewPhone.vue";
@@ -194,6 +195,7 @@ const todoDone = computed(() => todo.value.filter((step) => step.done).length);
         </template>
       </UiBanner>
       <RetentionNotices />
+      <AgentsBehind :agents="agents" />
       <UiBanner v-if="toolBackup?.failingSince" tone="err" data-testid="tool-backup-failing">
         {{ t("toolBackup.failingBanner", { time: since(toolBackup.failingSince) }) }}
         <template #action>

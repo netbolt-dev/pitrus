@@ -110,13 +110,18 @@ export const SUITES = [
     every: true,
   },
   // The update of Pitrus from its interface (docs/adr/0058): a newer version waits, and the server is replaced by it.
+  // Then that of an agent installed before (docs/adr/0059).
   {
     prefix: "update-",
     file: "update.spec.ts",
     portOffset: 55,
     webRoot: "dist",
     entry: "dist-e2e/e2e.js",
-    env: { PITRUS_E2E_SCENE: "updates", PITRUS_VERSION: "1.2.0" },
+    env: {
+      PITRUS_E2E_SCENE: "updates",
+      PITRUS_VERSION: "1.2.0",
+      PITRUS_AGENT_IMAGE: "registry.example.invalid/pitrus/agent:1.2.0",
+    },
     every: true,
   },
   // Each screen in each language, none with a text left in English or past its place, against the development entry.

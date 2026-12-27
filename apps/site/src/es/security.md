@@ -1,5 +1,5 @@
 ---
-sourceHash: 282f3cae59a61f37
+sourceHash: d3e596a2cd7d04b1
 description: Cómo protege Pitrus las copias de sus bases de datos PostgreSQL, contra qué no protege, cómo informar de una vulnerabilidad y cómo verificar una versión.
 ---
 
@@ -37,8 +37,10 @@ Esta página resume cómo protege las copias y cómo informar de una vulnerabili
   bucket no conserve versiones; la clave propia de un agente no se comprueba. Una clave robada aún puede sobrescribir
   una copia: con el versionado activado, el bucket conserva la versión anterior siete días con las reglas que indica
   Pitrus, más tiempo con el bloqueo de objetos.
-- **Nada se envía al proyecto.** Sin telemetría ni comprobación de actualizaciones: Pitrus solo se comunica con Dokploy,
-  con sus bases de datos, con su bucket, con sus canales de alertas y con la dirección de la señal de vida.
+- **Nada se envía al proyecto.** Sin telemetría: Pitrus solo se comunica con Dokploy, con sus bases de datos, con su
+  bucket, con sus canales de alertas, con la dirección de la señal de vida y con el registro público de su imagen. Allí
+  busca sus versiones nuevas, y no envía nada sobre su instalación. `PITRUS_CHECK_UPDATES=false` impide que lo haga por
+  sí solo.
 
 ## Contra qué no protege Pitrus {#what-pitrus-does-not-protect-against}
 

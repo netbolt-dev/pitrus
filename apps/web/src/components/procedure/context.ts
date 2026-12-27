@@ -51,7 +51,13 @@ const ACCEPTED_AHEAD = ["restart", "connection-strings"];
 const KEYS = ["platform_key_needed", "signing_key_needed", "chain_keys_needed"];
 
 /** The procedures that lose nothing: any page of theirs carries them on once a key is back. */
-const LOSES_NOTHING: readonly ProcedureKind[] = ["install-agent", "activate", "restore", "copy-back-check"];
+const LOSES_NOTHING: readonly ProcedureKind[] = [
+  "install-agent",
+  "update-agent",
+  "activate",
+  "restore",
+  "copy-back-check",
+];
 
 /** Creates the state of the page of the procedure `id`, and provides it to the parts of the page. */
 export function provideProcedurePage(id: Readonly<Ref<string>>): ProcedurePage {
@@ -138,9 +144,17 @@ export function provideProcedurePage(id: Readonly<Ref<string>>): ProcedurePage {
     }
   }
 
-  /** Asks the server to run the procedure, handing over alone the keys it lacks. */
+  /**
+   * Asks the server to run the procedure, handing over alone the keys it lacks. One that stopped cleaning up, on a key
+   * or on a step the person had to report, goes on with its clean-up; the server knows by itself which of the two an
+   * automatic run goes on with.
+   */
   function runOnServer(shown: ProcedureView, acknowledged: boolean, automatic = false): Promise<unknown> {
-    return withKeys(() => api.runProcedure(shown.id, acknowledged, automatic), { procedure: shown });
+    const cleansUp = !automatic && shown.detail?.phase === "clean-up";
+    return withKeys(
+      () => (cleansUp ? api.cleanUpProcedure(shown.id) : api.runProcedure(shown.id, acknowledged, automatic)),
+      { procedure: shown },
+    );
   }
 
   /**
@@ -154,7 +168,7 @@ export function provideProcedurePage(id: Readonly<Ref<string>>): ProcedurePage {
       (shown.detail?.notices ?? []).every((notice) => ACCEPTED_AHEAD.includes(notice));
     const stopped =
       shown.state === "interrupted" &&
-      shown.detail?.phase !== "clean-up" &&
+      (shown.detail?.phase !== "clean-up" || shown.goingBack) &&
       KEYS.includes(shown.detail?.error ?? "") &&
       (ranHere || LOSES_NOTHING.includes(shown.kind)) &&
       Date.now() - resumedAt > 60_000 &&

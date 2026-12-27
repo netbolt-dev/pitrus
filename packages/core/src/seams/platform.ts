@@ -211,6 +211,11 @@ export type PlatformStep =
       /** Create or update the agent's service with its settings, and redeploy it. */
       readonly kind: "deploy-agent";
       readonly agent: AgentDefinition;
+      /**
+       * Set when the step replaces the version of a service already there, for its instruction by hand to say so: what
+       * the platform is asked for is the same.
+       */
+      readonly replaces?: true;
     }
   | {
       /** Delete the agent's service, once it tracks no database. */

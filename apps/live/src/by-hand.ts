@@ -4,7 +4,8 @@
 // exit of its check task and the logs of a summary task; for a database it creates, what the platform gives it. It
 // knows the steps of installing an agent, protecting a database and deactivating it, restoring it and discarding the
 // restored database, checking and running a copy back and repointing to the restored database (stopping the original
-// among them); and the facts of a database a step asks for, read on the platform.
+// among them), and changing the service of an agent already there; and the facts of a database a step asks for, read on
+// the platform.
 import { PANEL_SERVER } from "@pitrus/platform-dokploy";
 
 import type { LiveClient } from "./access.js";
@@ -427,6 +428,14 @@ export async function applyByHand(place: Workplace, step: ShownStep): Promise<St
     case "dokploy.deploy-agent":
       await deploy(place, step, value(step, "environment"));
       return {};
+    case "dokploy.replace-agent": {
+      // The service that is there, never another of its name: its volume holds what the agent has not sent yet.
+      const service = await composeNamed(place, value(step, "name"));
+      if (service === undefined) throw new Error(`There is no service ${value(step, "name")} to change.`);
+      const environment = file(step, "environment") ?? "";
+      await redeployCompose(place.owner, service, file(step, "compose.yml") ?? "", environment);
+      return {};
+    }
     case "dokploy.run-job": {
       const database = await databaseOf(place, value(step, "nextTo"));
       const service = await deploy(place, step, text(database, "environmentId"));

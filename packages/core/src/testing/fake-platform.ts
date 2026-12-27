@@ -409,7 +409,8 @@ export class FakePlatform implements Platform {
         for (const variable of step.agent.settings) values[`settings.${variable.name}`] = variable.value;
         break;
     }
-    return { message: `fake.${step.kind}`, values, files, asks, missing: [...missing] };
+    const message = step.kind === "deploy-agent" && step.replaces === true ? "replace-agent" : step.kind;
+    return { message: `fake.${message}`, values, files, asks, missing: [...missing] };
   }
 
   open(apiKey: Secret): PlatformSession {

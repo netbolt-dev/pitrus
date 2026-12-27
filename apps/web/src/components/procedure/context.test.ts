@@ -9,7 +9,7 @@ import { type ProcedurePage, provideProcedurePage } from "./context.js";
 
 vi.mock("../../api.js", async (load) => ({
   ...(await load<typeof import("../../api.js")>()),
-  api: { procedure: vi.fn(), runProcedure: vi.fn(), settings: vi.fn(), keys: vi.fn() },
+  api: { procedure: vi.fn(), runProcedure: vi.fn(), cleanUpProcedure: vi.fn(), settings: vi.fn(), keys: vi.fn() },
 }));
 vi.mock("../../keys/handover.js", () => ({
   remembersKeys: vi.fn(),
@@ -17,7 +17,7 @@ vi.mock("../../keys/handover.js", () => ({
 }));
 
 type Shown = Pick<ProcedureView, "state"> &
-  Partial<Pick<ProcedureView, "kind">> & { detail?: Partial<NonNullable<ProcedureView["detail"]>> };
+  Partial<Pick<ProcedureView, "kind" | "goingBack">> & { detail?: Partial<NonNullable<ProcedureView["detail"]>> };
 
 const view = (procedure: string, shown: Shown) =>
   ({
@@ -150,6 +150,29 @@ describe("the page of a procedure", () => {
     await first;
     expect(runs()).toEqual([]);
     expect(page.procedure.value).toMatchObject({ id: "two", kind: "discard", state: "ready" });
+  });
+
+  it("goes on with a clean-up that stopped, by a clean-up", async () => {
+    // As by hand, once the person reported a step of it: a run would be refused.
+    goesThrough({ state: "awaiting-person", detail: { phase: "clean-up" } });
+    await page.load();
+    await page.run(false);
+    expect(runs()).toEqual([]);
+    expect(api.cleanUpProcedure).toHaveBeenCalledWith("one");
+  });
+
+  it("resumes alone the way back of an agent's update, and no other clean-up", async () => {
+    vi.mocked(remembersKeys).mockResolvedValue(true);
+    const stopped: Shown = { state: "interrupted", detail: { phase: "clean-up", error: "platform_key_needed" } };
+    goesThrough({ kind: "restore", ...stopped });
+    await page.load();
+    expect(api.cleanUpProcedure).not.toHaveBeenCalled();
+
+    id.value = "two";
+    goesThrough({ kind: "update-agent", goingBack: true, ...stopped });
+    await page.load();
+    expect(api.cleanUpProcedure).toHaveBeenCalledExactlyOnceWith("two");
+    expect(runs()).toEqual([]);
   });
 
   it("leaves it to the person at the strict level", async () => {

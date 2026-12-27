@@ -3,12 +3,15 @@ import { and, asc, count, eq, inArray, ne, notInArray } from "drizzle-orm";
 
 import { AuditLogService } from "../audit/audit-log.service.js";
 import { CLOCK, type Clock } from "../clock.js";
+import { CONFIG } from "../config.module.js";
+import type { Config } from "../config.js";
 import type { Database } from "../database/database.js";
 import { DATABASE } from "../database/database.module.js";
 import { agents, procedures, protectedDatabases, restoredDatabases } from "../database/schema.js";
 import type { Actor } from "../keys/keys.service.js";
 import { OutboundAddresses } from "../outbound/outbound-addresses.js";
 import { ApiError } from "../security/api-error.js";
+import { offeredImage } from "./agent-image.js";
 import { engineDisplayName } from "./engine-names.js";
 
 /** An agent as the screens show it: whether a heartbeat address is set, never the address. */
@@ -18,6 +21,10 @@ export interface AgentSummary {
   readonly serverName: string;
   readonly state: (typeof agents.$inferSelect)["state"];
   readonly image: string;
+  /** The image it can be updated to (docs/adr/0059), if this interface installs a later version. */
+  readonly updateTo: string | null;
+  /** Its update under way, which the screens link to instead of offering it. */
+  readonly updating: string | null;
   readonly verifyingKey: string;
   readonly heartbeatSet: boolean;
   /** The identifier of the agent's own key of the object storage, if it has one; never its secret. */
@@ -60,6 +67,7 @@ export class RegistryService {
     @Inject(CLOCK) private readonly clock: Clock,
     @Inject(AuditLogService) private readonly audit: AuditLogService,
     @Inject(OutboundAddresses) private readonly outbound: OutboundAddresses,
+    @Inject(CONFIG) private readonly config: Config,
   ) {}
 
   agents(): AgentSummary[] {
@@ -70,6 +78,14 @@ export class RegistryService {
         .groupBy(protectedDatabases.agentId)
         .all()
         .map((row) => [row.agentId, row.total]),
+    );
+    const updating = new Map(
+      this.database
+        .select({ agentId: procedures.agentId, id: procedures.id })
+        .from(procedures)
+        .where(and(eq(procedures.kind, "update-agent"), notInArray(procedures.state, ["finished", "cleaned-up"])))
+        .all()
+        .map((row) => [row.agentId, row.id]),
     );
     return this.database
       .select()
@@ -82,6 +98,8 @@ export class RegistryService {
         serverName: agent.serverName,
         state: agent.state,
         image: agent.image,
+        updateTo: agent.state === "installed" ? (offeredImage(agent.image, this.config.agentImage) ?? null) : null,
+        updating: updating.get(agent.id) ?? null,
         verifyingKey: agent.verifyingKey,
         heartbeatSet: agent.heartbeatUrl !== null,
         storageKey: agent.storageAccessKeyId,

@@ -1,8 +1,8 @@
 <script setup lang="ts">
 // The head of a procedure's page (docs/adr/0027), the same for every kind of procedure: the way back to the databases,
-// its kind above what it is about (the agent's server, the database, the restore's minute, the restored database a
-// switchover moves to), who started it and when, where it runs, and its state. Its steps and what the person does next
-// are the page's, below it.
+// or to the agents, its kind above what it is about (the agent's server, the database, the restore's minute, the
+// restored database a switchover moves to), who started it and when, where it runs, and its state. Its steps and what
+// the person does next are the page's, below it.
 import { computed } from "vue";
 
 import type { ProcedureView } from "../../api.js";
@@ -21,7 +21,7 @@ import { placeText } from "../../place.js";
 import { copyBackRefusals } from "../../switchover.js";
 import { useTrail } from "../../trail.js";
 import { shortMinute } from "./time.js";
-import { KINDS, STATES } from "./words.js";
+import { KINDS, stateOf } from "./words.js";
 
 const props = defineProps<{ procedure: ProcedureView }>();
 const { t, locale, server } = useTexts();
@@ -41,6 +41,7 @@ const kind = computed(() => t(KINDS[props.procedure.kind]));
 const title = computed(() => {
   switch (props.procedure.kind) {
     case "install-agent":
+    case "update-agent":
       return t("procedure.titleAgent", { server: server(props.procedure.subject.server) });
     case "restore":
       return t("procedure.titleRestore", { database: database.value, target: target.value });
@@ -71,6 +72,13 @@ const shownTitle = computed<{ text: MessageKey; values: Record<string, string> }
       return undefined;
   }
 });
+
+/** The way back: to the agents, for the update of one, else to the databases. */
+const back = computed(() =>
+  props.procedure.kind === "update-agent"
+    ? { label: t("nav.agents"), to: { name: "agents" } }
+    : { label: t("nav.databases"), to: { name: "databases" } },
+);
 
 const phone = useNarrow();
 /** How long a finished procedure took, from its start to its end: on a phone, in place of who started it. */
@@ -104,8 +112,8 @@ const refused = computed(() => {
   const check = shown.kind === "copy-back-check" && shown.state === "finished" ? shown.detail?.check : undefined;
   return check !== undefined && copyBackRefusals(check, { t, locale: locale.value }).length > 0;
 });
-const stateLabel = computed(() => (refused.value ? t("procedure.stateRefused") : t(STATES[props.procedure.state][0])));
-const stateTone = computed<Tone>(() => (refused.value ? "err" : STATES[props.procedure.state][1]));
+const stateLabel = computed(() => (refused.value ? t("procedure.stateRefused") : t(stateOf(props.procedure)[0])));
+const stateTone = computed<Tone>(() => (refused.value ? "err" : stateOf(props.procedure)[1]));
 
 /** Where the database is on the platform, which tells it from another of the same name (docs/adr/0055). */
 const place = computed(() => placeText(props.procedure.subject));
@@ -121,7 +129,7 @@ const where = computed(() => {
 </script>
 
 <template>
-  <UiSubjectHeader :kind="kind" :title="title" :back="{ label: t('nav.databases'), to: { name: 'databases' } }">
+  <UiSubjectHeader :kind="kind" :title="title" :back="back">
     <template v-if="shownTitle" #title>
       <UiText
         :text="shownTitle.text"

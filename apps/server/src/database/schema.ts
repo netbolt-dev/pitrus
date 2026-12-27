@@ -383,6 +383,7 @@ export const procedures = sqliteTable(
     kind: text("kind", {
       enum: [
         "install-agent",
+        "update-agent",
         "activate",
         "deactivate",
         "restore",

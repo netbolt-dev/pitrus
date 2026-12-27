@@ -116,6 +116,7 @@ describe.each([
     serverName: server,
     notCopied: [],
     agentImage: "busybox:1.37",
+    otherAgentImage: "busybox:1.36",
     rendered: CONTRACT_SETTINGS,
     // As a restore gives it: the image's entry point run as a command of its own, a variable left out.
     copyStartup: (original) => ({

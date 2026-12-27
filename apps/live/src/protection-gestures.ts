@@ -50,7 +50,8 @@ export async function enterByHand(page: Page, access: TestAccess, postgresId: st
   await form.getByLabel(T.manual.image).fill(details.image);
   // The server as Dokploy shows it: its name, none for Dokploy's own.
   await form.getByLabel(T.manual.server, { exact: true }).fill(liveServerName() ?? "");
-  await form.getByLabel(T.manual.placeRef, { exact: true }).fill(details.placeRef ?? "");
+  // Its label also says that it is optional.
+  await form.getByLabel(new RegExp(`^${T.manual.placeRef}\\b`, "u")).fill(details.placeRef ?? "");
   await form.getByLabel(T.manual.host).fill(details.host);
   await form.getByLabel(T.manual.port).fill(String(details.port));
   await form.getByLabel(T.manual.mainUser).fill(details.mainUser);

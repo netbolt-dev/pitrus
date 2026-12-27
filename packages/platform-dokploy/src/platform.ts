@@ -83,6 +83,7 @@ export const MESSAGES = {
   "run-job-with-data-volume": "dokploy.run-job-with-data-volume",
   "delete-job": "dokploy.delete-job",
   "deploy-agent": "dokploy.deploy-agent",
+  "replace-agent": "dokploy.replace-agent",
   "delete-agent": "dokploy.delete-agent",
   "delete-database": "dokploy.delete-database",
 } as const;
@@ -271,6 +272,7 @@ export class DokployPlatform implements Platform {
         values.deleteVolumes = "true";
         break;
       case "deploy-agent": {
+        if (step.replaces === true) message = MESSAGES["replace-agent"];
         const rendered = renderAgent(step.agent.image, step.agent.settings);
         values.name = step.agent.name;
         values.appName = appNameFor(step.agent.name);

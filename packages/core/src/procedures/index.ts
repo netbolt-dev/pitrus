@@ -5,18 +5,27 @@ export {
   deactivatePlan,
   type DeactivateInput,
 } from "./activation.js";
-export { configureAgentPlan, type ConfigureAgentInput, installAgentPlan, type InstallAgentInput } from "./agent.js";
+export {
+  configureAgentPlan,
+  type ConfigureAgentInput,
+  installAgentPlan,
+  type InstallAgentInput,
+  updateAgentPlan,
+  type UpdateAgentInput,
+} from "./agent.js";
 export { procedureResourceName, VERSION_TASK } from "./common.js";
 export { describeCleanUp, describeProcedure, type RenderedStep } from "./describe.js";
 export { type RegisteredAgent, serverAgent, type ServerAgent, type ServerLookup } from "./server-agent.js";
 export { deleteBackupsPlan, type DeleteBackupsInput, discardPlan, type DiscardInput } from "./discard.js";
 export {
   type AgentCondition,
+  type AgentMark,
   type Check,
   type CheckNote,
   type Condition,
   type DeferredPlatformStep,
   type FinishedStep,
+  type FollowedDatabase,
   MAX_PROCEDURE_ID_LENGTH,
   type Need,
   type PersonAction,
@@ -59,6 +68,7 @@ export {
 } from "./restore.js";
 export {
   agentConditionReached,
+  agentResumed,
   cleanUpProcedure,
   type ManualReport,
   type Person,

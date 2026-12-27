@@ -2,12 +2,15 @@
 // The agents (docs/adr/0027): one per server that carries protected databases, which Pitrus installs at the first
 // protection of a database on that server. The heartbeat address of each is a secret: read from its input when the
 // form is sent, never kept in Vue's state, never sent back. So is the secret of an agent's own key of the storage,
-// limited to its folder (docs/adr/0035), which the agent takes instead of the interface's at its next procedure.
+// limited to its folder (docs/adr/0035), which the agent takes instead of the interface's at its next procedure. An
+// agent of an earlier version than the one this Pitrus installs is updated from here (docs/adr/0059), on a computer.
 import { computed, onMounted, ref, useTemplateRef } from "vue";
 import { useRouter } from "vue-router";
 
+import { imageVersion } from "../agent-version.js";
 import { type AgentSummary, api, type DatabaseSummary, type ErrorCode, type Retention } from "../api.js";
 import ErrorMessage from "../components/ErrorMessage.vue";
+import UpdateAgentDialog from "../components/UpdateAgentDialog.vue";
 import { useTexts } from "../i18n/index.js";
 import {
   confirmWithToast,
@@ -28,6 +31,7 @@ import {
   UiTable,
   UiTextField,
   UiTooltip,
+  useNarrow,
 } from "../kit/index.js";
 import { confirmation } from "../keys/unlock.js";
 import { errorCode } from "../passkeys.js";
@@ -35,6 +39,7 @@ import { tellApart } from "../place.js";
 
 const { t, dateTime, locale, server } = useTexts();
 const router = useRouter();
+const phone = useNarrow();
 const agents = ref<AgentSummary[]>([]);
 /** The databases of the registry, for the names of each agent's databases. */
 const databases = ref<DatabaseSummary[]>([]);
@@ -57,6 +62,10 @@ const keyingServer = computed(() => server(keying.value?.serverName ?? null));
 const keyingPolicy = computed(
   () => guide.value?.agentPolicies.find((entry) => entry.agent === keying.value?.id)?.policy ?? null,
 );
+
+/** The agent whose update is asked. */
+const updating = ref<AgentSummary>();
+const behind = computed(() => agents.value.some((agent) => agent.updateTo !== null));
 
 const STATES = {
   installing: ["agents.stateInstalling", "info"],
@@ -88,15 +97,6 @@ function names(agent: AgentSummary): string {
     .filter((database) => database.agentId === agent.id)
     .map((database) => apart.value.get(database.id)?.label ?? database.name);
   return own.length === 0 ? t("agents.namesNone") : own.join(", ");
-}
-
-/** The tag of the agent's image, its version: what follows the last colon after the last slash, else its digest. */
-function version(agent: AgentSummary): string {
-  const [name = "", digest] = agent.image.split("@");
-  const last = name.slice(name.lastIndexOf("/") + 1);
-  const colon = last.lastIndexOf(":");
-  if (colon >= 0) return last.slice(colon + 1);
-  return digest === undefined ? last : digest.slice(0, 19);
 }
 
 /** Since when the agent exists: relative within the day, its date before. */
@@ -250,7 +250,19 @@ async function save(clear: boolean): Promise<void> {
         </span>
       </template>
       <template #cell-version="{ row }">
-        <span class="mono small">{{ version(row) }}</span>
+        <span class="mono small">{{ imageVersion(row.image) }}</span>
+        <RouterLink
+          v-if="row.updating"
+          :to="{ name: 'procedure', params: { id: row.updating } }"
+          class="block small"
+          data-testid="agent-updating"
+        >
+          {{ t("agents.updating") }}
+        </RouterLink>
+        <span v-else-if="row.updateTo" class="available small" data-testid="agent-update">
+          {{ t("agents.updateTo", { version: imageVersion(row.updateTo) }) }}
+          <UiButton v-if="!phone" size="sm" @click="updating = row">{{ t("agents.updateAction") }}</UiButton>
+        </span>
       </template>
       <template #cell-since="{ row }">
         <UiTooltip :text="dateTime(row.createdAt)">
@@ -266,6 +278,9 @@ async function save(clear: boolean): Promise<void> {
       </template>
     </UiTable>
     <p class="footnote subtle small"><UiIcon name="info" :size="14" />{{ t("agents.footnote") }}</p>
+    <p v-if="phone && behind" class="footnote subtle small" data-testid="agent-update-on-computer">
+      <UiIcon name="info" :size="14" />{{ t("agents.updateOnComputer") }}
+    </p>
   </div>
 
   <UiDialog
@@ -319,6 +334,8 @@ async function save(clear: boolean): Promise<void> {
       <UiButton variant="primary" :loading="busy" @click="saveKey(false)">{{ t("agents.storageKeySave") }}</UiButton>
     </template>
   </UiDialog>
+
+  <UpdateAgentDialog v-model="updating" :databases="databases" />
 </template>
 
 <style scoped>
@@ -332,6 +349,14 @@ async function save(clear: boolean): Promise<void> {
 
 .count {
   font-weight: 500;
+}
+
+.available {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-top: 4px;
 }
 
 .heartbeat {

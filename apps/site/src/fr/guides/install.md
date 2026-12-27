@@ -1,5 +1,5 @@
 ---
-sourceHash: 48636b9506de763e
+sourceHash: a80f69b3b63b5d69
 ---
 
 # Installer Pitrus {#install-pitrus}
@@ -386,8 +386,34 @@ après une mise à jour, voyez
   permissions de son membre et donnez-lui accès au service de Pitrus. C'est à faire une seule fois.
 - **À la main**, ou si l'image du service ne vient pas de son fichier compose dans Dokploy, la page donne la ligne à
   mettre dans ce fichier.
-- **Les agents déjà installés gardent leur version** : seule l'interface est mise à jour.
+- **Les agents déjà installés gardent leur version** : vous [mettez ensuite à jour chacun d'eux](#update-the-agents).
 - Une mise à jour est refusée tant qu'un geste est en cours, et se fait sur un ordinateur.
+
+### Mettre les agents à jour {#update-the-agents}
+
+Après une mise à jour de Pitrus, la **Vue d'ensemble** dit combien d'agents tournent dans une version plus ancienne. Dans
+**Agents**, chacun d'eux montre la version disponible :
+
+1. Cliquez sur **Mettre à jour** à côté de l'agent. Si vous en avez plusieurs, commencez par le serveur le moins
+   important.
+2. Lisez ce que fait la mise à jour, et ce qui rend un autre moment préférable : une base qui garde déjà beaucoup de
+   journal pour l'agent, ou une première sauvegarde complète pas encore terminée. Puis cliquez sur **Mettre à jour
+   l'agent**.
+3. Attendez sur la page du geste : Pitrus déploie de nouveau le service de l'agent dans Dokploy avec la nouvelle image,
+   puis attend que la nouvelle version suive toutes les bases que l'agent suivait. Comptez une à deux minutes.
+
+Vos bases continuent de tourner : aucune ne redémarre. Elles gardent leur journal pour l'agent pendant son arrêt : aucune
+minute ne manque donc à la fenêtre de restauration. Une sauvegarde complète en cours recommence depuis le début.
+
+- **Si Dokploy ne peut pas déployer la nouvelle version**, l'ancienne continue de tourner, et le geste s'arrête et le
+  dit.
+- **Si la nouvelle version ne prend pas le relais**, cliquez sur **Revenir à la version** suivie du numéro de l'ancienne.
+  Pitrus met ce bouton en avant au bout de cinq minutes, et ne revient jamais en arrière tout seul. Ne laissez pas un
+  agent arrêté : une base garde au plus 2 Gio de journal pour lui ([`log-retained`](alerts.md#log-retained)).
+- **À la main**, la page donne le fichier compose et l'environnement à mettre dans le service de l'agent. Modifiez le
+  service qui existe : son volume contient ce que l'agent n'a pas encore envoyé.
+- Un agent se met à jour à la fois, sur un ordinateur. Pendant sa mise à jour, aucune base de cet agent ne peut être
+  protégée ni désactivée.
 
 ## Ensuite {#next}
 

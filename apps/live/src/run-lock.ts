@@ -39,8 +39,8 @@ export function oneAtATime<T>(run: () => Promise<T>): Promise<T> {
 }
 
 /**
- * The word the trials of the interface share (`s16`, `s17`, `s18`): one runs at a time on the machine, whatever its
- * prefix.
+ * The word the trials of the interface share (`s16`, `s17`, `s18`, `s59`): one runs at a time on the machine,
+ * whatever its prefix.
  */
 const INTERFACE_TRIAL = "interface";
 
@@ -97,7 +97,8 @@ export function imagesInUse(folder = runsFolder()): Set<string> {
 
 /**
  * Takes the lock of the trials of the interface for this process, and gives what lets it go. They run a Pitrus server
- * on localhost and name their agents alike: a second one is refused while one goes, `s16`, `s17` or `s18`, lane or not.
+ * on localhost and name their agents alike: a second one is refused while one goes, `s16`, `s17`, `s18` or `s59`,
+ * lane or not.
  */
 export function holdInterfaceTrial(folder = join(liveFolder(), "interface-trials")): () => void {
   return holdRun(INTERFACE_TRIAL, folder);

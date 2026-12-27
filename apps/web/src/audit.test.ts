@@ -41,6 +41,16 @@ describe("the audit log's entries of the procedures", () => {
       key: "audit.actions.procedurePlannedTarget",
       values: { kind: "kind restore", date: "at 2026-12-20T09:30:00.000Z" },
     });
+    expect(
+      describe_("procedure_planned", {
+        kind: "update-agent",
+        from: "registry.test/pitrus/agent:1.2.0@sha256:0123",
+        to: "registry.test/pitrus/agent:1.3.0@sha256:4567",
+      }),
+    ).toEqual({
+      key: "audit.actions.procedurePlannedVersions",
+      values: { kind: "kind update-agent", from: "1.2.0", to: "1.3.0" },
+    });
     expect(describe_("procedure_cleaned_up", { kind: "activate" }).key).toBe("audit.actions.procedureCleanedUp");
     expect(describe_("signing_key_handed_over", { expiresAt: "2026-12-20T10:15:00.000Z" }).values).toEqual({
       date: "at 2026-12-20T10:15:00.000Z",

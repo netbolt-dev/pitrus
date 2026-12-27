@@ -1,5 +1,5 @@
 ---
-sourceHash: 69adf5d9a7700665
+sourceHash: a3477521af14cf6e
 description: Comment Pitrus protège une base PostgreSQL de Dokploy, la sauvegarde dans votre bucket, la restaure à une minute à côté d'elle, et ce qu'il coûte au serveur.
 outline: 2
 ---
@@ -180,8 +180,10 @@ pas de versioning), et les essais sur un service S3 hébergé.
 
 ### Pitrus envoie-t-il quelque chose à son projet ? {#does-pitrus-send-anything-to-its-project}
 
-Non. Aucune télémétrie, aucune recherche de mises à jour : l'interface parle à Dokploy, à votre bucket et à vos
-canaux d'alerte, et l'agent à ses bases, à votre bucket, à vos canaux d'alerte et à l'adresse du signe de vie.
+Non. Aucune télémétrie : l'interface parle à Dokploy, à votre bucket, à vos canaux d'alerte et au registre public de
+son image, et l'agent à ses bases, à votre bucket, à vos canaux d'alerte et à l'adresse du signe de vie. L'interface
+cherche ses nouvelles versions dans ce registre, et n'envoie rien sur votre installation.
+`PITRUS_CHECK_UPDATES=false` l'empêche de le faire toute seule.
 
 ### Comment une version est-elle testée ? {#how-is-a-release-tested}
 

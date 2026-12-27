@@ -104,6 +104,9 @@ export interface AuditDetailsByAction {
     readonly copyAgain?: true;
     readonly copyId?: string;
     readonly stopOriginal?: boolean;
+    /** For the update of an agent, the image it ran and the one it is to run (docs/adr/0059). */
+    readonly from?: string;
+    readonly to?: string;
   };
   /** The person typed the original's name to confirm a switchover, having read its warnings. */
   procedure_confirmed: { readonly procedureId: string; readonly kind: ProcedureKind };
@@ -149,7 +152,15 @@ export interface AuditDetailsByAction {
 
 /** The procedures the audit log names. */
 export type ProcedureKind =
-  "install-agent" | "activate" | "deactivate" | "restore" | "discard" | "copy-back-check" | "copy-back" | "repoint";
+  | "install-agent"
+  | "update-agent"
+  | "activate"
+  | "deactivate"
+  | "restore"
+  | "discard"
+  | "copy-back-check"
+  | "copy-back"
+  | "repoint";
 
 export type AuditAction = keyof AuditDetailsByAction;
 export type AuditDetails = AuditDetailsByAction[AuditAction];

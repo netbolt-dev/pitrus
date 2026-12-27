@@ -2,10 +2,12 @@
 // The version of Pitrus (docs/adr/0058): the one that runs, the newest one, and the update from one to the other, which
 // the platform makes. The update replaces the server that serves this page: the page asks for it, waits while nothing
 // answers, and opens again once the new version does. Without a key that sees Pitrus's own service, or by hand, it says
-// what to change on the platform. On a phone, it tells of the update, which is made on a computer (docs/adr/0053).
+// what to change on the platform. On a phone, it tells of the update, which is made on a computer (docs/adr/0053). The
+// agents keep their version: the page says how many are behind the version that runs (docs/adr/0059).
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 
-import { api, type ErrorCode, type UpdateStatus } from "../api.js";
+import { type AgentSummary, api, type ErrorCode, type UpdateStatus } from "../api.js";
+import AgentsBehind from "../components/AgentsBehind.vue";
 import ErrorMessage from "../components/ErrorMessage.vue";
 import { useTexts } from "../i18n/index.js";
 import type { MessageKey } from "../i18n/index.js";
@@ -47,6 +49,7 @@ const ON_PLATFORM: Record<string, { readonly steps: readonly MessageKey[]; reado
 const BY_HAND = new Set<ErrorCode>(["update_service_unseen", "update_not_editable", "update_not_taken"]);
 
 const status = ref<UpdateStatus>();
+const agents = ref<AgentSummary[]>([]);
 const error = ref<ErrorCode>();
 const checking = ref(false);
 const starting = ref(false);
@@ -116,6 +119,10 @@ async function check(): Promise<void> {
 }
 
 async function load(): Promise<void> {
+  void api.agents().then(
+    (found) => (agents.value = found.agents),
+    () => undefined,
+  );
   try {
     const [now, key] = await Promise.all([api.update(), api.platformKeyStatus()]);
     held.value = key.held;
@@ -238,6 +245,7 @@ onBeforeUnmount(() => {
         data-testid="update-unfinished"
       />
       <UiBanner v-if="status.checkFailed" data-testid="update-check-failed">{{ t("update.checkFailed") }}</UiBanner>
+      <AgentsBehind :agents="agents" />
       <UiCard
         v-if="offered"
         :title="t('update.offered', { version: offered.version })"

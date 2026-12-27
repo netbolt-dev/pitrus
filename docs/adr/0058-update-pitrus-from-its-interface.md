@@ -76,3 +76,9 @@ What was verified, in the code of Dokploy v0.31.13 and on a test Dokploy:
   of a procedure.
 - **Checking the signature of the image in the server**: the images are signed when they are published, and this would
   prove who built one. It needs a verifier of Sigstore and its trusted roots in the server. Worth doing apart.
+
+## Amendment of 2026-12-26: the agents are updated too, each at a click
+
+[ADR 0059](0059-update-each-agent-from-the-interface.md) adds the update of the agents, which this record left out. The
+update of Pitrus still changes its own service alone: the agents keep their image, and the page of the version, the
+overview and the **Agents** page then say which are behind.

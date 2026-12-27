@@ -46,6 +46,8 @@ export interface PlatformContractSubject {
   readonly notCopied: readonly NotCopiedSetting[];
   /** An image that runs a POSIX shell, for the tasks and the agent of the checks. */
   readonly agentImage: string;
+  /** Another image that does, as the agent of another version. */
+  readonly otherAgentImage: string;
   /** Start-up settings the engine of `existing` accepts, rendered for the platform's channel, and a file. */
   readonly rendered: RenderedSettings;
   /**
@@ -199,6 +201,16 @@ function sampleSteps(subject: PlatformContractSubject): PlatformStep[] {
         image: subject.agentImage,
         settings: [{ name: "SIGNING_KEY", value: secret }],
       },
+    },
+    {
+      kind: "deploy-agent",
+      agent: {
+        name: name(subject, "agent"),
+        server: subject.server,
+        image: subject.otherAgentImage,
+        settings: [{ name: "SIGNING_KEY", value: secret }],
+      },
+      replaces: true,
     },
     { kind: "delete-agent", name: name(subject, "agent"), server: subject.server },
     { kind: "delete-database", database: created },
@@ -525,7 +537,7 @@ export const platformContract: readonly ContractCheck<PlatformContractSubject>[]
     },
   },
   {
-    name: "deploys the agent, redeploys it when its settings change, and deletes it",
+    name: "deploys the agent, redeploys it when its settings or its image change, and deletes it",
     async run(subject) {
       const { session } = subject;
       const agentName = name(subject, "agent");
@@ -538,16 +550,35 @@ export const platformContract: readonly ContractCheck<PlatformContractSubject>[]
       };
       await withCleanUp(async () => {
         await carryOut(session, deploy);
-        const changed: PlatformStep = {
+        const changed = {
           kind: "deploy-agent",
           agent: { ...agent, settings: [{ name: "PITRUS_CONTRACT", value: "2" }] },
-        };
+        } as const satisfies PlatformStep;
         const observed = await session.observe(changed);
         ensure(
           observed.state === "pending" && observed.remaining.includes("redeploy"),
           `A change of the agent's settings is ${stateOf(observed)}, without a redeployment.`,
         );
         await carryOut(session, changed);
+        // Another version, with the same settings: the same service, deployed again; and back.
+        const replaced: PlatformStep = {
+          kind: "deploy-agent",
+          agent: { ...changed.agent, image: subject.otherAgentImage },
+          replaces: true,
+        };
+        for (const [step, other] of [
+          [replaced, changed],
+          [changed, replaced],
+        ] as const) {
+          const before = await session.observe(step);
+          ensure(
+            before.state === "pending" && before.remaining.includes("redeploy") && !before.remaining.includes("create"),
+            `A change of the agent's image is ${stateOf(before)}, without a redeployment of the same service.`,
+          );
+          await carryOut(session, step);
+          ensure((await session.observe(step)).state === "done", "The agent does not run the image it was given.");
+          ensure((await session.observe(other)).state === "pending", "The agent is said to run two images.");
+        }
         // The agent is where it was put: the same agent elsewhere is another, never taken for it.
         for (const elsewhere of [
           { ...agent, server: serverRef(`pitrus-contract-${subject.unique}-elsewhere`) },

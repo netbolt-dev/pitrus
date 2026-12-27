@@ -104,7 +104,9 @@ fingerprint of their account key by voice (section 6).
 
 Pitrus then looks for its own new versions, and installs one at a click, from the page of its version, by changing the
 image of its own service on the platform. The dedicated member must have been given that service once
-([ADR 0058](adr/0058-update-pitrus-from-its-interface.md)).
+([ADR 0058](adr/0058-update-pitrus-from-its-interface.md)). The agents keep their version: the overview says how many are
+behind, and each is updated at a click from the **Agents** page
+([ADR 0059](adr/0059-update-each-agent-from-the-interface.md)).
 
 The address of the panel, the storage endpoint and the address of the alert channel are checked when they are saved
 and at each connection the server opens to them
@@ -332,7 +334,8 @@ other platforms and other engines, and the code style that allows it, in section
   - From the interface to the agent, a single channel, through Dokploy: settings and directives (protected databases,
     schedule, accesses, a full backup after a switchover) are the agent's environment variables, written before it is
     redeployed, through the API or by hand depending on the access mode (section 6). The slot retains the log during
-    the restart (section 5.5).
+    the restart (section 5.5). An agent refuses a setting it does not know: a new one goes only to the versions that
+    read it ([ADR 0059](adr/0059-update-each-agent-from-the-interface.md)).
   - From the agent to the interface, through S3: the chain (backups, log, signed index) and a regular state (last
     upload, upload lag, retained log). The interface reads it to show the restore window and to detect a silent agent.
   - The S3 repository is self-sufficient, as with pgBackRest or WAL-G: a new installation finds and verifies
@@ -377,6 +380,7 @@ through S3. Procedures never touch applications.
 | Procedure              | Steps                                                                                                                                                                                                                                                                                                                                                     | Dokploy routes                                                                                                      |
 | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
 | Install an agent       | open the master key to certify the agent's signing key (section 4.4); create and deploy its service                                                                                                                                                                                                                                                       | `compose.create`, `compose.update`, `compose.deploy`                                                                |
+| Update an agent        | deploy its service again with another image and its current settings; wait until the new version follows every database the former one followed. Its clean-up goes back to the former image                                                                                                                                                               | `compose.update`, `compose.deploy`                                                                                  |
 | Activate a database    | mount the access rule; set the start-up settings; restart the database, after warning the user; activation job; add the database to the agent's variables and redeploy the agent                                                                                                                                                                          | `postgres.one`, `mounts.create`, `postgres.update`, `postgres.deploy`, jobs                                         |
 | Restore                | section 4.2                                                                                                                                                                                                                                                                                                                                               | `postgres.create`, `postgres.update`, `mounts.create`, `postgres.one`, `postgres.deploy`, `postgres.readLogs`, jobs |
 | Copy back (switchover) | copy-back check, confirmed by the person; the user stops their applications; copy-back job; the user restarts them; full backup directive to the agent                                                                                                                                                                                                    | jobs, `compose.update`, `compose.deploy`                                                                            |
@@ -390,6 +394,11 @@ tasks is kept by a task wrapper around each task, not by compose's `depends_on`,
 created before it by a volume helper, so that deleting the job never reaches it
 ([ADR 0014](adr/0014-dokploy-adapter.md)).
 
+- **Update of an agent** ([ADR 0059](adr/0059-update-each-agent-from-the-interface.md)): one agent at a time, with the
+  image the interface installs, frozen when the procedure is planned. The state the new version writes is the proof: its
+  number is past the one seen at the deployment, and it lists every database followed before, with the log each holds.
+  Going back is the clean-up, at the person's click, put forward after five minutes; its wait does not ask for the log, so
+  that a database that died meanwhile does not keep it from ending. The agent's volume stays through both.
 - **Databases given to the member**: a member's key cannot grant itself rights. A database created after the
   installation must first be given to the dedicated member in Dokploy, which the screen explains; restored databases,
   created by the member, are given to it at once (section 5.5).
@@ -614,7 +623,9 @@ created before it by a volume helper, so that deleting the job never reaches it
 - **Publication**: the interface image and the agent image, at pinned versions, on GitHub's registry under the name of
   the GitHub organization, `ghcr.io/netbolt-dev` (section 9.2); the template in Dokploy's catalog (section 5.3). The
   interface image carries the reference of the agent image of the same version, by its digest, set when it is built: the
-  template pins a single image ([ADR 0038](adr/0038-install-pitrus-from-a-catalog-template-of-one-image.md)).
+  template pins a single image ([ADR 0038](adr/0038-install-pitrus-from-a-catalog-template-of-one-image.md)). An agent
+  keeps the image it was installed with until a person updates it
+  ([ADR 0059](adr/0059-update-each-agent-from-the-interface.md)).
 - **Website**: `pitrus.dev`, built with VitePress from the repository (`apps/site`) and published by GitHub Pages: the
   guides of `docs/guides` as they are, how Pitrus works and what to know before trusting it, its limits and the figures
   of the trials, the comparison, in English and translated into French and Spanish, English staying the reference; the
@@ -1261,6 +1272,9 @@ The tool can read all the data of the databases and replace it: it is treated as
   the capture first gives everything its spool holds, then fails with a neutral error of lost log (`LogLostError`);
   the engine also says how much log the database retains for the agent, and clears what remains of a loss
   ([ADR 0006](adr/0006-engine-seam.md), amendment on version families and lost log).
+- **Agent stopped by its update** ([ADR 0059](adr/0059-update-each-agent-from-the-interface.md)): a new version that
+  starts and does not work replaces the former one, which no longer runs to take over, and the log retained grows. The
+  procedure waits for proof, the state the new version writes with every database followed before, and offers to go back.
 - **Abandoned database**: a database the agent no longer tracks (the "Repoint" switchover, deactivation) keeps its
   replication slot, which retains the log up to the limit. The agent can drop only the slot of a database whose
   settings it still has: the database stays in them, marked abandoned, the agent drops the slot, and the interface
@@ -1523,6 +1537,10 @@ The tool can read all the data of the databases and replace it: it is treated as
   image of its own service changed on the platform and nothing else of it, pinned by its digest. The agents keep the
   image they were installed with. Set aside: installing a version without a click, a moving tag, and a container that
   updates others, which needs `docker.sock`.
+- **Updating the agents** ([ADR 0059](adr/0059-update-each-agent-from-the-interface.md)): one at a time, at a click, by a
+  procedure whose proof is the state the new version writes; going back to the former version is a button, put forward
+  after five minutes. Set aside: the agents updated with the interface, one click for all, going back alone after a
+  delay, and a second agent beside the first.
 - **Name**: Pitrus, site at `pitrus.dev` (header of this document). Set aside: names that cite the WAL, a database or
   a platform; those that promise more than v1 (OpenPITR); flat compounds (MinuteRestore, Rewindbase).
 - **Logo** (`docs/logo/pitrus.svg`): a citrus slice, echoing the name, with eight symmetric segments. The top left one

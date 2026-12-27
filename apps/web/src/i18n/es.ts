@@ -1331,7 +1331,10 @@ export const es: Messages = {
     effectData: "Sus bases de datos, sus copias de seguridad y sus ajustes siguen en su sitio.",
     effectBackups: "Las copias de seguridad continúan.",
     effectAway: "Pitrus no responde durante un minuto aproximadamente; después, esta página se vuelve a abrir sola.",
-    effectAgents: "Los agentes ya instalados conservan su versión.",
+    effectAgents: "Los agentes conservan su versión. Después actualice cada uno desde la página Agentes.",
+    agentsBehindOne: "1 agente usa una versión anterior.",
+    agentsBehind: "{count} agentes usan una versión anterior.",
+    agentsAction: "Ver los agentes",
     onComputer: "La actualización se hace en un ordenador: abra esta página en una pantalla más ancha.",
     keyMissing: "La actualización necesita una clave desechable de {platform}: entregue una primero.",
     start: "Actualizar a {version}",
@@ -1398,6 +1401,25 @@ export const es: Messages = {
     heartbeatCleared: "Dirección quitada.",
     storageKeyGiven: "El agente tomará la clave de la interfaz en su próxima operación.",
     footnote: "Pitrus instala el agente de un servidor con la primera base de datos protegida en ese servidor.",
+    updateTo: "Versión {version} disponible",
+    updateAction: "Actualizar",
+    updating: "Actualización en curso",
+    updateOnComputer: "Los agentes se actualizan en un ordenador.",
+    updateTitle: "Actualizar el agente en {server}",
+    updateIntro: "De la versión {from} a la versión {to}.",
+    updateEffects: "Durante la actualización",
+    updateEffectDatabases: "Sus bases de datos siguen en marcha: ninguna se reinicia.",
+    updateEffectLog:
+      "El agente se detiene un momento. Las bases de datos le guardan su registro, y él sigue donde lo dejó.",
+    updateEffectBackup: "Una copia completa en curso vuelve a empezar desde el principio.",
+    updateEffectBack: "Si la versión nueva no toma el relevo, podrá volver a la anterior.",
+    updateSilent:
+      "Este agente ya no da noticias. La actualización puede volver a ponerlo en marcha; si no, lea sus logs en {platform}.",
+    updateLogRetained:
+      "Ya guardan mucho registro para el agente: {names}. Si puede, espere a que se ponga al día: pasado su límite, una base de datos descarta su registro.",
+    updateFirstBackup:
+      "Primera copia completa aún sin terminar: {names}. La actualización la vuelve a empezar desde el principio.",
+    updateConfirm: "Actualizar el agente",
   },
   databases: {
     title: "Bases de datos",
@@ -1662,6 +1684,39 @@ export const es: Messages = {
     cleanUpIntro:
       "Quita lo que esta operación creó en {platform} y luego la abandona. No se toca nada que no haya creado.",
     cleanUpConfirm: "Limpiar",
+    kindUpdateAgent: "Actualización de un agente",
+    stepDeployVersion: "Versión nueva desplegada",
+    stepResumed: "El agente vuelve a seguir todas sus bases de datos",
+    stepDeployFormer: "Versión anterior desplegada",
+    stepResumedFormer: "El agente encontró de nuevo sus bases de datos",
+    runningUpdateAgent: "Instalando la versión {version} del agente",
+    goBack: "Volver a la versión {version}",
+    goBackResume: "Reanudar la vuelta atrás",
+    goBackIntro:
+      "Pitrus vuelve a desplegar la versión {version} del agente en {platform}, con los mismos ajustes. Sus bases de datos siguen en marcha.",
+    goBackConfirm: "Volver",
+    goingBackTitle: "Volviendo a la versión {version}",
+    stateGoingBack: "Volviendo atrás",
+    stateWentBack: "Versión anterior repuesta",
+    wentBackTitle: "El agente vuelve a usar la versión {version}",
+    wentBack: "Encontró de nuevo sus bases de datos. Puede volver a intentar la actualización desde la página Agentes.",
+    updatedTitle: "El agente usa la versión {version}",
+    updated: "Sigue todas las bases de datos que seguía, y las copias de seguridad continúan.",
+    waitingNewTitle: "Esperando a la versión nueva",
+    waitingNew:
+      "El agente retoma todas las bases de datos que seguía: cuente entre uno y dos minutos. Mientras tanto, las bases de datos le guardan su registro. Esta página se actualiza sola.",
+    waitingFormerTitle: "Esperando a la versión anterior",
+    waitingFormer:
+      "El agente vuelve a encontrar sus bases de datos: cuente entre uno y dos minutos. Esta página se actualiza sola.",
+    lateTitle: "El agente aún no ha tomado el relevo",
+    lateNew:
+      "Pasados cinco minutos, la versión nueva aún no sigue todas las bases de datos. Vuelva a la versión {version} o lea los logs del agente en {platform}.",
+    lateFormer: "Pasados cinco minutos, el agente aún no ha encontrado sus bases de datos. Lea sus logs en {platform}.",
+    interruptedUpdate:
+      "Si {platform} no pudo desplegar la versión nueva, el agente sigue en la anterior: su último despliegue allí dice por qué. Después reanude o vuelva atrás.",
+    interruptedGoBack:
+      "El último despliegue del agente en {platform} puede decir por qué. Después reanude la vuelta atrás.",
+    toAgents: "Ver los agentes",
     finished: "La operación ha terminado.",
     noteSecretCommandInFile:
       "{setting} está definido en un archivo de configuración de la base de datos: una copia restaurada arrancaría sin él.",
@@ -1914,6 +1969,8 @@ export const es: Messages = {
       deleteJob: "Elimine el servicio compose indicado abajo, con sus volúmenes.",
       deployAgent:
         "Cree un servicio compose con el nombre y la descripción indicados abajo, en el servidor indicado abajo, elegido en la lista «Select a Server» del diálogo («Dokploy», marcado «Default», si no se indica ninguno; la lista solo aparece cuando Dokploy tiene servidores remotos), en la ubicación indicada abajo, pegue su archivo compose y su entorno, y luego despliéguelo.",
+      replaceAgent:
+        "Abra el servicio compose del agente, indicado abajo: no cree otro ni lo elimine, porque su volumen guarda lo que el agente aún no ha enviado. Sustituya todo su archivo compose por el de abajo y, en la pestaña Environment, todo su entorno por el de abajo. Guarde, despliegue y comunique el paso cuando el despliegue haya terminado.",
       deleteAgent: "Elimine el servicio compose del agente indicado abajo, con sus volúmenes.",
       deleteDatabase:
         "Detenga la base de datos, despliegue el trabajo de vaciado indicado abajo en su servidor, espere a que termine, elimínelo con sus volúmenes y luego elimine la base de datos.",
@@ -1935,6 +1992,7 @@ export const es: Messages = {
       runJobWithDataVolumeTitle: "Prepare el volumen y luego lance el trabajo",
       deleteJobTitle: "Elimine el servicio del trabajo",
       deployAgentTitle: "Cree el servicio del agente y luego despliéguelo",
+      replaceAgentTitle: "Cambie el servicio del agente y luego despliéguelo",
       deleteAgentTitle: "Elimine el servicio del agente",
       deleteDatabaseTitle: "Vacíe la base de datos y luego elimínela",
       stopDatabaseTitle: "Detenga la base de datos",
@@ -2313,6 +2371,7 @@ export const es: Messages = {
         "Modo manual elegido sin volver a leer los nombres de los servidores: la plataforma no respondió, o rechazó la clave",
       mainPasswordHandedOver: "Contraseña principal de una base de datos entregada",
       procedurePlannedTarget: "Operación prevista: {kind}, al {date}",
+      procedurePlannedVersions: "Operación prevista: {kind}, de la versión {from} a la versión {to}",
       chainKeysHandedOver: "Claves de cadena de una restauración entregadas hasta el {date}",
       restoredDatabaseKept: "Base de datos restaurada conservada hasta el {date}",
       unknown: "Acción desconocida: {action}",
@@ -2519,6 +2578,7 @@ export const es: Messages = {
     agent_busy: "Ya hay una operación en curso en este agente: termínela o límpiela primero.",
     agent_not_installed:
       "Aún no hay ningún agente instalado en el servidor de esta base de datos: instale uno primero.",
+    agent_up_to_date: "Este agente ya usa la versión que se debe instalar. Recargue la página.",
     invalid_certificate: "El certificado del agente no corresponde a la clave maestra o al agente.",
     rescue_copy_refused: "La copia para el archivo de rescate no se hizo con la clave de este agente.",
     wrong_signing_key: "No es la clave de firma de este agente.",

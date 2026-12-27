@@ -153,8 +153,11 @@ function deserializeBounds(value: SerializedBounds): BackupBounds {
   };
 }
 
+/** The version of the record on the volume, which changes when an agent of an earlier version could misread it. */
+const RECORD_VERSION = 1;
+
 interface SerializedRecord {
-  version: 1;
+  version: typeof RECORD_VERSION;
   chains: { chain: string; lineage?: string; closed: boolean; parts?: number }[];
   engineVersion?: string;
   latestBackup?: { chain: string; number: number; bounds: SerializedBounds };
@@ -222,13 +225,24 @@ export class DatabaseStore {
 
   constructor(readonly path: string) {}
 
-  /** The record, or an empty one when the agent never saw the database. */
+  /**
+   * The record, or none when the agent never saw the database.
+   *
+   * @throws If another version of the agent wrote it in a form this one does not know (docs/adr/0059): read halfway
+   *   and written back, it would lose what that version kept. Nothing is written then.
+   */
   async record(): Promise<DatabaseRecord | undefined> {
     const bytes = await readOptional(join(this.path, "record.json"));
     if (bytes === undefined) {
       return undefined;
     }
     const value = JSON.parse(bytes.toString("utf8")) as SerializedRecord;
+    if ((value.version as number) !== RECORD_VERSION) {
+      throw new Error(
+        `The record of the database is of version ${String(value.version)}, which this version of the agent does not ` +
+          "read: run the version that wrote it.",
+      );
+    }
     return {
       chains: value.chains.map((chain) => ({
         chain: chainId(chain.chain),
@@ -263,7 +277,7 @@ export class DatabaseStore {
 
   async saveRecord(record: DatabaseRecord): Promise<void> {
     const value: SerializedRecord = {
-      version: 1,
+      version: RECORD_VERSION,
       chains: record.chains.map((chain) => ({
         chain: chain.chain,
         ...(chain.lineage === undefined ? {} : { lineage: chain.lineage }),

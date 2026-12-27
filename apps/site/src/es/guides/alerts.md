@@ -1,5 +1,5 @@
 ---
-sourceHash: 96943546ffbee572
+sourceHash: aa46f340192be04f
 ---
 
 # Responder a una alerta {#respond-to-an-alert}
@@ -208,7 +208,8 @@ general** muestra el agente silencioso en **Fallos**, y la ventana de restauraci
 - **Mientras tanto**: un agente detenido no recoge el registro ni hace copias. Sus bases de datos le guardan su
   registro, hasta 2 GiB cada una.
 - **Compruebe**: en Dokploy, el servidor del agente, y luego el servicio del agente: si se ejecuta, y lo que dice su
-  log. Un agente que se ejecuta pero no puede llegar al almacenamiento también está silencioso.
+  log. Un agente que se ejecuta pero no puede llegar al almacenamiento también está silencioso. Si se acaba de
+  [actualizar](install.md#update-the-agents), vuelva a su versión anterior desde la página de la actualización.
 - **Termina**: cuando Pitrus lee un nuevo estado del agente.
 
 ### `repository-damaged` {#repository-damaged}
