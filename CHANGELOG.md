@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.3.0](https://github.com/netbolt-dev/pitrus/compare/v1.2.0...v1.3.0) (2026-12-28)
+
+
+### Features
+
+* update each agent from the interface ([#18](https://github.com/netbolt-dev/pitrus/issues/18)) ([b5a89c6](https://github.com/netbolt-dev/pitrus/commit/b5a89c6b1e6b4e4a9619da18d1ca8f4b8ac8cbac))
+* update Pitrus from its interface ([#14](https://github.com/netbolt-dev/pitrus/issues/14)) ([60815e4](https://github.com/netbolt-dev/pitrus/commit/60815e4bd1d4393e5cd7415a5bf59295787ced69))
+* upload the current segment in pieces, the state under new keys ([#21](https://github.com/netbolt-dev/pitrus/issues/21)) ([715faf3](https://github.com/netbolt-dev/pitrus/commit/715faf3a8389321bc5fd3c68c9f5eba61661a039))
+
+
+### Bug Fixes
+
+* go on uploading the log when the clock steps back ([#15](https://github.com/netbolt-dev/pitrus/issues/15)) ([e4ea6cf](https://github.com/netbolt-dev/pitrus/commit/e4ea6cf9b1634c65078a65f4f06c5bdd7b60a0e0))
+* **web:** keep the database of a protect page left while it loads ([#19](https://github.com/netbolt-dev/pitrus/issues/19)) ([a599f9c](https://github.com/netbolt-dev/pitrus/commit/a599f9ce8d4d261f338eca75de50b76b02c48846))
+
 ## [1.2.0](https://github.com/netbolt-dev/pitrus/compare/v1.1.0...v1.2.0) (2026-12-26)
 
 
