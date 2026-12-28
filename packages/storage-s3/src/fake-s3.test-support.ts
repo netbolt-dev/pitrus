@@ -37,6 +37,8 @@ export class FakeS3 {
     readonly status: number;
     /** The error's code; `InternalError` by default. */
     readonly code?: string;
+    /** The error's message, as XML, if it has one. */
+    readonly message?: string;
     times: number;
   }[] = [];
   #nextUpload = 1;
@@ -68,7 +70,10 @@ export class FakeS3 {
     const failure = this.failures.find((candidate) => candidate.times > 0 && candidate.match(method, url));
     if (failure !== undefined) {
       failure.times -= 1;
-      return new Response(`<Error><Code>${failure.code ?? "InternalError"}</Code></Error>`, { status: failure.status });
+      const message = failure.message === undefined ? "" : `<Message>${failure.message}</Message>`;
+      return new Response(`<Error><Code>${failure.code ?? "InternalError"}</Code>${message}</Error>`, {
+        status: failure.status,
+      });
     }
     await Promise.resolve();
     const [, bucket, ...rest] = url.pathname.split("/");

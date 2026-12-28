@@ -1,5 +1,5 @@
 ---
-sourceHash: a80f69b3b63b5d69
+sourceHash: 9334f455bbb398a6
 ---
 
 # Instalar Pitrus {#install-pitrus}
@@ -183,7 +183,10 @@ elija otra cosa. En **Ajustes**, **Eliminación de las copias antiguas**, elija 
   no puede entonces eliminar una copia, pero sí sobrescribirla: el bucket conserva la versión anterior siete días con
   las reglas que indica Pitrus, más tiempo con el bloqueo de objetos. Pitrus muestra las reglas de ciclo de vida que hay
   que configurar en el bucket, en el formato de `put-bucket-lifecycle-configuration`, y la política de acceso de la
-  clave; no puede configurarlas él mismo.
+  clave; no puede configurarlas él mismo. Una de ellas, `pitrus-state`, hace expirar los estados de los agentes que
+  otros más recientes han sustituido: si configuró las reglas con una versión anterior de Pitrus, añádala, ya que
+  **Lo que rompen las reglas del bucket** cuenta los estados de los agentes entre los lugares conservados para siempre
+  mientras falte.
 - **Pitrus las elimina**: Pitrus necesita una clave que pueda eliminar, y quien la robe puede borrar el historial.
   Todas las páginas lo advierten.
 - **No se elimina nada**: el bucket crece sin fin.

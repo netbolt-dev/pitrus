@@ -242,3 +242,11 @@ exact path, of what it deletes, and, when several databases lose backups, by eac
 read it back, before it saves a new place or a new key of the storage: a first visit must not end on a storage that
 refuses the backups. The object stays, since a key that only writes cannot delete it. The check of the rights this
 record describes, run every day, still writes nothing.
+
+## Amendment of 2026-12-28: a rule for the agents' states
+
+The agents write their state under a new key every sixty states ([ADR 0061](0061-write-the-agent-s-state-under-a-new-key-every-sixty-states.md)): the newest key of an agent that writes is less
+than a minute old, so a rule on the states takes only the keys superseded, or the last state of an agent silent as long
+as its backups are kept. The guide adds `pitrus-state`, on the place tag `state`, with the days and the versions of the
+other rules. The review no longer refuses a rule on the states, reports them among the places no rule expires when none
+does, and counts as the agents' documents only their certificates.

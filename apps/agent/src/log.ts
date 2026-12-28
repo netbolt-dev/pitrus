@@ -16,10 +16,17 @@ export type LogSink = (line: string) => void;
 const REDACTED = "[secret]";
 const LEVELS: Readonly<Record<LogLevel, number>> = { debug: 10, info: 20, warn: 30, error: 40 };
 
-/** The message of an error, as the log shows it: its own text, never an object dump. */
+/**
+ * The message of an error, as the log shows it: its own text, never an object dump, followed by what the storage's
+ * provider said of it when the error carries that (`providerMessage`, scrubbed by the storage's adapter, and with the
+ * rest of the line by the log).
+ */
 export function errorText(error: unknown): string {
   if (error instanceof Error) {
-    return error.message;
+    const provider = (error as { readonly providerMessage?: unknown }).providerMessage;
+    return typeof provider === "string" && provider !== ""
+      ? `${error.message} The provider says: ${JSON.stringify(provider)}`
+      : error.message;
   }
   return typeof error === "string" ? error : "an error that is not an Error";
 }

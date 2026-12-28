@@ -3,16 +3,7 @@ import { join } from "node:path";
 
 import { afterEach, describe, expect, it, onTestFailed } from "vitest";
 
-import {
-  type AgentState,
-  chainPrefix,
-  type IndexedSegment,
-  lineage,
-  type ListedObject,
-  stateKey,
-  readAgentState,
-  readObjectBytes,
-} from "@pitrus/core";
+import { type AgentState, chainPrefix, type IndexedSegment, lineage, type ListedObject } from "@pitrus/core";
 import type { FakeEngineOptions } from "@pitrus/core/testing";
 
 import {
@@ -70,8 +61,7 @@ async function restorable(test: Installation, change: Date, ranges?: number, tim
 
 /** The agent's state as stored in the bucket. */
 async function agentState(test: Installation): Promise<AgentState | undefined> {
-  const bytes = await readObjectBytes(test.storage, stateKey(test.agent), 1 << 20);
-  return bytes === undefined ? undefined : readAgentState(bytes, test.signingKey.verifyingKey, test.agent);
+  return test.state();
 }
 
 /** Waits until a number of chains have their full backup: changes before it are not restorable. */
@@ -175,8 +165,7 @@ describe("the agent", { timeout: 20_000 }, () => {
     expect(chains[0]?.backups).toHaveLength(1);
     expect(chains[0]?.databaseName).toBe("Shop");
     const state = await eventually(async () => {
-      const bytes = await readObjectBytes(test.storage, stateKey(test.agent), 1 << 20);
-      const read = bytes === undefined ? undefined : readAgentState(bytes, test.signingKey.verifyingKey, test.agent);
+      const read = await test.state();
       return read !== undefined && read.databases[0]?.chains.length === 1 ? read : undefined;
     }, "a state that counts the chain");
     expect(state.databases[0]?.database).toBe("db-1");
@@ -867,10 +856,8 @@ describe("the agent", { timeout: 20_000 }, () => {
     const closed = (await test.chains()).find((chain) => chain.closed);
     if (closed === undefined) throw new Error("No closed chain.");
     const stateChains = async (): Promise<string[]> => {
-      const bytes = await readObjectBytes(test.storage, stateKey(test.agent), 1 << 20);
-      if (bytes === undefined) return [];
-      const state = readAgentState(bytes, test.signingKey.verifyingKey, test.agent);
-      return state.databases.flatMap((database) => database.chains.map((chain) => chain.chain));
+      const state = await test.state();
+      return (state?.databases ?? []).flatMap((database) => database.chains.map((chain) => chain.chain));
     };
     await eventually(async () => (await stateChains()).includes(closed.chain), "the closed chain in the state");
     const prefix = chainPrefix(closed.agent, closed.database, closed.chain);

@@ -9,6 +9,7 @@ import {
   ageStreamEncryption,
   agentId,
   agentKey,
+  type AgentState,
   certifyAgent,
   type ChainIndex,
   continueChainIndex,
@@ -18,6 +19,7 @@ import {
   type DatabaseAccess,
   decryptVerifiedObject,
   deriveCertificationKey,
+  findAgentState,
   type IndexedSegment,
   indexPartKey,
   type KeyPair,
@@ -195,11 +197,19 @@ export class TestStorage extends MemoryObjectStorage implements AgentStorage {
   failing = false;
   /** The keys whose puts fail, while set. */
   failingKeys: RegExp | undefined;
+  /** What a put that fails throws. */
+  failure: () => Error = () => new Error("The storage does not answer.");
   /** Whether the listings fail, as when the storage is cut off. */
   failingLists = false;
+  /** The error a deletion throws, while set: a key that may only write. */
+  refusedDeletes: (() => Error) | undefined;
   readonly tags = new Map<string, Readonly<Record<string, string>>>();
   /** The size each put said to expect. */
   readonly expectedBytes = new Map<string, number>();
+  /** How many times each key was written: the versions a bucket that keeps them would hold. */
+  readonly writes = new Map<string, number>();
+  /** The keys whose deletion was asked, refused ones included. */
+  readonly deletions: string[] = [];
 
   override async put(
     key: string,
@@ -208,11 +218,18 @@ export class TestStorage extends MemoryObjectStorage implements AgentStorage {
   ): Promise<void> {
     if (this.failing || this.failingKeys?.test(key) === true) {
       if (content instanceof ReadableStream) await content.cancel();
-      throw new Error("The storage does not answer.");
+      throw this.failure();
     }
     if (options?.expectedBytes !== undefined) this.expectedBytes.set(key, options.expectedBytes);
     await super.put(key, content);
+    this.writes.set(key, (this.writes.get(key) ?? 0) + 1);
     if (options?.tags !== undefined) this.tags.set(key, options.tags);
+  }
+
+  override delete(key: string): Promise<void> {
+    this.deletions.push(key);
+    if (this.refusedDeletes !== undefined) return Promise.reject(this.refusedDeletes());
+    return super.delete(key);
   }
 
   override async *list(prefix: string): AsyncIterable<string> {
@@ -367,6 +384,11 @@ export class Installation {
       await new Promise((resolve) => setTimeout(resolve, every));
     }
     return last;
+  }
+
+  /** The agent's newest state in the bucket, verified with its key (docs/adr/0061). */
+  async state(): Promise<AgentState | undefined> {
+    return (await findAgentState(this.storage, this.agent, this.signingKey.verifyingKey)).state;
   }
 
   async verify(): Promise<RepositoryReport> {

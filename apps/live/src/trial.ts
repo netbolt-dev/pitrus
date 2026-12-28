@@ -27,15 +27,13 @@ import {
   type ProcedureProgress,
   procedureId,
   type ProcedureResult,
-  readAgentState,
-  readObjectBytes,
+  findAgentState,
   resourceName,
   restoreWindow,
   type RestoreWindow,
   runProcedure,
   Secret,
   SigningKey,
-  stateKey,
   type TaskVariable,
   verifyRepository,
   type RepositoryReport,
@@ -275,10 +273,12 @@ export class AgentTrial {
     };
   }
 
-  /** The agent's latest state, verified with its key. */
+  /** The agent's latest state, verified with its key (docs/adr/0061); the refusal of the newest when none verifies. */
   async agentState(agent: AgentId): Promise<AgentState | undefined> {
-    const bytes = await readObjectBytes(this.storage, stateKey(agent), 4 * 1024 * 1024);
-    return bytes === undefined ? undefined : readAgentState(bytes, this.signingKey.verifyingKey, agent);
+    const reading = await findAgentState(this.storage, agent, this.signingKey.verifyingKey);
+    const [refusal] = reading.refusals;
+    if (reading.state === undefined && refusal !== undefined) throw refusal;
+    return reading.state;
   }
 
   /**

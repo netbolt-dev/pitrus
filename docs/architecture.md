@@ -338,6 +338,10 @@ other platforms and other engines, and the code style that allows it, in section
     read it ([ADR 0059](adr/0059-update-each-agent-from-the-interface.md)).
   - From the agent to the interface, through S3: the chain (backups, log, signed index) and a regular state (last
     upload, upload lag, retained log). The interface reads it to show the restore window and to detect a silent agent.
+    The agent writes it each minute under a new key every sixty states, never over one object without end: a bucket
+    that keeps versions, with object lock or without a right to delete them, then never holds more than sixty
+    versions of one key, where a provider may refuse an object past a number of versions
+    ([ADR 0061](adr/0061-write-the-agent-s-state-under-a-new-key-every-sixty-states.md)).
   - The S3 repository is self-sufficient, as with pgBackRest or WAL-G: a new installation finds and verifies
     everything there with the master key alone (section 4.4). Backups go on while the interface is stopped, and the
     agent sends its failure alerts itself.
@@ -467,7 +471,11 @@ created before it by a volume helper, so that deleting the job never reaches it
 
 - **Layout**, under the installation prefix ([ADR 0008](adr/0008-repository-format.md)):
   - `<agent>/agent`: the agent's verifying key and its certificate;
-  - `<agent>/state`: the agent's regular state, signed;
+  - `<agent>/states/<n>`: the agent's regular state, signed, states 60n to 60n + 59 under one key, each over the one
+    before (`<n>` the sequence divided by 60, with ten digits); the newest state is the one of the highest key that
+    verifies, a state is refused under a key that is not its sequence's, and readers still read `<agent>/state`, where
+    the agents before ADR 0061 wrote over one key, the higher sequence winning
+    ([ADR 0061](adr/0061-write-the-agent-s-state-under-a-new-key-every-sixty-states.md));
   - `<agent>/<database>/chains/<chain>/`: `key`, the chain's private key sealed to the master key; `backup-<n>`, the
     encrypted backups (0 the full one, the next ones incremental), and `backup-<n>.basis`, the basis of the next
     incremental backup, encrypted like the rest; `index/`, the parts of the signed index, one a minute at most (the
@@ -495,11 +503,12 @@ created before it by a volume helper, so that deleting the job never reaches it
     identical, before it deploys the job that reads them. Like `interface/`, this folder is outside the format of the
     chains.
   - `<agent>`, `<database>` and `<chain>` are Pitrus's own identifiers (lower-case letters, digits, hyphens); an agent
-    can be named neither `interface` nor `restores`, a database neither `agent` nor `state`. `<database>` is given at
+    can be named neither `interface` nor `restores`, a database neither `agent`, `state` nor `states`. `<database>` is given at
     activation. The database's identifier in its platform (`postgresId` for Dokploy) and its name are recorded in the
     index of each chain, as opaque texts: a database can change platform (section 4.8). The engine's texts (lineage,
     segment name) are escaped in object keys.
-  - An object is written once: a key that an index lists never receives other bytes.
+  - An object is written once: a key that an index lists never receives other bytes. The state alone is written over,
+    sixty times per key at most.
 - **Format version**: each signed document (index, state, certificate) carries a format version, each chain its
   engine and the engine's version. A version of Pitrus refuses a format it does not read, and any field the format
   does not define. Log positions are opaque to the core (LSN for PostgreSQL).
@@ -1013,8 +1022,10 @@ The tool can read all the data of the databases and replace it: it is treated as
   - lifecycle rules set in the bucket, which Pitrus guides: its keys can then only write, so that a stolen key cannot
     delete, and what it writes over stays an earlier version seven days under the guided rules (object lock
     recommended, to keep it longer). Each rule selects objects by their place (backup, segment...) and an age, never
-    the indexes, the sealed keys, the certificates or the states: a rule that takes the index or the key of a
-    chain takes the whole chain with it. An S3 prefix does not separate these places: the agent tags each object with
+    the indexes, the sealed keys or the certificates: a rule that takes the index or the key of a chain takes the
+    whole chain with it. A rule expires the agents' states superseded, whose newest key is less than a minute old
+    while the agent writes
+    ([ADR 0061](adr/0061-write-the-agent-s-state-under-a-new-key-every-sixty-states.md)). An S3 prefix does not separate these places: the agent tags each object with
     its place, through the tag `pitrus-place`, when its settings ask for it, and its key must then be allowed to tag
     ([ADR 0010](adr/0010-restore-window-schedule-and-retention.md),
     [ADR 0017](adr/0017-run-the-agent-as-one-worker-per-database.md)). Pitrus computes the window that really remains,
@@ -1049,16 +1060,18 @@ The tool can read all the data of the databases and replace it: it is treated as
       where a key that only writes erases by writing over an object, or when the check could not read whether it keeps
       them. A failed check never proves anything. The banner says so on every page, and the overview next to the alerts,
       with the reason.
-    - **Rules guide.** One rule per place that can expire (backup, basis, segment, current segment), under the
-      installation's folder, after the kept duration, one interval between full backups and one day; versions no longer
-      current go after seven days. A rule on the `restores/` folder, without a tag, expires after seven days the restore
+    - **Rules guide.** One rule per place that can expire (backup, basis, segment, current segment, and the agents'
+      states), under the installation's folder, after the kept duration, one interval between full backups and one
+      day; versions no longer current go after seven days. A rule on the `restores/` folder, without a tag, expires after seven days the restore
       inputs that a restore could not delete for lack of the right
       ([ADR 0040](adr/0040-give-a-restore-s-lists-through-the-repository.md)), and a last rule abandons multipart
       uploads left incomplete after three days, which a key without the right to delete cannot abandon. Pitrus gives the
       rules in the format of `put-bucket-lifecycle-configuration`, and the access policy of each key in the format of
       AWS IAM, which denies deletion when Pitrus does not delete, and always denies any change of the bucket. It reads
-      back the bucket's rules and reports those that take whole chains, indexes or states, those too short or
-      unreadable, and the lack of a rule on versions.
+      back the bucket's rules and reports those that take whole chains, indexes or certificates, those too short or
+      unreadable, the places no rule expires, the agents' states among them, and the lack of a rule on versions. When
+      Pitrus deletes, the agent deletes the keys of its states before the one before the current one, as it deletes
+      the stale uploads of the current segment.
     - **Deletion by Pitrus.** After a monitoring round, once a day as for the tool backups, never within the 24 hours
       after the storage is saved with another choice, another kept duration or another location, nor within the 24 hours
       after a restore of the tool data (the rule of
@@ -1218,7 +1231,10 @@ The tool can read all the data of the databases and replace it: it is treated as
   Loopback likewise is allowed only to a server started with `PITRUS_ALLOW_LOOPBACK_ADDRESSES=true`, for development and
   the tests, which the catalog template never sets either.
 - **Secrets never in a log**, neither in those of the containers nor in the audit log (keys, passwords, presigned URLs,
-  webhook addresses).
+  webhook addresses). An error of the storage names its operation, its key and the code of the provider; the agent's
+  log adds the provider's message, kept apart from the error, cut to 200 characters, the identifier and the secret of
+  the storage key and the values of the signature parameters removed, which no screen and no alert repeats
+  ([ADR 0061](adr/0061-write-the-agent-s-state-under-a-new-key-every-sixty-states.md)).
 - **Interface**: sign-in by passkey or by password, at each person's choice, over HTTPS only (section 9.1), and documentation that recommends not exposing it to
   the Internet (Cloudflare Access, or a VPN that serves it on a domain over HTTPS, or an equivalent). Nothing requires
   it to be exposed: the agents do not connect to it. It can even be turned off when not in use (a documented option):

@@ -14,11 +14,21 @@ export const PLACE_TAG = "pitrus-place";
  */
 export type TaggedPlace = ObjectPlace | "state";
 
-/** The places a rule may expire: backups and log, never what makes a chain or an agent readable. */
+/** The places of a chain a rule may expire: backups and log, never what makes a chain readable. */
 export const EXPIRING_PLACES: readonly ObjectPlace[] = ["backup", "basis", "segment", "current-segment"];
 
-/** The places a rule must never select: an index or a sealed key takes its whole chain, a state its agent's watch. */
-const NEVER_EXPIRED: readonly TaggedPlace[] = ["index", "sealed-key", "state"];
+/** The places a rule must never select: an index or a sealed key takes its whole chain. */
+const NEVER_EXPIRED: readonly TaggedPlace[] = ["index", "sealed-key"];
+
+/**
+ * The place of the agents' states, which a rule may expire (docs/adr/0061): an agent writes its states under a new key
+ * every sixty, and the newest key of an agent that writes is less than a minute old, so a rule only takes the keys it
+ * superseded, or the last state of an agent silent as long as its backups are kept.
+ */
+const STATE_PLACE: TaggedPlace = "state";
+
+/** The places the guide gives a rule to, and the review says kept for ever without one. */
+const RULED_PLACES: readonly TaggedPlace[] = [...EXPIRING_PLACES, STATE_PLACE];
 
 /** The folder of the tool backups, which the rules of the chains leave alone (docs/adr/0032). */
 const INTERFACE_FOLDER = "interface/";
@@ -89,15 +99,16 @@ export const NONCURRENT_DAYS = 7;
 export const INCOMPLETE_UPLOAD_DAYS = 3;
 
 /**
- * The rules Pitrus guides the person to set: one per place that may expire, under the installation's folder, each
- * also deleting the versions no longer current after {@link NONCURRENT_DAYS} days in a bucket that keeps versions;
- * one that expires the restores' inputs after {@link RESTORE_INPUTS_DAYS} days; and one that abandons the uploads in
- * parts never completed after {@link INCOMPLETE_UPLOAD_DAYS} days.
+ * The rules Pitrus guides the person to set: one per place that may expire, under the installation's folder, the
+ * agents' states with the same days as the backups, each also deleting the versions no longer current after
+ * {@link NONCURRENT_DAYS} days in a bucket that keeps versions; one that expires the restores' inputs after
+ * {@link RESTORE_INPUTS_DAYS} days; and one that abandons the uploads in parts never completed after
+ * {@link INCOMPLETE_UPLOAD_DAYS} days.
  */
 export function lifecycleGuide(input: LifecycleGuideInput): readonly BucketRule[] {
   const days = lifecycleDays(input);
   return [
-    ...EXPIRING_PLACES.map((place) => ({
+    ...RULED_PLACES.map((place) => ({
       id: `pitrus-${place}`,
       enabled: true,
       prefix: input.prefix,
@@ -129,12 +140,12 @@ export function lifecycleGuide(input: LifecycleGuideInput): readonly BucketRule[
 export type LifecycleProblem =
   /** A rule selects indexes or sealed keys, or every object of a folder of chains: it takes whole chains. */
   | { readonly kind: "takes-chains"; readonly rule: string }
-  /** A rule selects the agents' states or certificates: the agents seem silent, then unknown. */
+  /** A rule selects the agents' certificates: the agents seem silent, then unknown. */
   | { readonly kind: "takes-documents"; readonly rule: string }
   /** A rule that applies to the installation holds what Pitrus does not read. */
   | { readonly kind: "unread"; readonly rule: string }
   /** No rule expires these places: their objects are kept for ever. */
-  | { readonly kind: "kept-for-ever"; readonly places: readonly ObjectPlace[] }
+  | { readonly kind: "kept-for-ever"; readonly places: readonly TaggedPlace[] }
   /** Backups or log expire sooner than the kept duration needs: the window is shorter. */
   | { readonly kind: "too-short"; readonly rule: string; readonly days: number; readonly needed: number }
   /** The bucket keeps versions, and no rule deletes those no longer current: expired objects stay, and are billed. */
@@ -160,26 +171,26 @@ function overlaps(rulePrefix: string, prefix: string): boolean {
   return prefix.startsWith(rulePrefix) || rulePrefix.startsWith(prefix);
 }
 
-// Whether a rule's prefix reaches an agent's certificate or state, `<agent>/agent` and `<agent>/state`.
+// Whether a rule's prefix reaches an agent's certificate, `<agent>/agent`.
 function reachesDocuments(rulePrefix: string, prefix: string): boolean {
   if (rulePrefix.length <= prefix.length) return true;
   const rest = rulePrefix.slice(prefix.length);
   const slash = rest.indexOf("/");
   if (slash === -1) return true;
-  const after = rest.slice(slash + 1);
-  return "agent".startsWith(after) || "state".startsWith(after);
+  return "agent".startsWith(rest.slice(slash + 1));
 }
 
 /**
  * Reads the rules of the bucket against the installation: which places they expire and after how long, and what in
- * them would take whole chains or the agents' documents. Disabled rules, rules of other folders, rules that select
- * other tags, and rules of the tool backups' folder and of the restores' inputs are left out.
+ * them would take whole chains or the agents' certificates. Disabled rules, rules of other folders, rules that select
+ * other tags, and rules of the tool backups' folder and of the restores' inputs are left out. A rule on the agents'
+ * states is no problem, and their place is kept for ever without one.
  */
 export function reviewLifecycleRules(input: LifecycleReviewInput): LifecycleReview {
   const rules: LifecycleRule[] = [];
   const problems: LifecycleProblem[] = [];
   const needed = lifecycleDays(input);
-  const expired = new Set<ObjectPlace>();
+  const expired = new Set<TaggedPlace>();
   let deletesVersions = false;
   for (const rule of input.bucketRules) {
     if (!rule.enabled || !overlaps(rule.prefix, input.prefix)) continue;
@@ -200,11 +211,16 @@ export function reviewLifecycleRules(input: LifecycleReviewInput): LifecycleRevi
       problems.push({ kind: "takes-chains", rule: rule.id });
       if (reachesDocuments(rule.prefix, input.prefix)) problems.push({ kind: "takes-documents", rule: rule.id });
       rules.push({ places: ["index", "sealed-key", ...EXPIRING_PLACES], age: rule.expireAfterDays * DAY });
+      expired.add(STATE_PLACE);
       continue;
     }
     if ((NEVER_EXPIRED as readonly string[]).includes(place)) {
-      problems.push({ kind: place === "state" ? "takes-documents" : "takes-chains", rule: rule.id });
-      if (place !== "state") rules.push({ places: [place as ObjectPlace], age: rule.expireAfterDays * DAY });
+      problems.push({ kind: "takes-chains", rule: rule.id });
+      rules.push({ places: [place as ObjectPlace], age: rule.expireAfterDays * DAY });
+      continue;
+    }
+    if (place === STATE_PLACE) {
+      expired.add(STATE_PLACE);
       continue;
     }
     if (!(EXPIRING_PLACES as readonly string[]).includes(place)) continue;
@@ -214,7 +230,7 @@ export function reviewLifecycleRules(input: LifecycleReviewInput): LifecycleRevi
       problems.push({ kind: "too-short", rule: rule.id, days: rule.expireAfterDays, needed });
     }
   }
-  const kept = EXPIRING_PLACES.filter((place) => !expired.has(place));
+  const kept = RULED_PLACES.filter((place) => !expired.has(place));
   if (kept.length > 0) problems.push({ kind: "kept-for-ever", places: kept });
   if (input.versioned === true && !deletesVersions) problems.push({ kind: "versions-kept" });
   return { rules, problems };

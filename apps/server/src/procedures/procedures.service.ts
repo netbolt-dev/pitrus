@@ -27,6 +27,7 @@ import {
   type DatabaseDetails,
   type DatabaseState,
   type DatabaseSummary,
+  findAgentState,
   type FinishedStep,
   type FullBackupPace,
   deactivatePlan,
@@ -55,8 +56,6 @@ import {
   publicKeyOf,
   type ProcedureResult,
   readAgentCertificate,
-  readAgentState,
-  readObjectBytes,
   readRestoreSummary,
   readVerifiedObject,
   REPOINT_POINT_OF_NO_RETURN,
@@ -83,7 +82,6 @@ import {
   type ServerSummary,
   type ShellContext,
   SigningKey,
-  stateKey,
   SUMMARY_TASK,
   type TaskVariable,
   UnreadableImageError,
@@ -133,9 +131,6 @@ export type ProcedureState = ProcedureRow["state"];
 
 /** The replication user activation creates in each database (docs/adr/0027). */
 export const REPLICATION_USER = "pitrus";
-
-/** How long the agent's state may be, read by the steps that wait on it. */
-const STATE_LIMIT = 4 * 1024 * 1024;
 
 /** What the plan of an installation is computed from, besides the signing key. */
 interface InstallInput {
@@ -1866,11 +1861,16 @@ export class ProceduresService implements OnModuleInit, OnModuleDestroy {
     return agentConditionReached(state, until, database);
   }
 
-  /** The state an agent wrote last, its signature checked; none while it never wrote one. */
+  /**
+   * The state an agent wrote last, its signature checked; none while it never wrote one (docs/adr/0061).
+   *
+   * @throws {RepositoryError} The refusal of its newest state, when none of its states verifies.
+   */
   private async stateOf(agent: AgentRow, storage: ObjectStorage = this.storage()): Promise<AgentState | undefined> {
-    const id = readAgentId(agent.id);
-    const bytes = await readObjectBytes(storage, stateKey(id), STATE_LIMIT);
-    return bytes === undefined ? undefined : readAgentState(bytes, parseVerifyingKey(agent.verifyingKey), id);
+    const reading = await findAgentState(storage, readAgentId(agent.id), parseVerifyingKey(agent.verifyingKey));
+    const [refusal] = reading.refusals;
+    if (reading.state === undefined && refusal !== undefined) throw refusal;
+    return reading.state;
   }
 
   /** Cleans up a procedure that did not finish, in the background, as `run` does. */

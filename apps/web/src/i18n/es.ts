@@ -2473,6 +2473,7 @@ export const es: Messages = {
     placeBasis: "bases",
     placeSegment: "segmentos",
     placeCurrentSegment: "segmentos en curso",
+    placeState: "estados de los agentes",
     rulesTitle: "Reglas de ciclo de vida que configurar en el bucket",
     rulesHint:
       "En el formato de put-bucket-lifecycle-configuration, que acepta la mayoría de los almacenamientos compatibles con S3. Pitrus no puede configurarlas por sí mismo: sus claves solo escriben. La última regla abandona los envíos en varias partes que quedaron incompletos, que una clave que no puede eliminar no puede abandonar.",

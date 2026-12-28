@@ -464,7 +464,7 @@ async function writeStates(): Promise<void> {
     });
     sequence += 1;
     const state = { agent: agentId(id), sequence, written: new Date(), databases };
-    await storage.put(stateKey(agentId(id)), writeAgentState(state, SigningKey.parse(key)));
+    await storage.put(stateKey(agentId(id), sequence), writeAgentState(state, SigningKey.parse(key)));
   }
 }
 

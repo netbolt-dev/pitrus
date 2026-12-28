@@ -1,5 +1,5 @@
 ---
-sourceHash: aa46f340192be04f
+sourceHash: e0f8937734e2a6b1
 ---
 
 # Répondre à une alerte {#respond-to-an-alert}
@@ -209,7 +209,10 @@ l'agent muet sous **Échecs**, et la fenêtre de restauration de ses bases s'arr
 - **En attendant** : un agent arrêté ne prend ni journal ni copie. Ses bases gardent leur journal pour lui, jusqu'à
   2 Gio chacune.
 - **À vérifier** : dans Dokploy, le serveur de l'agent, puis le service de l'agent : s'il tourne, et ce que disent ses
-  journaux. Un agent qui tourne mais ne parvient pas à joindre le stockage est muet aussi. S'il vient d'être
+  journaux. Un agent qui tourne mais ne parvient pas à joindre le stockage est muet aussi. Quand le stockage refuse son
+  état, ses journaux disent `The state could not be written`, puis ce que le fournisseur a répondu. Un agent d'une
+  version antérieure à celle de Pitrus a pu écrire son état par-dessus un seul objet, que finit par refuser un stockage
+  qui limite les versions d'un objet : [mettez-le à jour](install.md#update-the-agents). S'il vient d'être
   [mis à jour](install.md#update-the-agents), revenez à son ancienne version depuis la page de la mise à jour.
 - **Fin** : quand Pitrus lit un nouvel état de l'agent.
 

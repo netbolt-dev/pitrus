@@ -108,7 +108,7 @@ export async function writeAgentWithAChain(options: {
   const part = writer.write(entries, before(1));
   await storage.put(part.key, part.bytes);
   await storage.put(
-    stateKey(CHAIN_AGENT),
+    stateKey(CHAIN_AGENT, 1),
     writeAgentState(
       {
         agent: CHAIN_AGENT,

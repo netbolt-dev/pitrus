@@ -59,7 +59,10 @@ export interface StorageSettings {
   readonly pathStyle: boolean;
   /** Whether each object is tagged with its place, for lifecycle rules (docs/adr/0010). */
   readonly tagPlaces: boolean;
-  /** Whether the agent deletes the stale uploads of the current segment; off when its key cannot delete. */
+  /**
+   * Whether the agent deletes the stale uploads of the current segment and the keys of its states it superseded
+   * (docs/adr/0061); off when its key cannot delete.
+   */
   readonly deleteStaleUploads: boolean;
 }
 

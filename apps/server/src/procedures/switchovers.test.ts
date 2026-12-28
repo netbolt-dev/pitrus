@@ -154,9 +154,13 @@ function before(minutes: number): Date {
 }
 
 /** Stands for the agent: writes its state, signed with its key. */
+let stateSequence = 0;
+
 async function agentWrites(databases: DatabaseState[]): Promise<void> {
-  const state = { agent: AGENT, sequence: Date.now(), written: clock.now(), databases };
-  await storage.put(stateKey(AGENT), writeAgentState(state, signingKey));
+  // Each state after the one before, as the agent numbers them.
+  stateSequence += 1;
+  const state = { agent: AGENT, sequence: stateSequence, written: clock.now(), databases };
+  await storage.put(stateKey(AGENT, stateSequence), writeAgentState(state, signingKey));
 }
 
 /** The databases the agent's service was last given, as its settings list them, by identifier. */

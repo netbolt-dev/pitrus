@@ -117,9 +117,13 @@ async function installation(): Promise<{
 }
 
 /** Stands for the agent: writes its state, signed with its key. */
+let stateSequence = 0;
+
 async function agentWrites(agent: string, key: SigningKey, databases: DatabaseState[]): Promise<void> {
-  const state = { agent: agentId(agent), sequence: Date.now(), written: clock.now(), databases };
-  await storage.put(stateKey(agentId(agent)), writeAgentState(state, key));
+  // Each state after the one before, as the agent numbers them.
+  stateSequence += 1;
+  const state = { agent: agentId(agent), sequence: stateSequence, written: clock.now(), databases };
+  await storage.put(stateKey(agentId(agent), stateSequence), writeAgentState(state, key));
 }
 
 describe("installing an agent, protecting a database and deactivating it", () => {

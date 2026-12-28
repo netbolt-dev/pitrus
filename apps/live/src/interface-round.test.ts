@@ -38,7 +38,7 @@ describe("the trial's rounds of the interface", () => {
     );
     // The agent's last state, before the storage was cut off: nothing more comes.
     await storage.put(
-      stateKey(AGENT),
+      stateKey(AGENT, 7),
       writeAgentState({ agent: AGENT, sequence: 7, written: minute(0), databases: [] }, signingKey),
     );
     const rounds = new InterfaceRound(storage, certification.verifyingKey, new FakeEngine());
@@ -69,7 +69,7 @@ describe("the trial's rounds of the interface", () => {
       certifyAgent({ agent: AGENT, signingKey: signingKey.verifyingKey, issued: minute(-60) }, certification),
     );
     await storage.put(
-      stateKey(AGENT),
+      stateKey(AGENT, 7),
       writeAgentState({ agent: AGENT, sequence: 7, written: minute(0), databases: [] }, signingKey),
     );
     const rounds = new InterfaceRound(storage, certification.verifyingKey, new FakeEngine(), {
@@ -92,7 +92,7 @@ describe("the trial's rounds of the interface", () => {
     );
     // The agent reports the database as protected: a round keeps the checks of such databases only.
     await storage.put(
-      stateKey(AGENT),
+      stateKey(AGENT, 7),
       writeAgentState(
         { agent: AGENT, sequence: 7, written: minute(0), databases: [{ database, chains: [] }] },
         signingKey,

@@ -33,8 +33,14 @@ export const RESTORES_FOLDER = "restores";
  */
 export const STORAGE_TRIAL_KEY = ".pitrus-storage-trial";
 
-/** The objects of an agent's folder, which no database may take as its identifier. */
-const AGENT_OBJECTS = ["agent", "state"];
+/** The objects and folders of an agent's folder, which no database may take as its identifier. */
+const AGENT_OBJECTS = ["agent", "state", "states"];
+
+/**
+ * How many states an agent writes under one key (docs/adr/0061): one key an hour at one state a minute, so that no key
+ * holds more than sixty versions in a bucket that keeps them, whatever its rules and its lock.
+ */
+export const STATES_PER_KEY = 60;
 
 function identifier(text: string, what: string, reserved: readonly string[]): string {
   if (!IDENTIFIER.test(text) || text.length > MAX_IDENTIFIER_LENGTH) {
@@ -61,7 +67,7 @@ export function agentId(text: string): AgentId {
 /**
  * Reads a database identifier.
  *
- * @throws As {@link agentId}, and if it is `agent` or `state`.
+ * @throws As {@link agentId}, and if it is `agent`, `state` or `states`.
  */
 export function databaseId(text: string): DatabaseId {
   return identifier(text, "database identifier", AGENT_OBJECTS) as DatabaseId;
@@ -129,9 +135,40 @@ export function agentKey(agent: AgentId): string {
   return `${agent}/agent`;
 }
 
-/** The key of an agent's state. */
-export function stateKey(agent: AgentId): string {
+// Ten digits, so that the parts of an index and the keys of the states list in their order: an index can hold ten
+// billion parts.
+const PART_DIGITS = 10;
+const PART_PATTERN = /^\d{10}$/u;
+
+/**
+ * The key of an agent's state in the first layout, which the agents before docs/adr/0061 wrote over at each state, and
+ * which readers still read.
+ */
+export function firstLayoutStateKey(agent: AgentId): string {
   return `${agent}/state`;
+}
+
+/** The folder of an agent's states. */
+export function statesPrefix(agent: AgentId): string {
+  return `${agent}/states/`;
+}
+
+/**
+ * The key of the state of a sequence: `<agent>/states/<n>`, n the sequence divided by {@link STATES_PER_KEY}, with ten
+ * digits, so that the keys list in the order of their states.
+ */
+export function stateKey(agent: AgentId, sequence: number): string {
+  if (!Number.isSafeInteger(sequence) || sequence < 0 || sequence >= STATES_PER_KEY * 10 ** PART_DIGITS) {
+    throw new Error("A state's sequence is a non-negative integer, of at most ten digits once divided into its key.");
+  }
+  return `${statesPrefix(agent)}${String(Math.floor(sequence / STATES_PER_KEY)).padStart(PART_DIGITS, "0")}`;
+}
+
+/** Whether a key is one of an agent's states, of either layout. */
+export function isStateKey(agent: AgentId, key: string): boolean {
+  if (key === firstLayoutStateKey(agent)) return true;
+  const prefix = statesPrefix(agent);
+  return key.startsWith(prefix) && PART_PATTERN.test(key.slice(prefix.length));
 }
 
 /** The folder of a database's objects, under its agent. */
@@ -148,10 +185,6 @@ export function chainPrefix(agent: AgentId, database: DatabaseId, chain: ChainId
 export function indexPrefix(agent: AgentId, database: DatabaseId, chain: ChainId): string {
   return `${chainPrefix(agent, database, chain)}index/`;
 }
-
-// Ten digits, so that the parts list in their order: an index can hold ten billion parts.
-const PART_DIGITS = 10;
-const PART_PATTERN = /^\d{10}$/u;
 
 /** The key of a part of a chain's index. */
 export function indexPartKey(agent: AgentId, database: DatabaseId, chain: ChainId, part: number): string {

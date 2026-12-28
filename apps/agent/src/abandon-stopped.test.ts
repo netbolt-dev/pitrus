@@ -3,8 +3,6 @@
 
 import { expect, it } from "vitest";
 
-import { readAgentState, readObjectBytes, stateKey } from "@pitrus/core";
-
 import { eventually, Installation } from "./agent.test-support.js";
 
 it("never says released while a chain of the database is still open", { timeout: 60_000 }, async () => {
@@ -21,8 +19,7 @@ it("never says released while a chain of the database is still open", { timeout:
     await new Promise((resolve) => setTimeout(resolve, 1000));
     await test.stop();
     test.storage.failingKeys = undefined;
-    const bytes = await readObjectBytes(test.storage, stateKey(test.agent), 1 << 20);
-    const state = bytes === undefined ? undefined : readAgentState(bytes, test.signingKey.verifyingKey, test.agent);
+    const state = await test.state();
     expect((await test.chains()).filter((chain) => !chain.closed)).toHaveLength(1);
     expect(state?.databases[0]?.released).toBeUndefined();
     expect(test.database.holdsLog).toBe(true);

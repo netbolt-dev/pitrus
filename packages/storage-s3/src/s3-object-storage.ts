@@ -3,7 +3,7 @@
 // which a bucket with Object Lock requires; the repository checks its own digests too. Large
 // objects go up in parts, read from their stream one part at a time; an upload that fails is aborted, so that no part
 // waits at the provider. It never deletes a bucket nor changes its versioning, and no error names a key of access, a
-// signature or a signed address.
+// signature or a signed address: the message of the provider is kept apart, scrubbed (`providerMessage`).
 
 import { createHash } from "node:crypto";
 import { lookup } from "node:dns";
@@ -32,7 +32,7 @@ import {
   uriEncode,
 } from "./signature.js";
 import { readLifecycleRules, readObjectLockDays, readVersioning } from "./bucket-documents.js";
-import { completeBody, errorCode, listPage, uploadId } from "./xml.js";
+import { completeBody, errorCode, errorMessage, listPage, uploadId } from "./xml.js";
 
 /**
  * The key the deletion check deletes, at the top of the installation's folder: no object is ever written there, and
@@ -117,7 +117,11 @@ export interface PutOptions {
   readonly tags?: Readonly<Record<string, string>>;
 }
 
-/** A refusal or a failure of the storage, by operation and HTTP status. Its message names the key, nothing secret. */
+/**
+ * A refusal or a failure of the storage, by operation and HTTP status. Its message names the key, nothing secret. The
+ * provider's own message, scrubbed, is kept apart, for a log (`providerMessage`): never in the message, which the
+ * interface may show.
+ */
 export class S3StorageError extends Error {
   constructor(
     readonly operation: string,
@@ -125,6 +129,7 @@ export class S3StorageError extends Error {
     readonly code: string | undefined,
     key: string,
     detail?: string,
+    readonly providerMessage?: string,
   ) {
     super(
       `The storage refused ${operation} of ${key === "" ? "the bucket's listing" : key}: ` +
@@ -147,6 +152,37 @@ interface Call {
   readonly body?: Uint8Array;
   /** Statuses that are answers, not failures. */
   readonly accept?: readonly number[];
+}
+
+/** The longest message of a provider kept, in characters. */
+const MAX_PROVIDER_MESSAGE = 200;
+
+// The parameters of a signature of S3, which a provider may quote from the request: their values are secrets.
+const SIGNATURE_PARAMETERS =
+  /\b(X-Amz-Signature|X-Amz-Credential|X-Amz-Security-Token|Signature|AWSAccessKeyId)=[^&\s"'<>]*/giu;
+
+/**
+ * The message of an error document, fit for a log: on one line, without control characters, the given secrets (the
+ * identifier and the secret of the key) and the values of the signature parameters replaced, cut to 200 characters
+ * once scrubbed. Undefined when the text holds no message.
+ */
+export function providerMessage(text: string, secrets: readonly string[]): string | undefined {
+  const found = errorMessage(text);
+  if (found === undefined) {
+    return undefined;
+  }
+  // eslint-disable-next-line no-control-regex -- the control characters are what this removes.
+  let message = found.replaceAll(/[\u0000-\u001f\u007f-\u009f]/gu, " ");
+  for (const secret of secrets) {
+    if (secret.length >= 4) {
+      message = message.replaceAll(secret, "[secret]");
+    }
+  }
+  message = message.replaceAll(SIGNATURE_PARAMETERS, "$1=[secret]").replaceAll(/\s+/gu, " ").trim();
+  if (message.length > MAX_PROVIDER_MESSAGE) {
+    message = `${message.slice(0, MAX_PROVIDER_MESSAGE - 1)}…`;
+  }
+  return message === "" ? undefined : message;
 }
 
 // Statuses after which the same request may succeed: the storage was busy or failed for a moment.
@@ -618,7 +654,14 @@ export class S3ObjectStorage implements ObjectStorage {
       const answer = await completed.text();
       const code = errorCode(answer);
       if (code !== undefined) {
-        throw new S3StorageError("the end of an upload", completed.status, code, key);
+        throw new S3StorageError(
+          "the end of an upload",
+          completed.status,
+          code,
+          key,
+          undefined,
+          this.#providerMessage(answer),
+        );
       }
     } catch (error) {
       await this.#abort(key, id);
@@ -677,8 +720,19 @@ export class S3ObjectStorage implements ObjectStorage {
         await delay(200 * 2 ** (attempt - 1));
         continue;
       }
-      throw new S3StorageError(call.operation, response.status, errorCode(text), call.key);
+      throw new S3StorageError(
+        call.operation,
+        response.status,
+        errorCode(text),
+        call.key,
+        undefined,
+        this.#providerMessage(text),
+      );
     }
+  }
+
+  #providerMessage(text: string): string | undefined {
+    return providerMessage(text, [this.#credentials.accessKey.reveal(), this.#credentials.secretKey.reveal()]);
   }
 
   async #once(call: Call, body: Uint8Array, payloadHash: string): Promise<Response> {

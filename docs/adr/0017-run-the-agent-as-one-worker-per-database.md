@@ -297,3 +297,10 @@ The monitoring (ADR 0023) adds to what the agent sends; the rest of the decision
   written alike; a mismatch would start a full backup at every check.
 - **Rebuild the index from the bucket at each start**: a week of parts is ten thousand objects; the agent's copy reads
   them locally, and the bucket only for the parts after it.
+
+## Amendment of 2026-12-28: the agent writes its state under a new key every sixty states
+
+The agent writes its state under `<agent>/states/<n>`, a new key every sixty states ([ADR 0061](0061-write-the-agent-s-state-under-a-new-key-every-sixty-states.md)), and reads the newest at
+its start, the key of the first layout included, to continue its sequence. `PITRUS_S3_DELETE_STALE_UPLOADS` also has it
+delete the keys of its states before the one before the current one, and the key of the first layout; a refusal stops
+it, as for the stale uploads.

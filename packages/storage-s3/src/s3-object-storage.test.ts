@@ -3,7 +3,7 @@ import { objectStorageContract } from "@pitrus/core/testing";
 import { describe, expect, it } from "vitest";
 
 import { FakeS3 } from "./fake-s3.test-support.js";
-import { MIN_PART_BYTES, S3ObjectStorage, S3StorageError } from "./s3-object-storage.js";
+import { MIN_PART_BYTES, providerMessage, S3ObjectStorage, S3StorageError } from "./s3-object-storage.js";
 import { authorization, EMPTY_PAYLOAD_HASH } from "./signature.js";
 import { listPage } from "./xml.js";
 
@@ -222,6 +222,63 @@ describe("S3ObjectStorage", () => {
     expect(text).not.toContain("wrong-access-key-id");
     expect(text).not.toContain("wrong-secret-key-value");
     expect(text).not.toContain("Signature=");
+  });
+
+  it("keeps the provider's message apart from its own, for a log (docs/adr/0061)", async () => {
+    const fake = new FakeS3();
+    fake.failures.push({
+      match: (method) => method === "PUT",
+      status: 400,
+      code: "BadRequest",
+      message: "The number of versions of this object exceeds the limit (1000).",
+      times: 1,
+    });
+    const error = await storageOn(fake)
+      .put("agent-1/states/0000000083", new Uint8Array([1]))
+      .catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(S3StorageError);
+    expect((error as S3StorageError).message).toBe(
+      "The storage refused the writing of agent-1/states/0000000083: HTTP 400 BadRequest.",
+    );
+    expect((error as S3StorageError).providerMessage).toBe(
+      "The number of versions of this object exceeds the limit (1000).",
+    );
+  });
+
+  it("scrubs the provider's message of the key, of a signature and of what breaks a line, then cuts it", async () => {
+    const fake = new FakeS3();
+    fake.failures.push({
+      match: (method) => method === "GET",
+      status: 403,
+      code: "AccessDenied",
+      message: `Key ${fake.accessKey} with ${fake.secretKey} refused for /b/k?X-Amz-Credential=AKIA%2F1&amp;X-Amz-Signature=abc123&amp;x=1`,
+      times: 1,
+    });
+    const error = (await storageOn(fake)
+      .get("agent-1/agent")
+      .catch((caught: unknown) => caught)) as S3StorageError;
+    expect(error.providerMessage).toBe(
+      "Key [secret] with [secret] refused for /b/k?X-Amz-Credential=[secret]&X-Amz-Signature=[secret]&x=1",
+    );
+
+    expect(providerMessage("<Error><Code>X</Code><Message>one&#10;two\tthree</Message></Error>", [])).toBe(
+      "one two three",
+    );
+    expect(providerMessage("<Error><Code>X</Code><Message>Signature=zz AWSAccessKeyId=yy</Message></Error>", [])).toBe(
+      "Signature=[secret] AWSAccessKeyId=[secret]",
+    );
+    const long = providerMessage(`<Error><Code>X</Code><Message>${"a".repeat(500)}</Message></Error>`, []);
+    expect(long).toHaveLength(200);
+    expect(long?.endsWith("…")).toBe(true);
+    // A secret cut by the length would leak its beginning: the message is scrubbed before it is cut.
+    const secret = "s".repeat(30);
+    const cut = providerMessage(`<Error><Code>X</Code><Message>${"a".repeat(190)}${secret}</Message></Error>`, [
+      secret,
+    ]);
+    expect(cut).toBe(`${"a".repeat(190)}[secret]`);
+    expect(providerMessage("<Error><Code>X</Code></Error>", [])).toBeUndefined();
+    expect(providerMessage("<Error><Code>X</Code><Message>  </Message></Error>", [])).toBeUndefined();
+    expect(providerMessage("not an error", [])).toBeUndefined();
   });
 
   it("tags an object when asked, for lifecycle rules", async () => {

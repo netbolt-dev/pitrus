@@ -304,3 +304,19 @@ segment gained since the upload before:
   restore joins end to end. Each is listed, and becomes stale only once the complete segment replaces it.
 - The format version stays 1: a reader of an earlier version of Pitrus refuses an index part with `from`, as any field
   the format does not define. The interface is updated before its agents (ADR 0058, ADR 0059).
+
+## Amendment of 2026-12-28: the state under a new key every sixty states
+
+The agent no longer writes its state over `<agent>/state`: a provider that keeps versions refused the object past a
+number of versions, and the agent went silent
+([ADR 0061](0061-write-the-agent-s-state-under-a-new-key-every-sixty-states.md)). State number _s_ goes under
+`<agent>/states/<n>`, _n_ being _s_ divided by 60 with ten digits, written over sixty times at most:
+
+```text
+<agent>/states/<n>                                  states 60n to 60n + 59 of the agent, signed
+```
+
+The document and its format version do not change. A reader takes the state of the highest key that verifies, refuses
+a state whose sequence is not one of its key's, and still reads `<agent>/state` when it is there, the higher sequence
+winning; `states` joins the names a database cannot take. "An object is written once" holds for every object but the
+state, which is no object of a chain.

@@ -125,7 +125,7 @@ export class TestAgent {
       lastUpload: written,
     }));
     const state: AgentState = { agent: this.id, sequence: this.#sequence, written, databases };
-    await this.installation.storage.put(stateKey(this.id), writeAgentState(state, this.signingKey));
+    await this.installation.storage.put(stateKey(this.id, this.#sequence), writeAgentState(state, this.signingKey));
     return state;
   }
 }
