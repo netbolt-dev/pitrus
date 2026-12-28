@@ -260,8 +260,8 @@ jobs:
           FILES: ${{ needs.needed.outputs.engine-files }}
         # The files are words of their paths, none for all of them.
         run: |
-          read -r -a files <<< "$FILES"
-          pnpm --filter @pitrus/engine-postgres test:integration --shard="$SHARD" "${files[@]}"
+          read -r -a words <<< "$FILES"
+          pnpm --filter @pitrus/engine-postgres test:integration --shard="$SHARD" "${words[@]}"
 
   workflows-online:
     name: Online audit of the workflows
@@ -470,5 +470,5 @@ jobs:
         env:
           FILES: ${{ matrix.files }}
         run: |
-          read -r -a files <<< "$FILES"
-          pnpm --filter @pitrus/agent test:integration "${files[@]}"
+          read -r -a words <<< "$FILES"
+          pnpm --filter @pitrus/agent test:integration "${words[@]}"
