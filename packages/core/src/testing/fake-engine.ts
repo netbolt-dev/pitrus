@@ -252,7 +252,7 @@ function parsePosition(position: LogPosition): { lineage: string; index: number 
 /**
  * The content of a segment the capture gave, one line per change, the time it was written: readable until the capture
  * is asked for the next segment, as the seam allows, so that a reader that asks for more before storing it fails here
- * as it could with a real engine. Lines join end to end, as the pieces of a segment do (docs/adr/0060).
+ * as it could with a real engine. Lines join end to end, as the pieces of a segment do (docs/adr/0062).
  */
 function segmentContent(times: readonly string[], gone: () => boolean): ReadableStream<Uint8Array> {
   const bytes = new TextEncoder().encode(times.map((time) => `${time}\n`).join(""));

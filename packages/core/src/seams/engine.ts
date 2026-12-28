@@ -578,7 +578,7 @@ export interface Engine {
   capture(database: DatabaseAccess, from?: LogPosition): LogCapture;
 
   /**
-   * The piece of a version of the current segment that follows `from` (docs/adr/0060): from `content`, the whole
+   * The piece of a version of the current segment that follows `from` (docs/adr/0062): from `content`, the whole
    * content of a version the capture gave, which holds the segment from `start`, what it holds after `from`, in the
    * engine's format, such that the content of an earlier version that ends at `from`, followed by the piece, is read by
    * a restore as this version. At the version's end, the piece holds no change. It computes without side effects.

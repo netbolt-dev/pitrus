@@ -389,7 +389,7 @@ export function defineVersionSuite(major: number, image?: SuiteImage): void {
     }
 
     /**
-     * The segments with the last one, the current segment, as an agent uploads it in pieces (docs/adr/0060): its first
+     * The segments with the last one, the current segment, as an agent uploads it in pieces (docs/adr/0062): its first
      * version recorded, then the piece of each later version after the one before it, end to end in one file. A version
      * given again as long as the one before, as on a quiet database, adds a member that holds nothing.
      */

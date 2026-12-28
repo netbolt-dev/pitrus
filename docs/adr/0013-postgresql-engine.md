@@ -544,7 +544,7 @@ what it found changed the copy back (ADR 0029, amendment of 2026-12-23).
 
 ## Amendment of 2026-12-28: pieces of the current segment as gzip members
 
-The agent uploads the current segment in pieces ([ADR 0060](0060-upload-the-current-segment-in-pieces.md)).
+The agent uploads the current segment in pieces ([ADR 0062](0062-upload-the-current-segment-in-pieces.md)).
 `segmentPiece` decompresses the version the capture gave, takes the bytes after the offset of `from` in the segment,
 and compresses them as a gzip member of their own, at the level the capture uses. Members end to end are one gzip
 stream (RFC 1952): the reconstruction's `gzip -dc` reads the file a restore joins from them as it read a whole upload,

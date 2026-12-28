@@ -140,7 +140,7 @@ changed, with no word of the cause.
 
 ## Amendment of 2026-12-28: a file of several objects
 
-A segment uploaded in pieces ([ADR 0060](0060-upload-the-current-segment-in-pieces.md)) is several objects that make
+A segment uploaded in pieces ([ADR 0062](0062-upload-the-current-segment-in-pieces.md)) is several objects that make
 one file of the work volume. In the inputs, the objects of one file follow each other, and each one after the first
 carries `"append": true`; no other object names a file twice. The fetch task checks and decrypts them in their order
 into the file being written, which takes its name only once the last one is verified to its end. A file already under

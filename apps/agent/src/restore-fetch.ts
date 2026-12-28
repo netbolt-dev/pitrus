@@ -3,7 +3,7 @@
 // and the digest its settings carry, and refuses any other content: they list the objects and the engine's files.
 // It checks each object's size before it reads any of it and its digest as it streams, against what the inputs
 // record, and decrypts it with the key of the chain it was encrypted for. The objects of one file, a segment uploaded
-// in pieces (docs/adr/0060), follow each other, those after the first marked `append`, and are decrypted end to end
+// in pieces (docs/adr/0062), follow each other, those after the first marked `append`, and are decrypted end to end
 // into it. A file takes its name only once it is whole and, for an object, verified to its end: a file of the work
 // volume under its name is whole and checked, and one left half-written by a stopped task is never read.
 

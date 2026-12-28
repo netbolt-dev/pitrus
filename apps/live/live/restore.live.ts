@@ -202,7 +202,7 @@ it(
         const [expected = "", total = "", archived = ""] = fromOriginal.split("|");
         const [restored = "", copyArchived = "", copyMode = "", copyCommand = "", settled = ""] = fromCopy.split("|");
         const summary = result.lines.filter((line) => line.startsWith("pitrus-summary\t"));
-        // A segment uploaded in pieces is fetched as one file of several objects (docs/adr/0060).
+        // A segment uploaded in pieces is fetched as one file of several objects (docs/adr/0062).
         const joined = Math.max(
           1,
           ...result.jobLogs.map((line) => Number(/"message":"Fetched".*"objects":(\d+)/u.exec(line)?.[1] ?? 1)),

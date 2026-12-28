@@ -318,7 +318,7 @@ with held log tells how much it holds, and that a capture past a loss gives only
 ## Amendment of 2026-12-28: pieces of the current segment
 
 The agent uploads the current segment in pieces, what it gained since the upload before
-([ADR 0060](0060-upload-the-current-segment-in-pieces.md)), and only the engine can cut its own content:
+([ADR 0062](0062-upload-the-current-segment-in-pieces.md)), and only the engine can cut its own content:
 
 - `segmentPiece(content, start, from)`: from the content of a version of the current segment, which holds the segment
   from `start`, the piece that follows `from`, in the engine's format, such that the content of a version that ends at

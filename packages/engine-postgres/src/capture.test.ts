@@ -192,7 +192,7 @@ afterEach(async () => {
   if (spool !== undefined) await rm(spool, { recursive: true, force: true });
 });
 
-describe("a piece of the current segment (docs/adr/0060)", () => {
+describe("a piece of the current segment (docs/adr/0062)", () => {
   const lineage = postgresLineage(SYSTEM, 1);
   const start = postgresPosition(lineage, 0x3000000n);
   const at = (offset: number) => postgresPosition(lineage, 0x3000000n + BigInt(offset));

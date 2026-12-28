@@ -1,7 +1,8 @@
-# 0060. Upload the current segment in pieces
+# 0062. Upload the current segment in pieces
 
 - Status: accepted
 - Date: 2026-12-28
+- Renumbered: 2026-12-28, merged first as 0060, the number the record of the long tests already held
 
 ## Context
 

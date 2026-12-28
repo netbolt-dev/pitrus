@@ -293,7 +293,7 @@ an agent cannot be named `interface` or `restores`.
 ## Amendment of 2026-12-28: the current segment uploaded in pieces
 
 Each upload of the current segment held the segment from its start, so that a segment cost the square of the time it
-took to fill ([ADR 0060](0060-upload-the-current-segment-in-pieces.md)). An upload may now be a piece, what the
+took to fill ([ADR 0062](0062-upload-the-current-segment-in-pieces.md)). An upload may now be a piece, what the
 segment gained since the upload before:
 
 - An entry `current-segment` may carry `from`, the position its piece starts at. Without it, the upload holds the

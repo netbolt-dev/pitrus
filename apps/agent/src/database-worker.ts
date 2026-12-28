@@ -93,7 +93,7 @@ export interface AgentTiming {
   /** The shortest time between two uploads of the current segment. */
   readonly currentSegmentEvery: number;
   /**
-   * How long the current segment goes in pieces before an upload of it is whole again (docs/adr/0060): the age of the
+   * How long the current segment goes in pieces before an upload of it is whole again (docs/adr/0062): the age of the
    * oldest object a current segment needs stays under the delay of the bucket's rules.
    */
   readonly currentSegmentWholeEvery: number;
@@ -202,7 +202,7 @@ interface Chain {
   awaiting: { readonly entry: IndexEntry; readonly end: LogPosition }[];
   /**
    * The last upload of each current segment the chain lists, or keeps aside, by name: where a piece it takes starts,
-   * and the key it must be encrypted with (docs/adr/0060).
+   * and the key it must be encrypted with (docs/adr/0062).
    */
   readonly tails: Map<string, { readonly end: LogPosition; readonly key: ChainId }>;
   closed: boolean;
@@ -222,7 +222,7 @@ interface Upload {
   readonly number?: number;
   /**
    * The chain whose key encrypts a version of the current segment, chosen when it is queued: a piece takes the key of
-   * the upload it follows (docs/adr/0060).
+   * the upload it follows (docs/adr/0062).
    */
   readonly chain?: ChainId;
   /** For a piece of the current segment, where it starts: the end of the upload queued before it. */
@@ -284,7 +284,7 @@ export class DatabaseWorker {
   readonly #uploadedPartials = new Map<string, LogPosition>();
   /**
    * The last upload of each current segment this run queued, by `nameIn`: where the next piece starts, the chain whose
-   * key it takes, and when the last whole upload was queued (docs/adr/0060).
+   * key it takes, and when the last whole upload was queued (docs/adr/0062).
    */
   readonly #lastQueued = new Map<
     string,
@@ -1177,7 +1177,7 @@ export class DatabaseWorker {
   /**
    * Whether a chain takes a version of the current segment: never one under the key of the chain before it, which the
    * log leaves for the later chain's (docs/adr/0008); a piece, only when the chain lists, or keeps aside, the upload it
-   * follows, under the same key (docs/adr/0060).
+   * follows, under the same key (docs/adr/0062).
    */
   #takes(chain: Chain, entry: CurrentSegmentEntry): boolean {
     if (entry.encryptedWith === chain.log?.header.previousChain) return false;
@@ -1190,7 +1190,7 @@ export class DatabaseWorker {
    * Uploads the current segment if it moved on since its last upload, at most once per interval: a piece, what it
    * gained since the upload this run queued before, under that upload's key, unless it is the first upload of the
    * segment in this run, its last whole upload is `currentSegmentWholeEvery` old, a chain that needs it could not take
-   * a piece, or the log takes another chain's key now (docs/adr/0060).
+   * a piece, or the log takes another chain's key now (docs/adr/0062).
    */
   #uploadPartial(force = false): void {
     const partial = this.#partial;
@@ -1889,7 +1889,7 @@ export class DatabaseWorker {
   /**
    * Lists what a chain kept aside while its full backup ran: the log after the backup's start. A current segment
    * uploaded in pieces is listed whole or not at all: its last whole upload and the pieces after it, when the last of
-   * them ends after the start (docs/adr/0060).
+   * them ends after the start (docs/adr/0062).
    */
   #listAwaiting(chain: Chain, start: LogPosition): void {
     const { engine } = this.#context;
