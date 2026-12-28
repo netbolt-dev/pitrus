@@ -17,6 +17,7 @@
 import { randomBytes } from "node:crypto";
 
 import {
+  AccessDeniedError,
   type AgentId,
   type BackupBounds,
   type BackupKind,
@@ -1538,8 +1539,8 @@ export class DatabaseWorker {
       try {
         await storage.delete(key);
       } catch (error) {
-        const status = (error as { readonly status?: unknown }).status;
-        if (status === 403) {
+        // The storage's refusal of the key's right, not any 403: a clock skewed or a signature refused is not one.
+        if (error instanceof AccessDeniedError) {
           this.#canDelete = false;
           this.#log.warn("The storage key cannot delete: stale uploads are left to the bucket's rules");
           return;

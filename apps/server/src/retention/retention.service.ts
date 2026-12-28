@@ -1,5 +1,6 @@
 import { Inject, Injectable, Logger } from "@nestjs/common";
 import {
+  AccessDeniedError,
   type AgentId,
   agentId,
   type ChainIndex,
@@ -431,7 +432,10 @@ export class RetentionService {
       this.#write("retention_state", { ...state, deletedChains: count });
       if (count > 0) this.#log.log(`Deleted ${String(count)} chains the retention lets go.`);
     } catch (error) {
-      const refused = error instanceof S3StorageError && error.status === 403 && error.code === "AccessDenied";
+      // A deletion refused comes as the port's AccessDeniedError; a look at an object refused, as the adapter's error.
+      const refused =
+        error instanceof AccessDeniedError ||
+        (error instanceof S3StorageError && error.status === 403 && error.code === "AccessDenied");
       this.#write("retention_state", { ...state, deletedChains: count, failure: refused ? "refused" : "storage" });
       this.#log.warn(`The retention stopped (${refused ? "refused" : "storage"}) after ${String(count)} chains.`);
     }

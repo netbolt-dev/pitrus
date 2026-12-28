@@ -1,4 +1,5 @@
 import {
+  AccessDeniedError,
   ageStreamEncryption,
   agentId,
   agentKey,
@@ -611,6 +612,17 @@ describe("the retention, when Pitrus deletes, cut short or changed", () => {
     clock.advance(RETENTION_EVERY);
     await writeAgent([OLD, NEW]);
     failing.failWith = new S3StorageError("the deletion", 403, "AccessDenied", "key");
+    await monitoring().check();
+    expect(retention().status().failure).toBe("refused");
+    // A deletion refused, as the S3 adapter gives it.
+    clock.advance(RETENTION_EVERY);
+    await writeAgent([OLD, NEW]);
+    failing.failWith = new Error("The storage failed.");
+    await monitoring().check();
+    expect(retention().status().failure).toBe("storage");
+    clock.advance(RETENTION_EVERY);
+    await writeAgent([OLD, NEW]);
+    failing.failWith = new AccessDeniedError("The storage refused the deletion: HTTP 403 AccessDenied.");
     await monitoring().check();
     expect(retention().status().failure).toBe("refused");
   });

@@ -3,7 +3,14 @@ import { join } from "node:path";
 
 import { afterEach, describe, expect, it, onTestFailed } from "vitest";
 
-import { type AgentState, chainPrefix, type IndexedSegment, lineage, type ListedObject } from "@pitrus/core";
+import {
+  AccessDeniedError,
+  type AgentState,
+  chainPrefix,
+  type IndexedSegment,
+  lineage,
+  type ListedObject,
+} from "@pitrus/core";
 import type { FakeEngineOptions } from "@pitrus/core/testing";
 
 import {
@@ -843,6 +850,23 @@ describe("the agent", { timeout: 20_000 }, () => {
       const report = await test.verify();
       return report.unlisted.length === 0 && (await test.chains())[0]?.segments.some((segment) => segment.complete);
     }, "no unlisted object left");
+  });
+
+  it("leaves the stale uploads to the bucket's rules once the storage refuses the key the deletion", async () => {
+    const test = await setUp();
+    // As the S3 adapter refuses it: AccessDeniedError, which carries no status.
+    test.storage.refusedDeletes = () =>
+      new AccessDeniedError("The storage refused the deletion: HTTP 403 AccessDenied.");
+    test.start();
+    await backedUp(test);
+    for (let i = 0; i < 6; i++) await test.write(1, 45);
+    await test.write(8);
+    await eventually(
+      () => Promise.resolve(test.lines.some((line) => line.includes("cannot delete: stale uploads are left"))),
+      "the refusal of the deletion seen",
+    );
+    expect(test.storage.deletions.filter((key) => !key.includes("/state"))).toHaveLength(1);
+    expect(test.lines.filter((line) => line.includes("A stale upload could not be deleted"))).toEqual([]);
   });
 
   it("keeps a closed chain in its state until the retention deletes it", async () => {
