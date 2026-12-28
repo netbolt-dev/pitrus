@@ -3,7 +3,14 @@ import { join } from "node:path";
 
 import { afterEach, describe, expect, it, onTestFailed } from "vitest";
 
-import { type AgentState, chainPrefix, lineage, stateKey, readAgentState, readObjectBytes } from "@pitrus/core";
+import {
+  AccessDeniedError,
+  type AgentState,
+  chainPrefix,
+  type IndexedSegment,
+  lineage,
+  type ListedObject,
+} from "@pitrus/core";
 import type { FakeEngineOptions } from "@pitrus/core/testing";
 
 import {
@@ -61,14 +68,42 @@ async function restorable(test: Installation, change: Date, ranges?: number, tim
 
 /** The agent's state as stored in the bucket. */
 async function agentState(test: Installation): Promise<AgentState | undefined> {
-  const bytes = await readObjectBytes(test.storage, stateKey(test.agent), 1 << 20);
-  return bytes === undefined ? undefined : readAgentState(bytes, test.signingKey.verifyingKey, test.agent);
+  return test.state();
 }
 
 /** Waits until a number of chains have their full backup: changes before it are not restorable. */
 /** The end of the restore window, or 0 when there is none. */
 async function windowEnd(test: Installation): Promise<number> {
   return (await test.window()).ranges.at(-1)?.end.getTime() ?? 0;
+}
+
+/** The objects a segment is made of, in order. */
+function segmentObjectsOf(segment: IndexedSegment): readonly ListedObject[] {
+  return [...(segment.pieces ?? []), segment.object];
+}
+
+/** The number of an upload of the current segment, from its key. */
+function uploadOf(key: string): number {
+  return Number(key.slice(key.lastIndexOf(".current-") + ".current-".length));
+}
+
+/** The index of a position of the fake engine: its last twelve digits. */
+function indexOf(position: string): number {
+  return Number(position.slice(-12));
+}
+
+/**
+ * Whether a segment's objects, joined, give one line per change from its start to its end, each change once and in
+ * order: what the fake engine gives as the segment's content (docs/adr/0060).
+ */
+async function joinsAsWritten(test: Installation, segment: IndexedSegment): Promise<boolean> {
+  const text = await test.segmentContent(segment);
+  const lines = text.endsWith("\n") ? text.slice(0, -1).split("\n") : [text];
+  const times = lines.map((line) => new Date(line).getTime());
+  return (
+    lines.length === indexOf(segment.end) - indexOf(segment.start) &&
+    times.every((time, index) => !Number.isNaN(time) && (index === 0 || time >= (times[index - 1] ?? 0)))
+  );
 }
 
 /** Whether each version of a segment the chains listed ends no earlier than the one before. */
@@ -137,8 +172,7 @@ describe("the agent", { timeout: 20_000 }, () => {
     expect(chains[0]?.backups).toHaveLength(1);
     expect(chains[0]?.databaseName).toBe("Shop");
     const state = await eventually(async () => {
-      const bytes = await readObjectBytes(test.storage, stateKey(test.agent), 1 << 20);
-      const read = bytes === undefined ? undefined : readAgentState(bytes, test.signingKey.verifyingKey, test.agent);
+      const read = await test.state();
       return read !== undefined && read.databases[0]?.chains.length === 1 ? read : undefined;
     }, "a state that counts the chain");
     expect(state.databases[0]?.database).toBe("db-1");
@@ -235,6 +269,107 @@ describe("the agent", { timeout: 20_000 }, () => {
     await restorable(test, await test.write(9));
     expect(test.lines.some((line) => line.includes("Refused a version of a segment shorter"))).toBe(true);
     expect(await versionsGrow(test)).toBe(true);
+    expect((await test.verify()).issues).toEqual([]);
+  });
+
+  it("uploads the current segment in pieces, which joined give the segment as the database wrote it", async () => {
+    const test = await setUp({ changesPerSegment: 400 });
+    test.start();
+    await backedUp(test);
+    // A change at a time, each uploaded on its own however slow the machine, until the segment is in pieces.
+    const current = await eventually(
+      async () => {
+        await test.write(1, 45);
+        const segment = (await test.chains())[0]?.segments.find((item) => !item.complete);
+        return (segment?.pieces?.length ?? 0) >= 2 ? segment : undefined;
+      },
+      "a current segment listed in pieces",
+      15_000,
+    );
+    expect(await joinsAsWritten(test, current)).toBe(true);
+    // Each piece holds only what the segment gained since the upload before it: joined, nothing comes twice.
+    const { pieces: _pieces, ...last } = current;
+    const lines = (await test.segmentContent(last)).split("\n").length - 1;
+    expect(lines).toBeGreaterThanOrEqual(0);
+    expect(lines).toBeLessThan(indexOf(current.end) - indexOf(current.start));
+    await restorable(test, await test.write(1));
+    expect((await test.verify()).issues).toEqual([]);
+  });
+
+  it("uploads the current segment whole again after a restart, and once its whole upload is old", async () => {
+    const test = await setUp({ changesPerSegment: 400 });
+    test.start(undefined, { currentSegmentWholeEvery: 300 });
+    await backedUp(test);
+    const before = await eventually(
+      async () => {
+        await test.write(1, 45);
+        const segment = (await test.chains())[0]?.segments.find((item) => !item.complete);
+        return segment?.pieces === undefined ? undefined : segment;
+      },
+      "a current segment listed in pieces",
+      15_000,
+    );
+    await test.stop();
+    test.start(undefined, { currentSegmentWholeEvery: 300 });
+    // The uploads of this run, each with the whole upload its group starts from.
+    const bases = async (): Promise<{ bases: Set<number>; pieces: boolean }> => {
+      const chain = (await test.chains())[0];
+      const versions = chain === undefined ? [] : ((await test.history(chain)).get(before.name) ?? []);
+      const ofRun = versions.filter((version) => (version.upload ?? 0) > (before.upload ?? 0));
+      return {
+        bases: new Set(ofRun.map((version) => uploadOf((version.pieces?.[0] ?? version.object).key))),
+        pieces: ofRun.some((version) => version.pieces !== undefined),
+      };
+    };
+    // Whole at its first upload of the run, whole again once that one is old, and in pieces between.
+    const run = await eventually(
+      async () => {
+        await test.write(1, 45);
+        const found = await bases();
+        return found.bases.size >= 2 && found.pieces ? found : undefined;
+      },
+      "two whole uploads of the run and pieces",
+      15_000,
+    );
+    // No piece of this run follows an upload of the run before.
+    expect([...run.bases].every((base) => base > (before.upload ?? 0))).toBe(true);
+    const current = (await test.chains())[0]?.segments.find((item) => !item.complete);
+    if (current === undefined) throw new Error("No current segment.");
+    expect(await joinsAsWritten(test, current)).toBe(true);
+    expect(await versionsGrow(test)).toBe(true);
+  });
+
+  it("gives a new chain the current segment whole under its key, then in pieces, both chains restoring", async () => {
+    const test = await setUp({ changesPerSegment: 400 });
+    test.start(test.settings({ schedule: { fullEvery: "10m" } }));
+    await backedUp(test);
+    for (let i = 0; i < 3; i++) await test.write(1, 45);
+    test.clockAhead = 10 * 60_000;
+    await test.write(1, 45);
+    await backedUp(test, 2);
+    const found = await eventually(
+      async () => {
+        await test.write(1, 45);
+        const chains = await test.chains();
+        const segment = chains[1]?.segments.find((item) => !item.complete);
+        return segment?.pieces === undefined ? undefined : { chains, segment };
+      },
+      "the new chain listing the current segment in pieces",
+      15_000,
+    );
+    const newer = found.chains[1];
+    const current = found.segment;
+    if (newer === undefined) throw new Error("No new chain.");
+    // The log takes the new chain's key, whole first, then in pieces under the same key.
+    expect(segmentObjectsOf(current).every((object) => object.encryptedWith === newer.chain)).toBe(true);
+    expect(await joinsAsWritten(test, current)).toBe(true);
+    // The older chain, until it closes, lists the same uploads: once each has written its next part.
+    await eventually(async () => {
+      const [older, later] = await test.chains();
+      const same = (index: typeof older) => index?.segments.find((item) => item.name === current.name)?.object.key;
+      return older?.closed === true || (same(older) !== undefined && same(older) === same(later));
+    }, "the older chain listing the same upload as the new one");
+    await restorable(test, await test.write(1));
     expect((await test.verify()).issues).toEqual([]);
   });
 
@@ -717,6 +852,23 @@ describe("the agent", { timeout: 20_000 }, () => {
     }, "no unlisted object left");
   });
 
+  it("leaves the stale uploads to the bucket's rules once the storage refuses the key the deletion", async () => {
+    const test = await setUp();
+    // As the S3 adapter refuses it: AccessDeniedError, which carries no status.
+    test.storage.refusedDeletes = () =>
+      new AccessDeniedError("The storage refused the deletion: HTTP 403 AccessDenied.");
+    test.start();
+    await backedUp(test);
+    for (let i = 0; i < 6; i++) await test.write(1, 45);
+    await test.write(8);
+    await eventually(
+      () => Promise.resolve(test.lines.some((line) => line.includes("cannot delete: stale uploads are left"))),
+      "the refusal of the deletion seen",
+    );
+    expect(test.storage.deletions.filter((key) => !key.includes("/state"))).toHaveLength(1);
+    expect(test.lines.filter((line) => line.includes("A stale upload could not be deleted"))).toEqual([]);
+  });
+
   it("keeps a closed chain in its state until the retention deletes it", async () => {
     const test = await setUp();
     test.start();
@@ -728,10 +880,8 @@ describe("the agent", { timeout: 20_000 }, () => {
     const closed = (await test.chains()).find((chain) => chain.closed);
     if (closed === undefined) throw new Error("No closed chain.");
     const stateChains = async (): Promise<string[]> => {
-      const bytes = await readObjectBytes(test.storage, stateKey(test.agent), 1 << 20);
-      if (bytes === undefined) return [];
-      const state = readAgentState(bytes, test.signingKey.verifyingKey, test.agent);
-      return state.databases.flatMap((database) => database.chains.map((chain) => chain.chain));
+      const state = await test.state();
+      return (state?.databases ?? []).flatMap((database) => database.chains.map((chain) => chain.chain));
     };
     await eventually(async () => (await stateChains()).includes(closed.chain), "the closed chain in the state");
     const prefix = chainPrefix(closed.agent, closed.database, closed.chain);

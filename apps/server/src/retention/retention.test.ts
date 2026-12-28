@@ -1,4 +1,5 @@
 import {
+  AccessDeniedError,
   ageStreamEncryption,
   agentId,
   agentKey,
@@ -19,6 +20,8 @@ import {
   sealedKeyKey,
   segmentKey,
   SigningKey,
+  firstLayoutStateKey,
+  isStateKey,
   stateKey,
   type StorageInspection,
   timeRange,
@@ -190,6 +193,13 @@ async function writeChain(options: {
   return keys;
 }
 
+/** Deletes every state of the agent, as the storage seen without them. */
+async function deleteStates(): Promise<void> {
+  const keys: string[] = [];
+  for await (const key of storage.current.list(firstLayoutStateKey(AGENT))) keys.push(key);
+  for (const key of keys.filter((one) => isStateKey(AGENT, one))) await storage.current.delete(key);
+}
+
 /** Writes the agent, certified, and its state naming the chains given. */
 async function writeAgent(chains: readonly ChainId[]): Promise<void> {
   await storage.current.put(
@@ -199,12 +209,13 @@ async function writeAgent(chains: readonly ChainId[]): Promise<void> {
       deriveCertificationKey(master.privateKey),
     ),
   );
+  const sequence = Math.floor(clock.now().getTime() / 1000);
   await storage.current.put(
-    stateKey(AGENT),
+    stateKey(AGENT, sequence),
     writeAgentState(
       {
         agent: AGENT,
-        sequence: Math.floor(clock.now().getTime() / 1000),
+        sequence,
         written: before(1),
         databases: [
           {
@@ -512,7 +523,7 @@ describe("the retention, when Pitrus deletes, cut short or changed", () => {
     // The run falls due at a round that cannot read the agent, which shows none of its chains: the record stays,
     // nothing goes.
     clock.advance(RETENTION_GRACE + RETENTION_EVERY);
-    await storage.current.delete(stateKey(AGENT));
+    await deleteStates();
     await storage.current.delete(agentKey(AGENT));
     await monitoring().check();
     expect(retention().status().failure).toBeUndefined();
@@ -579,7 +590,7 @@ describe("the retention, when Pitrus deletes, cut short or changed", () => {
     await monitoring().check();
     expect(deletedChains()).toEqual([`${AGENT}/${DATABASE}/${OLD}`]);
     clock.advance(60_000);
-    await storage.current.delete(stateKey(AGENT));
+    await deleteStates();
     await monitoring().check();
     clock.advance(60_000);
     await writeAgent([OLD, NEW]);
@@ -601,6 +612,17 @@ describe("the retention, when Pitrus deletes, cut short or changed", () => {
     clock.advance(RETENTION_EVERY);
     await writeAgent([OLD, NEW]);
     failing.failWith = new S3StorageError("the deletion", 403, "AccessDenied", "key");
+    await monitoring().check();
+    expect(retention().status().failure).toBe("refused");
+    // A deletion refused, as the S3 adapter gives it.
+    clock.advance(RETENTION_EVERY);
+    await writeAgent([OLD, NEW]);
+    failing.failWith = new Error("The storage failed.");
+    await monitoring().check();
+    expect(retention().status().failure).toBe("storage");
+    clock.advance(RETENTION_EVERY);
+    await writeAgent([OLD, NEW]);
+    failing.failWith = new AccessDeniedError("The storage refused the deletion: HTTP 403 AccessDenied.");
     await monitoring().check();
     expect(retention().status().failure).toBe("refused");
   });

@@ -152,9 +152,13 @@ async function run(id: string, acknowledged = false): Promise<ProcedureView> {
 }
 
 /** The agent writes its signed state, as it does once it runs. */
+let stateSequence = 0;
+
 async function agentWrites(agent: string, key: SigningKey, databases: DatabaseState[]): Promise<void> {
-  const state = { agent: agentId(agent), sequence: Date.now(), written: clock.now(), databases };
-  await storage.put(stateKey(agentId(agent)), writeAgentState(state, key));
+  // Each state after the one before, as the agent numbers them.
+  stateSequence += 1;
+  const state = { agent: agentId(agent), sequence: stateSequence, written: clock.now(), databases };
+  await storage.put(stateKey(agentId(agent), stateSequence), writeAgentState(state, key));
 }
 
 /**

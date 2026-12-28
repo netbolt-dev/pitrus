@@ -8,6 +8,7 @@ const PLACES: Readonly<Record<string, MessageKey>> = {
   basis: "retention.placeBasis",
   segment: "retention.placeSegment",
   "current-segment": "retention.placeCurrentSegment",
+  state: "retention.placeState",
 };
 
 /** A sentence for a problem of the bucket's rules: its key and its values, the places given through `t`. */

@@ -171,7 +171,10 @@ with **Nothing is deleted**):
 - **Lifecycle rules of the bucket** (recommended): give Pitrus keys that can only write. A stolen key then cannot
   delete a backup, but it can write over one: the bucket keeps the earlier version seven days under the rules Pitrus
   gives, longer with object lock. Pitrus shows the lifecycle rules to set in the bucket, in the format of
-  `put-bucket-lifecycle-configuration`, and the access policy of the key; it cannot set them itself.
+  `put-bucket-lifecycle-configuration`, and the access policy of the key; it cannot set them itself. One of them,
+  `pitrus-state`, expires the states of the agents that later ones replaced: if you set the rules with an earlier
+  version of Pitrus, add it, since **What the rules of the bucket break** lists the agents' states among the places
+  kept for ever until it is there.
 - **Pitrus deletes them**: Pitrus needs a key that can delete, and whoever steals it can erase the history. Every page
   warns of it.
 - **Nothing is deleted**: the bucket grows without end.

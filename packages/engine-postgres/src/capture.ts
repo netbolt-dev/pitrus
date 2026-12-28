@@ -303,6 +303,25 @@ function bytesStream(bytes: Uint8Array): ReadableStream<Uint8Array> {
 }
 
 /**
+ * The piece of a version of the current segment after `from` (docs/adr/0060): the bytes of the segment after the
+ * offset of `from`, compressed as a gzip member of their own, at the level of the versions. Members end to end are one
+ * gzip stream (RFC 1952), which the reconstruction's `gzip -dc` reads whole, GNU gzip and BusyBox alike.
+ */
+export async function segmentPiece(content: Uint8Array, start: LogPosition, from: LogPosition): Promise<Uint8Array> {
+  const first = parsePosition(start);
+  const cut = parsePosition(from);
+  if (first.systemIdentifier !== cut.systemIdentifier || first.timeline !== cut.timeline || cut.lsn < first.lsn) {
+    throw new Error("A piece starts inside the segment, at or after its start.");
+  }
+  const bytes = await gunzipAsync(content);
+  const offset = cut.lsn - first.lsn;
+  if (offset > BigInt(bytes.length)) {
+    throw new Error("A piece starts inside the segment, at or before the end of the version.");
+  }
+  return new Uint8Array(await gzipAsync(bytes.subarray(Number(offset)), { level: 1 }));
+}
+
+/**
  * Reads what has arrived of a segment being written: its gzip stream is cut anywhere, so it is inflated up to where
  * it stops, as far as a flush of pg_receivewal made it readable.
  */

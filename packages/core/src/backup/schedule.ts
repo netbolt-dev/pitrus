@@ -3,7 +3,7 @@
 // database now, and the current time, which the caller gives. The engine says whether it takes incremental backups at
 // the database's version; the core names no engine.
 
-import type { ChainIndex, IndexedBackup } from "../repository/chain-index.js";
+import { type ChainIndex, type IndexedBackup, segmentObjects } from "../repository/chain-index.js";
 import type { BackupKind, Lineage } from "../seams/engine.js";
 import { type ChainReadingOptions, logRuns, UsableChains } from "./log.js";
 
@@ -91,7 +91,7 @@ export function logSince(chain: ChainIndex, backup: IndexedBackup, options: Chai
   let bytes = 0;
   for (const segment of chain.segments) {
     if (options.engine.compare(segment.end, backup.start) > 0) {
-      bytes += segment.object.size;
+      for (const object of segmentObjects(segment)) bytes += object.size;
     }
   }
   return bytes;

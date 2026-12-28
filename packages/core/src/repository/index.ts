@@ -1,7 +1,9 @@
 export {
   type AgentState,
+  type AgentStateReading,
   type ChainState,
   type DatabaseState,
+  findAgentState,
   readAgentState,
   writeAgentState,
 } from "./agent-state.js";
@@ -24,6 +26,7 @@ export {
   type ObjectRecord,
   readChainIndex,
   type SegmentEntry,
+  segmentObjects,
   type StoredIndexPart,
   type UploadedObject,
   type WrittenIndexPart,
@@ -54,14 +57,18 @@ export {
   type DatabaseId,
   databasePrefix,
   escapeKeyPart,
+  firstLayoutStateKey,
   indexPartKey,
   indexPrefix,
+  isStateKey,
   logPrefix,
   restoreInputsKey,
   RESTORES_FOLDER,
   sealedKeyKey,
   segmentKey,
   stateKey,
+  STATES_PER_KEY,
+  statesPrefix,
   STORAGE_TRIAL_KEY,
 } from "./layout.js";
 export { AccessDeniedError, type ObjectStorage, readObjectBytes, type StoredObject } from "./object-storage.js";

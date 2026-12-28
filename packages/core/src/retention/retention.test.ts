@@ -162,6 +162,20 @@ describe("chainsToDelete", () => {
     ]);
     expect(keys.filter((key) => key.includes("/index/"))).toHaveLength(shared.parts);
   });
+
+  it("deletes every object of a current segment uploaded in pieces", () => {
+    const pieces = chainAt("b", 100, 200, { previous: "a" })
+      .segment(2000, 2007, 200, 201, { upload: 4, pieces: 2, changes: [200, 201] })
+      .close()
+      .build();
+    const [, deletion] = chainsToDelete([a, pieces, c, d], minutes(100), options);
+    const current = pieces.segments.at(-1);
+    expect(deletion?.chain).toBe("b");
+    for (const key of [...(current?.pieces ?? []).map((object) => object.key), current?.object.key]) {
+      expect(deletion?.keys).toContain(key);
+    }
+    expect(current?.pieces).toHaveLength(2);
+  });
 });
 
 describe("retentionDeletions", () => {

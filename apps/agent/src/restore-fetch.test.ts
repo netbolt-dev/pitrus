@@ -156,6 +156,51 @@ describe("restore-fetch", () => {
     expect(await readFile(join(workPath, "segment-1"), "utf8")).toBe("log of chain b");
   });
 
+  it("decrypts the objects of a segment uploaded in pieces end to end into one file (docs/adr/0060)", async () => {
+    const { storage, objects, workPath, environment, run } = await setUp();
+    const whole = await stored(storage, "chain-b", second, "segment-2", "first line\n");
+    const pieces = [
+      { ...(await stored(storage, "chain-b", second, "segment-2-a", "second line\n")), file: "segment-2" },
+      { ...(await stored(storage, "chain-b", second, "segment-2-b", "")), file: "segment-2" },
+      { ...(await stored(storage, "chain-b", second, "segment-2-c", "third line\n")), file: "segment-2" },
+    ].map((object) => ({ ...object, append: true as const }));
+    const variables = await inputsOf(storage, [...objects, whole, ...pieces], [], "restores/p7/inputs");
+    expect(await run({ ...environment, ...variables })).toBe(0);
+    expect(await readFile(join(workPath, "segment-2"), "utf8")).toBe("first line\nsecond line\nthird line\n");
+
+    // Interrupted in the middle of the file: nothing under its name, and every object of it fetched again.
+    await rm(join(workPath, "segment-2"));
+    const last = pieces.at(-1);
+    if (last === undefined) throw new Error("No piece.");
+    const kept = await bytesOf((await storage.get(last.key))?.content ?? streamOf(new Uint8Array()));
+    await storage.delete(last.key);
+    expect(await run({ ...environment, ...variables })).toBe(1);
+    expect(await readdir(workPath)).not.toContain("segment-2");
+    expect(await readdir(workPath)).not.toContain("segment-2.partial");
+    await storage.put(last.key, kept);
+    storage.reads.clear();
+    expect(await run({ ...environment, ...variables })).toBe(0);
+    expect([...storage.reads.keys()].filter((key) => key.includes("segment-2"))).toHaveLength(4);
+    expect(await readFile(join(workPath, "segment-2"), "utf8")).toBe("first line\nsecond line\nthird line\n");
+  });
+
+  it("refuses an object that follows no object of its file, or names a file twice apart", async () => {
+    const { storage, objects, environment, lines, run } = await setUp();
+    const [backup, segment] = objects;
+    if (backup === undefined || segment === undefined) throw new Error("No object.");
+    const cases: [string, readonly FetchedObject[]][] = [
+      ["append follows no object of the same file", [{ ...segment, append: true }]],
+      ["append follows no object of the same file", [backup, { ...segment, append: true }]],
+      ["names the file of another object", [segment, backup, { ...segment, key: "other" }]],
+    ];
+    for (const [index, [problem, given]] of cases.entries()) {
+      lines.length = 0;
+      const variables = await inputsOf(storage, given, [], `restores/q${String(index)}/inputs`);
+      expect(await run({ ...environment, ...variables })).toBe(2);
+      expect(lines.join("\n")).toContain(problem);
+    }
+  });
+
   it("fails on an object modified in the bucket, and leaves no file of it", async () => {
     const { storage, objects, workPath, lines, run } = await setUp();
     const altered = objects[1];

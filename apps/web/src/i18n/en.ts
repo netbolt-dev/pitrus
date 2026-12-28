@@ -2413,6 +2413,7 @@ export const en = {
     placeBasis: "bases",
     placeSegment: "segments",
     placeCurrentSegment: "current segments",
+    placeState: "agents' states",
     rulesTitle: "Lifecycle rules to set in the bucket",
     rulesHint:
       "In the format of put-bucket-lifecycle-configuration, which most S3-compatible storages take. Pitrus cannot set them itself: its keys only write. The last rule abandons the uploads in parts left incomplete, which a key that cannot delete cannot abandon.",

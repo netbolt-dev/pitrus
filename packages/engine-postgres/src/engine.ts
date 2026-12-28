@@ -28,7 +28,7 @@ import type {
 
 import { takeBackup } from "./backup.js";
 import { copyBackCheckTask, copyBackMarksClearedTasks, copyBackTasks, readCopyBackCheck } from "./copy-back.js";
-import { DEFAULT_COMMIT_MARGIN_MS, spoolFolder, startCapture } from "./capture.js";
+import { DEFAULT_COMMIT_MARGIN_MS, segmentPiece, spoolFolder, startCapture } from "./capture.js";
 import { libpqEnvironment } from "./connection.js";
 import { comparePositions, positionsContinue } from "./positions.js";
 import {
@@ -234,6 +234,10 @@ export class PostgresEngine implements Engine {
       refreshIntervalMs: this.#refreshIntervalMs,
       commitMarginMs: this.#commitMarginMs,
     });
+  }
+
+  segmentPiece(content: Uint8Array, start: LogPosition, from: LogPosition): Promise<Uint8Array> {
+    return segmentPiece(content, start, from);
   }
 
   backup(database: DatabaseAccess, kind: BackupKind, previous?: BackupBounds): Backup {

@@ -2,9 +2,10 @@
 // (docs/adr/0021). It first reads the restore's inputs from the repository (docs/adr/0040), checked against the size
 // and the digest its settings carry, and refuses any other content: they list the objects and the engine's files.
 // It checks each object's size before it reads any of it and its digest as it streams, against what the inputs
-// record, and decrypts it with the key of the chain it was encrypted for. A file takes its name only once it is whole
-// and, for an object, verified to its end: a file of the work volume under its name is whole and checked, and one
-// left half-written by a stopped task is never read.
+// record, and decrypts it with the key of the chain it was encrypted for. The objects of one file, a segment uploaded
+// in pieces (docs/adr/0060), follow each other, those after the first marked `append`, and are decrypted end to end
+// into it. A file takes its name only once it is whole and, for an object, verified to its end: a file of the work
+// volume under its name is whole and checked, and one left half-written by a stopped task is never read.
 
 import { createWriteStream } from "node:fs";
 import { mkdir, rename, rm, stat, writeFile } from "node:fs/promises";
@@ -90,10 +91,14 @@ function readObjects(value: unknown, problems: string[]): FetchedObject[] {
       problems.push(`${where} is not an object.`);
       return;
     }
-    const { file, key, size, digest, encryptedWith } = item;
+    const { file, append, key, size, digest, encryptedWith } = item;
     if (typeof file !== "string" || !FILE_NAME.test(file)) {
       problems.push(`${where}.file is not a file name of the work volume.`);
-    } else if (objects.some((other) => other.file === file)) {
+    } else if (append !== undefined && append !== true) {
+      problems.push(`${where}.append is true, or absent.`);
+    } else if (append === true && objects.at(-1)?.file !== file) {
+      problems.push(`${where}.append follows no object of the same file.`);
+    } else if (append === undefined && objects.some((other) => other.file === file)) {
       problems.push(`${where}.file names the file of another object.`);
     }
     if (typeof key !== "string" || key === "") problems.push(`${where}.key is missing.`);
@@ -272,28 +277,48 @@ async function exists(path: string): Promise<boolean> {
   }
 }
 
-/** Downloads, checks and decrypts one object into its file, unless an earlier run already did. */
-async function fetchObject(
+/** The objects of the inputs by file, in order: one, or the objects of a segment uploaded in pieces. */
+function byFile(objects: readonly FetchedObject[]): FetchedObject[][] {
+  const files: FetchedObject[][] = [];
+  for (const object of objects) {
+    const last = files.at(-1);
+    if (object.append === true && last !== undefined) last.push(object);
+    else files.push([object]);
+  }
+  return files;
+}
+
+/**
+ * Downloads, checks and decrypts the objects of one file into it, end to end, unless an earlier run already did. The
+ * file takes its name once the last object is verified to its end.
+ */
+async function fetchFile(
   storage: ObjectStorage,
   encryption: StreamEncryption,
   settings: FetchSettings,
-  object: FetchedObject,
+  objects: readonly FetchedObject[],
 ): Promise<"fetched" | "already-there"> {
-  const path = join(settings.workPath, object.file);
+  const name = objects[0]?.file;
+  if (name === undefined) throw new Error("A file has no object.");
+  const path = join(settings.workPath, name);
   if (await exists(path)) return "already-there";
   const partial = `${path}${PARTIAL}`;
   await rm(partial, { force: true });
-  const key = settings.keys.get(object.encryptedWith);
-  if (key === undefined) throw new Error("A chain key is missing.");
-  const plaintext = await decryptVerifiedObject(
-    storage,
-    encryption,
-    { key: object.key, size: object.size, digest: parseDigest(object.digest) },
-    [key],
-  );
   try {
-    const file = Writable.toWeb(createWriteStream(partial, { flags: "wx", mode: 0o600 })) as WritableStream<Uint8Array>;
-    await plaintext.pipeTo(file);
+    for (const [position, object] of objects.entries()) {
+      const key = settings.keys.get(object.encryptedWith);
+      if (key === undefined) throw new Error("A chain key is missing.");
+      const plaintext = await decryptVerifiedObject(
+        storage,
+        encryption,
+        { key: object.key, size: object.size, digest: parseDigest(object.digest) },
+        [key],
+      );
+      const file = Writable.toWeb(
+        createWriteStream(partial, { flags: position === 0 ? "wx" : "a", mode: 0o600 }),
+      ) as WritableStream<Uint8Array>;
+      await plaintext.pipeTo(file);
+    }
   } catch (error) {
     await rm(partial, { force: true });
     throw error;
@@ -365,17 +390,21 @@ export async function restoreFetch(environment: Environment, options: FetchOptio
     return 1;
   }
   let bytes = 0;
-  for (const object of inputs.objects) {
+  for (const objects of byFile(inputs.objects)) {
+    const file = objects[0]?.file;
     try {
-      const outcome = await fetchObject(storage, encryption, settings, object);
-      if (outcome === "fetched") bytes += object.size;
-      log.info(outcome === "fetched" ? "Fetched" : "Already fetched", { file: object.file });
+      const outcome = await fetchFile(storage, encryption, settings, objects);
+      if (outcome === "fetched") bytes += objects.reduce((sum, object) => sum + object.size, 0);
+      log.info(outcome === "fetched" ? "Fetched" : "Already fetched", {
+        file,
+        ...(objects.length > 1 ? { objects: objects.length } : {}),
+      });
     } catch (error) {
       // A repository error names the object's key and what failed in it: neither is secret.
       const fields =
         error instanceof RepositoryError
-          ? { file: object.file, problem: error.kind, error: errorText(error) }
-          : { file: object.file, error: errorText(error) };
+          ? { file, problem: error.kind, error: errorText(error) }
+          : { file, error: errorText(error) };
       log.error("An object of the restore could not be fetched, or did not verify", fields);
       return 1;
     }

@@ -2464,6 +2464,7 @@ export const fr: Messages = {
     placeBasis: "bases",
     placeSegment: "segments",
     placeCurrentSegment: "segments en cours",
+    placeState: "états des agents",
     rulesTitle: "Règles d'expiration à poser dans le bucket",
     rulesHint:
       "Au format de put-bucket-lifecycle-configuration, que la plupart des stockages compatibles S3 acceptent. Pitrus ne peut pas les poser lui-même : ses clés ne font qu'écrire. La dernière règle abandonne les envois en plusieurs parties restés inachevés, qu'une clé qui ne peut pas supprimer ne peut pas abandonner.",

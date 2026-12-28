@@ -106,13 +106,17 @@ export interface SegmentEntry extends UploadedObject {
 }
 
 /**
- * An upload of the current segment, which replaces the previous upload of the same segment in the index; a complete
- * segment of the same name replaces them all. Numbered by the agent, in increasing order.
+ * An upload of the current segment, numbered by the agent in increasing order. Whole, it holds the segment from its
+ * start and replaces the uploads of the same segment listed before it. A piece (`from`) holds only what follows the
+ * upload listed before it, which ends at `from`, under the same key (docs/adr/0060). A complete segment of the same
+ * name replaces them all.
  */
 export interface CurrentSegmentEntry extends UploadedObject {
   readonly place: "current-segment";
   readonly name: string;
   readonly upload: number;
+  /** Where the piece starts, for a piece: the end of the upload listed before it. */
+  readonly from?: LogPosition;
   readonly start: LogPosition;
   readonly end: LogPosition;
   readonly received: TimeRange;
@@ -159,7 +163,21 @@ export interface IndexedSegment {
   readonly complete: boolean;
   /** The number of the upload, for the current segment. */
   readonly upload?: number;
+  /**
+   * For a current segment uploaded in pieces, the uploads before `object`, oldest first: its last whole upload, then
+   * the pieces after it. The segment is these objects end to end, then `object` (docs/adr/0060).
+   */
+  readonly pieces?: readonly ListedObject[];
+  /** The segment's object, or for one uploaded in pieces its last piece. */
   readonly object: ListedObject;
+}
+
+/** The objects a segment is made of, in order: one, or the uploads of a current segment uploaded in pieces. */
+export function segmentObjects<T extends ObjectRecord>(segment: {
+  readonly pieces?: readonly T[];
+  readonly object: T;
+}): readonly T[] {
+  return segment.pieces === undefined ? [segment.object] : [...segment.pieces, segment.object];
 }
 
 /** The index of a chain, once its parts are verified and read in order. */
@@ -189,7 +207,7 @@ export function listedObjects(index: ChainIndex): readonly (ObjectRecord | Liste
     ...index.backups.flatMap((backup) =>
       backup.basis === undefined ? [backup.object] : [backup.object, backup.basis],
     ),
-    ...index.segments.map((segment) => segment.object),
+    ...index.segments.flatMap(segmentObjects),
   ];
 }
 
@@ -403,6 +421,19 @@ class IndexFold {
         }
         this.#laterKey(entry, fail);
         checkChangeTimes(entry, fail);
+        let pieces: readonly ListedObject[] | undefined;
+        if (entry.from !== undefined) {
+          if (listed === undefined) {
+            fail("lists a piece of the current segment that follows no upload of it");
+          }
+          if (entry.from !== listed.end || entry.start !== listed.start) {
+            fail("lists a piece of the current segment that does not start where the upload before it ends");
+          }
+          if (entry.encryptedWith !== listed.object.encryptedWith) {
+            fail("lists a piece of the current segment encrypted with another key than the upload before it");
+          }
+          pieces = [...(listed.pieces ?? []), listed.object];
+        }
         this.#setSegment({
           name: entry.name,
           start: entry.start,
@@ -411,6 +442,7 @@ class IndexFold {
           ...(entry.changes === undefined ? {} : { changes: entry.changes }),
           complete: false,
           upload: entry.upload,
+          ...(pieces === undefined ? {} : { pieces }),
           object: this.#listed(
             entry,
             currentSegmentKey(agent, database, this.header.lineage, entry.name, entry.encryptedWith, entry.upload),
@@ -468,6 +500,7 @@ function writeEntry(entry: IndexEntry): Record<string, unknown> {
         place: entry.place,
         name: entry.name,
         ...(entry.place === "current-segment" ? { upload: entry.upload } : {}),
+        ...(entry.place === "current-segment" && entry.from !== undefined ? { from: entry.from } : {}),
         start: entry.start,
         end: entry.end,
         received: writeTimeRange(entry.received),
@@ -528,6 +561,8 @@ function readEntry(fields: Fields): IndexEntry {
     case "current-segment": {
       const name = fields.string("name");
       const upload = place === "current-segment" ? fields.count("upload") : undefined;
+      const from =
+        place === "current-segment" ? fields.optional("from", (field) => fields.parsed(field, logPosition)) : undefined;
       const start = fields.parsed("start", logPosition);
       const end = fields.parsed("end", logPosition);
       const received = fields.timeRange("received");
@@ -541,7 +576,9 @@ function readEntry(fields: Fields): IndexEntry {
         ...readUploaded(fields),
       };
       entry =
-        upload === undefined ? { place: "segment", ...segment } : { place: "current-segment", upload, ...segment };
+        upload === undefined
+          ? { place: "segment", ...segment }
+          : { place: "current-segment", upload, ...(from === undefined ? {} : { from }), ...segment };
       break;
     }
   }

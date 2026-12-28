@@ -338,6 +338,10 @@ other platforms and other engines, and the code style that allows it, in section
     read it ([ADR 0059](adr/0059-update-each-agent-from-the-interface.md)).
   - From the agent to the interface, through S3: the chain (backups, log, signed index) and a regular state (last
     upload, upload lag, retained log). The interface reads it to show the restore window and to detect a silent agent.
+    The agent writes it each minute under a new key every sixty states, never over one object without end: a bucket
+    that keeps versions, with object lock or without a right to delete them, then never holds more than sixty
+    versions of one key, where a provider may refuse an object past a number of versions
+    ([ADR 0061](adr/0061-write-the-agent-s-state-under-a-new-key-every-sixty-states.md)).
   - The S3 repository is self-sufficient, as with pgBackRest or WAL-G: a new installation finds and verifies
     everything there with the master key alone (section 4.4). Backups go on while the interface is stopped, and the
     agent sends its failure alerts itself.
@@ -467,7 +471,11 @@ created before it by a volume helper, so that deleting the job never reaches it
 
 - **Layout**, under the installation prefix ([ADR 0008](adr/0008-repository-format.md)):
   - `<agent>/agent`: the agent's verifying key and its certificate;
-  - `<agent>/state`: the agent's regular state, signed;
+  - `<agent>/states/<n>`: the agent's regular state, signed, states 60n to 60n + 59 under one key, each over the one
+    before (`<n>` the sequence divided by 60, with ten digits); the newest state is the one of the highest key that
+    verifies, a state is refused under a key that is not its sequence's, and readers still read `<agent>/state`, where
+    the agents before ADR 0061 wrote over one key, the higher sequence winning
+    ([ADR 0061](adr/0061-write-the-agent-s-state-under-a-new-key-every-sixty-states.md));
   - `<agent>/<database>/chains/<chain>/`: `key`, the chain's private key sealed to the master key; `backup-<n>`, the
     encrypted backups (0 the full one, the next ones incremental), and `backup-<n>.basis`, the basis of the next
     incremental backup, encrypted like the rest; `index/`, the parts of the signed index, one a minute at most (the
@@ -476,7 +484,9 @@ created before it by a volume helper, so that deleting the job never reaches it
     much when uploads come closer together (ADR 0008);
   - `<agent>/<database>/log/<lineage>/`: the encrypted log segments, named with the chain whose key encrypts them
     (`<segment>.<chain>`), and each upload of the current segment under a name of its own
-    (`<segment>.<chain>.current-<n>`); the folder is `log/`, not `wal/`: the format names no engine;
+    (`<segment>.<chain>.current-<n>`), whole or a piece of what the segment gained since the upload before
+    ([ADR 0060](adr/0060-upload-the-current-segment-in-pieces.md)); the folder is `log/`, not `wal/`: the format names
+    no engine;
   - `interface/<interface>/`: the tool backups
     ([ADR 0032](adr/0032-back-up-the-tool-data-signed-by-a-certified-interface-key.md)). `certificate`, the interface
     certificate of the interface signing key, signed by the certification key; for each tool backup,
@@ -493,21 +503,23 @@ created before it by a volume helper, so that deleting the job never reaches it
     identical, before it deploys the job that reads them. Like `interface/`, this folder is outside the format of the
     chains.
   - `<agent>`, `<database>` and `<chain>` are Pitrus's own identifiers (lower-case letters, digits, hyphens); an agent
-    can be named neither `interface` nor `restores`, a database neither `agent` nor `state`. `<database>` is given at
+    can be named neither `interface` nor `restores`, a database neither `agent`, `state` nor `states`. `<database>` is given at
     activation. The database's identifier in its platform (`postgresId` for Dokploy) and its name are recorded in the
     index of each chain, as opaque texts: a database can change platform (section 4.8). The engine's texts (lineage,
     segment name) are escaped in object keys.
-  - An object is written once: a key that an index lists never receives other bytes.
+  - An object is written once: a key that an index lists never receives other bytes. The state alone is written over,
+    sixty times per key at most.
 - **Format version**: each signed document (index, state, certificate) carries a format version, each chain its
   engine and the engine's version. A version of Pitrus refuses a format it does not read, and any field the format
   does not define. Log positions are opaque to the core (LSN for PostgreSQL).
 - **Signed index**: for each object, its digest (SHA-256 of the bytes stored, so encrypted), its size, the chain key
   that encrypts it and its place in the chain (full or incremental backup, basis of a backup, segment, current
-  segment). The agent extends it at each upload with a new index part, signed, that carries the digest of the
-  previous one: it never rewrites the index, which would reach 145 MB in a week on a busy database (ADR 0008). The
-  index of a chain also lists the log that extends it, whichever key encrypts it. The interface and the restore job
-  refuse any object absent from the index or that does not match it: the size is checked before decrypting, the
-  digest during the stream (section 6).
+  segment, with the position a piece of it starts at). The agent extends it at each upload with a new index part,
+  signed, that carries the digest of the previous one: it never rewrites the index, which would reach 145 MB in a week
+  on a busy database (ADR 0008). A current segment uploaded in pieces is its last whole upload and the pieces after it,
+  which a restore joins end to end (ADR 0060). The index of a chain also lists the log that extends it, whichever key
+  encrypts it. The interface and the restore job refuse any object absent from the index or that does not match it:
+  the size is checked before decrypting, the digest during the stream (section 6).
 - **Root of trust: the master key**. A certification key (Ed25519) is derived from the master private key. When an
   agent is installed, the interface creates its signing key pair in the browser, seals it for each administrator
   (ADR 0027), passes the private key to the agent through its variables, certifies the verifying key and stores the
@@ -1010,8 +1022,10 @@ The tool can read all the data of the databases and replace it: it is treated as
   - lifecycle rules set in the bucket, which Pitrus guides: its keys can then only write, so that a stolen key cannot
     delete, and what it writes over stays an earlier version seven days under the guided rules (object lock
     recommended, to keep it longer). Each rule selects objects by their place (backup, segment...) and an age, never
-    the indexes, the sealed keys, the certificates or the states: a rule that takes the index or the key of a
-    chain takes the whole chain with it. An S3 prefix does not separate these places: the agent tags each object with
+    the indexes, the sealed keys or the certificates: a rule that takes the index or the key of a chain takes the
+    whole chain with it. A rule expires the agents' states superseded, whose newest key is less than a minute old
+    while the agent writes
+    ([ADR 0061](adr/0061-write-the-agent-s-state-under-a-new-key-every-sixty-states.md)). An S3 prefix does not separate these places: the agent tags each object with
     its place, through the tag `pitrus-place`, when its settings ask for it, and its key must then be allowed to tag
     ([ADR 0010](adr/0010-restore-window-schedule-and-retention.md),
     [ADR 0017](adr/0017-run-the-agent-as-one-worker-per-database.md)). Pitrus computes the window that really remains,
@@ -1046,16 +1060,18 @@ The tool can read all the data of the databases and replace it: it is treated as
       where a key that only writes erases by writing over an object, or when the check could not read whether it keeps
       them. A failed check never proves anything. The banner says so on every page, and the overview next to the alerts,
       with the reason.
-    - **Rules guide.** One rule per place that can expire (backup, basis, segment, current segment), under the
-      installation's folder, after the kept duration, one interval between full backups and one day; versions no longer
-      current go after seven days. A rule on the `restores/` folder, without a tag, expires after seven days the restore
+    - **Rules guide.** One rule per place that can expire (backup, basis, segment, current segment, and the agents'
+      states), under the installation's folder, after the kept duration, one interval between full backups and one
+      day; versions no longer current go after seven days. A rule on the `restores/` folder, without a tag, expires after seven days the restore
       inputs that a restore could not delete for lack of the right
       ([ADR 0040](adr/0040-give-a-restore-s-lists-through-the-repository.md)), and a last rule abandons multipart
       uploads left incomplete after three days, which a key without the right to delete cannot abandon. Pitrus gives the
       rules in the format of `put-bucket-lifecycle-configuration`, and the access policy of each key in the format of
       AWS IAM, which denies deletion when Pitrus does not delete, and always denies any change of the bucket. It reads
-      back the bucket's rules and reports those that take whole chains, indexes or states, those too short or
-      unreadable, and the lack of a rule on versions.
+      back the bucket's rules and reports those that take whole chains, indexes or certificates, those too short or
+      unreadable, the places no rule expires, the agents' states among them, and the lack of a rule on versions. When
+      Pitrus deletes, the agent deletes the keys of its states before the one before the current one, as it deletes
+      the stale uploads of the current segment.
     - **Deletion by Pitrus.** After a monitoring round, once a day as for the tool backups, never within the 24 hours
       after the storage is saved with another choice, another kept duration or another location, nor within the 24 hours
       after a restore of the tool data (the rule of
@@ -1215,7 +1231,10 @@ The tool can read all the data of the databases and replace it: it is treated as
   Loopback likewise is allowed only to a server started with `PITRUS_ALLOW_LOOPBACK_ADDRESSES=true`, for development and
   the tests, which the catalog template never sets either.
 - **Secrets never in a log**, neither in those of the containers nor in the audit log (keys, passwords, presigned URLs,
-  webhook addresses).
+  webhook addresses). An error of the storage names its operation, its key and the code of the provider; the agent's
+  log adds the provider's message, kept apart from the error, cut to 200 characters, the identifier and the secret of
+  the storage key and the values of the signature parameters removed, which no screen and no alert repeats
+  ([ADR 0061](adr/0061-write-the-agent-s-state-under-a-new-key-every-sixty-states.md)).
 - **Interface**: sign-in by passkey or by password, at each person's choice, over HTTPS only (section 9.1), and documentation that recommends not exposing it to
   the Internet (Cloudflare Access, or a VPN that serves it on a domain over HTTPS, or an equivalent). Nothing requires
   it to be exposed: the agents do not connect to it. It can even be turned off when not in use (a documented option):
@@ -1337,10 +1356,14 @@ The tool can read all the data of the databases and replace it: it is treated as
   during its own upload, and a tool that checks the file's digest as it uploads then rejects it as corrupt (the
   prototype's rclone did, the checksums differing): upload it without that check, or upload a frozen copy of it. The
   engine gives it as a fresh, complete gzip file at most every 10 seconds
-  ([ADR 0013](adr/0013-postgresql-engine.md)), and the agent uploads its latest version at most once a minute
-  ([ADR 0017](adr/0017-run-the-agent-as-one-worker-per-database.md)). Encrypted, each upload leaves an object of its
-  own, and the same segment exists under two keys at a change of chain: these stale uploads are deleted once the
-  segment is complete, after the grace period.
+  ([ADR 0013](adr/0013-postgresql-engine.md)), and the agent uploads it at most once a minute
+  ([ADR 0017](adr/0017-run-the-agent-as-one-worker-per-database.md)). Uploaded whole each time, a segment cost the
+  square of the time it took to fill, 99 % of the bucket on the test agent: the agent uploads a piece, what the segment
+  gained since its upload before, cut by the engine (`segmentPiece`), and a whole upload at its first upload since the
+  agent started, once a day, and for a chain that could not take the upload before, as one that starts while the
+  segment is current ([ADR 0060](adr/0060-upload-the-current-segment-in-pieces.md)). Encrypted, each upload leaves an
+  object of its own, and the same segment exists under two keys at a change of chain: the uploads a later whole upload
+  or the complete segment replaced are stale, deleted once the segment is complete, after the grace period.
 - **Key of the log at a change of chain**: the log is encrypted with the key of the latest chain at the time of
   upload, not with the key of the chain it extends. Restoring from a chain therefore also needs the chain key of the
   next one, and of later ones if uploads lagged: the index of the chain must say which key encrypts each object.
@@ -1487,8 +1510,9 @@ The tool can read all the data of the databases and replace it: it is treated as
   replication mode (it does not hold back a "smart" shutdown, and takes a place of `max_wal_senders`), less a margin
   of ten seconds, and the restore window stops at that time, never at the time of receipt. The agent carries the
   client tools of 19 (`psql`, `pg_receivewal`, `pg_basebackup`, `pg_isready`); the reconstruction and the copy back
-  run on the database image, with its own tools. The current segment is uploaded again, whole and in gzip, as it
-  grows. The restore accepts only files and folders from a backup; it neutralizes, in the configuration files and
+  run on the database image, with its own tools. The current segment is uploaded in pieces as it grows, each a gzip
+  member that the restore joins to the ones before it ([ADR 0060](adr/0060-upload-the-current-segment-in-pieces.md)).
+  The restore accepts only files and folders from a backup; it neutralizes, in the configuration files and
   `pg_hosts.conf`, the list of settings of 15 to 19 that run commands or load code, those that only give a secret
   included (`ssl_passphrase_command`, `pgsodium.getkey_script`); at each connection it sets aside those of the
   catalog, its `search_path` and the login triggers; it turns archiving off for good, and removes its own settings
@@ -1544,6 +1568,10 @@ The tool can read all the data of the databases and replace it: it is treated as
   procedure whose proof is the state the new version writes; going back to the former version is a button, put forward
   after five minutes. Set aside: the agents updated with the interface, one click for all, going back alone after a
   delay, and a second agent beside the first.
+- **The current segment in pieces** ([ADR 0060](adr/0060-upload-the-current-segment-in-pieces.md)): each upload holds
+  what the segment gained since the one before, and a restore joins them, so that a segment is stored about once. Set
+  aside: uploading less often, a shorter rule of the bucket, deleting with the agent's key, making the database switch
+  segments.
 - **Name**: Pitrus, site at `pitrus.dev` (header of this document). Set aside: names that cite the WAL, a database or
   a platform; those that promise more than v1 (OpenPITR); flat compounds (MinuteRestore, Rewindbase).
 - **Logo** (`docs/logo/pitrus.svg`): a citrus slice, echoing the name, with eight symmetric segments. The top left one

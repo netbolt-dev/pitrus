@@ -2,12 +2,12 @@ import { writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { gzipSync } from "node:zlib";
+import { gunzipSync, gzipSync } from "node:zlib";
 
 import { LineageEndedError, LogLostError, Secret, type Segment } from "@pitrus/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { ChangeBounds, type Probe, spoolFolder, startCapture } from "./capture.js";
+import { ChangeBounds, type Probe, segmentPiece, spoolFolder, startCapture } from "./capture.js";
 import { postgresLineage, postgresPosition } from "./positions.js";
 import type { RunningTool, ToolRunner } from "./tools.js";
 
@@ -190,6 +190,33 @@ function fakeTools(
 let spool: string | undefined;
 afterEach(async () => {
   if (spool !== undefined) await rm(spool, { recursive: true, force: true });
+});
+
+describe("a piece of the current segment (docs/adr/0060)", () => {
+  const lineage = postgresLineage(SYSTEM, 1);
+  const start = postgresPosition(lineage, 0x3000000n);
+  const at = (offset: number) => postgresPosition(lineage, 0x3000000n + BigInt(offset));
+  const raw = Buffer.from(Array.from({ length: 3 * 8192 }, (_, index) => (index * 31) % 251));
+
+  it("holds the bytes after the cut, as a gzip member that follows the earlier version's", async () => {
+    const earlier = gzipSync(raw.subarray(0, 8192), { level: 1 });
+    const later = gzipSync(raw, { level: 1 });
+    const piece = await segmentPiece(later, start, at(8192));
+    expect(gunzipSync(piece)).toEqual(raw.subarray(8192));
+    expect(gunzipSync(Buffer.concat([earlier, piece]))).toEqual(raw);
+    // At the version's end, a member that holds nothing: joined, the version alone.
+    const empty = await segmentPiece(later, start, at(raw.length));
+    expect(gunzipSync(empty)).toHaveLength(0);
+    expect(gunzipSync(Buffer.concat([later, empty]))).toEqual(raw);
+  });
+
+  it("refuses a cut before the segment's start, past the version's end, or in another lineage", async () => {
+    const content = gzipSync(raw, { level: 1 });
+    await expect(segmentPiece(content, start, postgresPosition(lineage, 0x2fffffen))).rejects.toThrow(/inside/u);
+    await expect(segmentPiece(content, start, at(raw.length + 1))).rejects.toThrow(/inside/u);
+    const other = postgresPosition(postgresLineage(SYSTEM, 2), 0x3000010n);
+    await expect(segmentPiece(content, start, other)).rejects.toThrow(/inside/u);
+  });
 });
 
 describe("the capture", () => {

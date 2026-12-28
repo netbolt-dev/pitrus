@@ -319,7 +319,7 @@ describe("the monitoring", () => {
     await agentWithAChain(signingKey);
     const state = (sequence: number, written: Date) =>
       storage.current.put(
-        stateKey(AGENT),
+        stateKey(AGENT, sequence),
         writeAgentState({ agent: AGENT, sequence, written, databases: [] }, signingKey),
       );
     // The agent's clock two hours behind, while it writes: never silent.
@@ -391,12 +391,12 @@ describe("the monitoring", () => {
     const signingKey = SigningKey.generate();
     await agentWithAChain(signingKey);
     await storage.current.put(
-      stateKey(AGENT),
+      stateKey(AGENT, 5),
       writeAgentState({ agent: AGENT, sequence: 5, written: before(0), databases: [] }, signingKey),
     );
     await monitoring().check();
     await storage.current.put(
-      stateKey(AGENT),
+      stateKey(AGENT, 2),
       writeAgentState({ agent: AGENT, sequence: 2, written: before(0), databases: [] }, signingKey),
     );
 

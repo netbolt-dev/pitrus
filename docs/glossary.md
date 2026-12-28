@@ -330,8 +330,8 @@ upgrade, and when the agent starts tracking a restored database.
 
 French: _segment en cours_. Spanish: _segmento en curso_.
 
-The segment the database is still writing. The agent uploads it regularly, so that the last minutes stay restorable
-on a quiet database, and deletes these uploads once the segment is complete and the grace period has passed.
+The segment the database is still writing. The agent uploads it regularly, in pieces, so that the last minutes stay
+restorable on a quiet database, and deletes these uploads once the segment is complete and the grace period has passed.
 
 ### Directive
 
@@ -408,6 +408,14 @@ French: _file d'envoi_. Spanish: _cola de envío_.
 
 The complete segments the agent received and no index lists yet, kept on the agent's volume until every index that
 lists them is stored, so that neither a slow storage nor a crash loses log the engine already dropped.
+
+### Piece
+
+French: _morceau (du segment en cours)_. Spanish: _fragmento (del segmento en curso)_.
+
+An upload of the current segment that holds only what the segment gained since the upload before. The index lists a
+segment uploaded in pieces as its last whole upload and the pieces after it, which a restore joins end to end
+(ADR 0060).
 
 ### Protected database
 

@@ -11,6 +11,7 @@ import { procedureId } from "./plan.js";
 import {
   IMAGE_CHECK_TASK,
   type RestoreInput,
+  type RestoreInputs,
   restoredName,
   restoreCleanUpPlan,
   restoreOpenJob,
@@ -73,6 +74,38 @@ describe("the selection of a restore source", () => {
     expect(kept.keys.map((key) => key.publicKey)).toEqual(source.keys.map((key) => key.publicKey));
     expect(kept.keys[0]?.publicKey).toMatch(/^age1pq1/u);
     expect(jobsOf(restorePlan(await input(kept)))).toEqual(jobsOf(restorePlan(await input(source))));
+  });
+
+  it("carries a current segment uploaded in pieces into the restore's inputs, its objects end to end in one file", async () => {
+    const a = new ChainBuilder("a").backup(0, 5, 0, 2).log(0, 60, 0);
+    const b = new ChainBuilder("b", { previous: "a" })
+      .backup(60, 65, 6, 7)
+      .log(60, 150, 6)
+      .segment(150, 157, 15, 18, { upload: 9, pieces: 2, changes: [15, 18] });
+    const source = restoreSource([a.build(), b.build()], minute(17.5), { engine: chainEngine, now: minute(100) });
+    if (source === undefined) throw new Error("No restore source.");
+    const last = source.segments.at(-1);
+    expect(last?.pieces).toHaveLength(2);
+    const kept = JSON.parse(JSON.stringify(restoreSelection(source))) as ReturnType<typeof restoreSelection>;
+    expect(kept.segments.at(-1)?.pieces?.map((object) => object.key)).toEqual(
+      last?.pieces?.map((object) => object.key),
+    );
+    expect(jobsOf(restorePlan(await input(kept)))).toEqual(jobsOf(restorePlan(await input(source))));
+
+    const written = restorePlan(await input(kept)).steps.find((step) => step.id === "write-inputs");
+    if (written?.kind !== "storage" || written.operation.kind !== "put-object") throw new Error("No inputs written.");
+    const inputs = JSON.parse(new TextDecoder().decode(written.operation.content)) as RestoreInputs;
+    const file = `segment-${String(source.segments.length - 1)}`;
+    expect(
+      inputs.objects.filter((object) => object.file === file).map((object) => [object.key, object.append]),
+    ).toEqual([
+      [last?.pieces?.[0]?.key, undefined],
+      [last?.pieces?.[1]?.key, true],
+      [last?.object.key, true],
+    ]);
+    // The engine reads the file once, as a segment of its own.
+    const list = inputs.files.find((item) => item.name === "restore-list")?.content.split("\n") ?? [];
+    expect(list.filter((name) => name === file)).toHaveLength(1);
   });
 
   it("keeps no date, and nothing the plan does not read", () => {

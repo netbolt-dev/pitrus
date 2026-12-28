@@ -1,14 +1,15 @@
 // The agent: one process that runs a worker for each database of its settings, writes its state to the bucket and
 // sends its heartbeat after each state stored (architecture, section 4.2; docs/adr/0017). A worker that fails is
-// started again after a delay; the others go on.
+// started again after a delay; the others go on. The state goes under a new key every sixty states (docs/adr/0061).
 
 import {
+  AccessDeniedError,
   ageStreamEncryption,
   type AgentState,
   type DatabaseState,
   type Engine,
-  readAgentState,
-  readObjectBytes,
+  findAgentState,
+  firstLayoutStateKey,
   stateKey,
   type StreamEncryption,
   writeAgentState,
@@ -52,8 +53,6 @@ export interface AgentOptions {
   readonly now?: () => Date;
 }
 
-const MAX_STATE_BYTES = 4 * 1024 * 1024;
-
 /** The agent. */
 export class Agent {
   readonly #options: AgentOptions;
@@ -64,6 +63,10 @@ export class Agent {
   readonly #stop = new AbortController();
   readonly #workers = new Map<string, DatabaseWorker>();
   readonly #states = new Map<string, DatabaseState>();
+  /** The keys of the states found at the start and written since, which the agent deletes once superseded. */
+  readonly #stateKeys = new Set<string>();
+  /** Whether the agent may delete the keys of the states it superseded: when Pitrus deletes, until refused. */
+  #deletesStates = false;
   #sequence = 0;
   #running: Promise<void> | undefined;
 
@@ -72,6 +75,7 @@ export class Agent {
     this.#timing = agentTiming(options.settings.delays, options.timing);
     this.#store = new AgentStore(options.settings.dataPath);
     this.#now = options.now ?? (() => new Date());
+    this.#deletesStates = options.settings.storage.deleteStaleUploads;
     this.#alerts = new Alerts(
       {
         agent: options.settings.agent,
@@ -167,15 +171,20 @@ export class Agent {
     });
   }
 
-  /** The sequence of the next state: after the one recorded here and the one stored, whichever is later. */
+  /**
+   * The sequence of the next state: after the one recorded here and the newest stored, of either layout, whichever is
+   * later.
+   */
   async #firstSequence(): Promise<number> {
     const { settings, storage, log } = this.#options;
     const local = await this.#store.sequence();
     let stored: number | undefined;
     try {
-      const bytes = await readObjectBytes(storage, stateKey(settings.agent), MAX_STATE_BYTES);
-      if (bytes !== undefined) {
-        stored = readAgentState(bytes, settings.signingKey.verifyingKey, settings.agent).sequence;
+      const reading = await findAgentState(storage, settings.agent, settings.signingKey.verifyingKey);
+      stored = reading.state?.sequence;
+      for (const key of reading.keys) this.#stateKeys.add(key);
+      for (const refusal of reading.refusals) {
+        log.warn("A stored state could not be read", { key: refusal.key, error: refusal.message });
       }
     } catch (error) {
       log.warn("The stored state could not be read", { error: errorText(error) });
@@ -206,20 +215,24 @@ export class Agent {
         return current === undefined ? [] : [current];
       }),
     };
+    const key = stateKey(settings.agent, state.sequence);
     try {
       await this.#store.saveSequence(this.#sequence, this.#now());
+      // The next state takes a new sequence even when this one fails: a key never holds more than sixty writes.
       this.#sequence++;
       await storage.put(
-        stateKey(settings.agent),
+        key,
         writeAgentState(state, settings.signingKey),
         settings.storage.tagPlaces ? { tags: { [PLACE_TAG]: "state" } } : {},
       );
       this.#alerts.resolved("upload-failing", undefined);
     } catch (error) {
       this.#alerts.failing("upload-failing", undefined, { error });
-      log.warn("The state could not be written", { error: errorText(error) });
+      log.warn("The state could not be written", { key, error: errorText(error) });
       return;
     }
+    this.#stateKeys.add(key);
+    await this.#deleteSupersededStates(state.sequence);
     if (settings.heartbeatUrl !== undefined) {
       try {
         await call(this.#options.fetch ?? fetch, settings.heartbeatUrl, { method: "GET" });
@@ -227,5 +240,34 @@ export class Agent {
         log.warn("The heartbeat could not be sent", { error: errorText(error) });
       }
     }
+  }
+
+  /**
+   * Deletes, when the agent may, the keys of its states older than the newest before the current one, and the key of
+   * the first layout: a reader that listed the keys just before the current one was created still finds the one before.
+   * A key that cannot delete stops it until the agent starts again; another failure leaves the key for the next state.
+   */
+  async #deleteSupersededStates(sequence: number): Promise<void> {
+    if (!this.#deletesStates) return;
+    const { settings, storage, log } = this.#options;
+    const current = stateKey(settings.agent, sequence);
+    const firstLayout = firstLayoutStateKey(settings.agent);
+    const older = [...this.#stateKeys].filter((key) => key !== firstLayout && key < current).sort();
+    const superseded = [...older.slice(0, -1), ...(this.#stateKeys.has(firstLayout) ? [firstLayout] : [])];
+    for (const key of superseded) {
+      try {
+        await storage.delete(key);
+        this.#stateKeys.delete(key);
+      } catch (error) {
+        if (error instanceof AccessDeniedError) {
+          this.#deletesStates = false;
+          log.warn("The storage key cannot delete: the states superseded are left to the bucket's rules");
+          return;
+        }
+        log.warn("A state superseded could not be deleted", { key, error: errorText(error) });
+        return;
+      }
+    }
+    if (superseded.length > 0) log.info("Deleted states superseded", { count: superseded.length });
   }
 }

@@ -9,7 +9,7 @@ import type { PrivateKey } from "../encryption/keys.js";
 import type { StreamEncryption } from "../encryption/stream-encryption.js";
 import { type AgentCertificate, readAgentCertificate } from "../trust/certification.js";
 import type { VerifyingKey } from "../trust/signing-keys.js";
-import { type AgentState, readAgentState } from "./agent-state.js";
+import { type AgentState, findAgentState } from "./agent-state.js";
 import {
   type ChainIndex,
   listedObjects,
@@ -34,11 +34,10 @@ import {
   STORAGE_TRIAL_KEY,
   indexPartKey,
   indexPartNumber,
-  stateKey,
 } from "./layout.js";
-import { type ObjectStorage, readObjectBytes } from "./object-storage.js";
+import type { ObjectStorage } from "./object-storage.js";
 import { openVerifiedObject, readVerifiedObject, unsealChainKey } from "./objects.js";
-import { MAX_SIGNED_DOCUMENT_BYTES, readSignedDocument } from "./signed-document.js";
+import { readDocumentBytes, readSignedDocument } from "./signed-document.js";
 
 /**
  * What a verification saw, which the next one compares with to notice a document rolled back to an older version:
@@ -101,7 +100,8 @@ export interface RepositoryReport {
   /**
    * The keys that no verified document lists, never used: objects of an agent without a valid certificate, uploads
    * of the current segment that a later one replaced and that await deletion, or objects someone else wrote.
-   * The tool backups, under `interface/`, and the inputs of the restores, under `restores/`, are not checked here.
+   * The tool backups, under `interface/`, the inputs of the restores, under `restores/`, and the states of a certified
+   * agent older than its newest (docs/adr/0061), are not checked here.
    */
   readonly unlisted: readonly string[];
   /** What this verification saw, to give the next one. */
@@ -164,22 +164,11 @@ function indexPartsByChain(
   return chains;
 }
 
-async function readDocument(storage: ObjectStorage, key: string): Promise<Uint8Array | undefined> {
-  try {
-    return await readObjectBytes(storage, key, MAX_SIGNED_DOCUMENT_BYTES);
-  } catch (error) {
-    if (error instanceof Error && error.message.startsWith("The object is larger")) {
-      throw new RepositoryError("invalid-document", key, "The document is larger than a signed document can be.");
-    }
-    throw error;
-  }
-}
-
 /** Reads the parts of an index in order, stopping at the first one missing: the reading reports the gap. */
 async function readParts(storage: ObjectStorage, parts: readonly { key: string }[]): Promise<StoredIndexPart[]> {
   const stored: StoredIndexPart[] = [];
   for (const part of parts) {
-    const bytes = await readDocument(storage, part.key);
+    const bytes = await readDocumentBytes(storage, part.key);
     if (bytes === undefined) {
       break;
     }
@@ -201,7 +190,7 @@ async function readIndex(
 ): Promise<{ read: number; reading: IndexReading }> {
   const headKey = cached === undefined ? undefined : parts[cached.parts - 1]?.key;
   if (cached !== undefined && headKey === indexPartKey(owner.agent, owner.database, owner.chain, cached.parts - 1)) {
-    const head = await readDocument(storage, headKey);
+    const head = await readDocumentBytes(storage, headKey);
     if (head !== undefined && digestOf(head) === cached.head && signedBy(head, headKey, owner.key)) {
       const stored = await readParts(storage, parts.slice(cached.parts));
       return { read: cached.parts + stored.length, reading: continueChainIndex(cached, stored, owner.key) };
@@ -321,6 +310,8 @@ export async function verifyRepository(
 ): Promise<RepositoryReport> {
   const issues: RepositoryIssue[] = [];
   const trusted = new Set<string>();
+  // The state objects of the agents whose certificate verified, of which only the newest is read.
+  const stateObjects = new Set<string>();
   const agents: VerifiedAgent[] = [];
   const states: Record<string, number> = { ...options.known?.states };
   const indexes: Record<string, number> = { ...options.known?.indexes };
@@ -354,7 +345,7 @@ export async function verifyRepository(
     // The certificate first: nothing else of the agent is read before it verified.
     let certificate: AgentCertificate;
     try {
-      const bytes = await readDocument(storage, agentKey(agent));
+      const bytes = await readDocumentBytes(storage, agentKey(agent));
       if (bytes === undefined) {
         throw new RepositoryError("uncertified-agent", agentKey(agent), "The agent has no certificate.");
       }
@@ -365,24 +356,22 @@ export async function verifyRepository(
     }
     trusted.add(agentKey(agent));
 
-    let state: AgentState | undefined;
-    try {
-      const bytes = await readDocument(storage, stateKey(agent));
-      if (bytes !== undefined) {
-        state = readAgentState(bytes, certificate.signingKey, agent);
-        trusted.add(stateKey(agent));
-        const seen = options.known?.states[agent];
-        if (seen !== undefined && state.sequence < seen) {
-          issues.push({
-            kind: "rolled-back",
-            key: stateKey(agent),
-            message: `The agent's state is older than one already seen (${stateKey(agent)})`,
-          });
-        }
-        states[agent] = Math.max(seen ?? 0, state.sequence);
+    // The newest state, from the keys of the listing (docs/adr/0061): the older ones are neither read nor unlisted.
+    const reading = await findAgentState(storage, agent, certificate.signingKey, { keys: agentKeys });
+    for (const key of reading.keys) stateObjects.add(key);
+    for (const refusal of reading.refusals) issues.push(issueOf(refusal));
+    const state: AgentState | undefined = reading.state;
+    if (state !== undefined && reading.key !== undefined) {
+      trusted.add(reading.key);
+      const seen = options.known?.states[agent];
+      if (seen !== undefined && state.sequence < seen) {
+        issues.push({
+          kind: "rolled-back",
+          key: reading.key,
+          message: `The agent's state is older than one already seen (${reading.key})`,
+        });
       }
-    } catch (error) {
-      issues.push(issueOf(error));
+      states[agent] = Math.max(seen ?? 0, state.sequence);
     }
 
     const chains: ChainIndex[] = [];
@@ -517,6 +506,7 @@ export async function verifyRepository(
     unlisted: keys.filter(
       (key) =>
         !trusted.has(key) &&
+        !stateObjects.has(key) &&
         key !== STORAGE_TRIAL_KEY &&
         !key.startsWith(`${INTERFACE_FOLDER}/`) &&
         !key.startsWith(`${RESTORES_FOLDER}/`),

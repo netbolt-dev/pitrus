@@ -4,6 +4,7 @@ import {
   type DatabaseState,
   Secret,
   SigningKey,
+  firstLayoutStateKey,
   stateKey,
   type TaskVariable,
   writeAgentState,
@@ -66,7 +67,19 @@ async function writes(...databases: (Omit<DatabaseState, "chains"> & { chains?: 
     written: clock.now(),
     databases: databases.map((database) => ({ chains: [], ...database })),
   };
-  await storage.put(stateKey(AGENT), writeAgentState(state, signingKey));
+  await storage.put(stateKey(AGENT, sequence), writeAgentState(state, signingKey));
+}
+
+/** A state of an agent of version 1.2.0 or earlier, under the single key it writes over (docs/adr/0061). */
+async function writesFirstLayout(...databases: Omit<DatabaseState, "chains">[]) {
+  sequence += 1;
+  const state = {
+    agent: AGENT,
+    sequence,
+    written: clock.now(),
+    databases: databases.map((database) => ({ chains: [], ...database })),
+  };
+  await storage.put(firstLayoutStateKey(AGENT), writeAgentState(state, signingKey));
 }
 
 const reached = (database: typeof ORDERS) => ({ database, retainedLogBytes: 0 });
@@ -252,6 +265,24 @@ describe("the update of an agent", () => {
     expect(running()).toEqual([{ image: FORMER, deployments: 2 }]);
   });
 
+  it("takes over from an agent that writes its state under the key of the first layout, and goes back to it", async () => {
+    await installed();
+    // The former version writes its state over one key (docs/adr/0061).
+    await storage.delete(stateKey(AGENT, sequence));
+    await writesFirstLayout(reached(ORDERS), reached(BILLING));
+    const id = await plan();
+    await handOver();
+    expect(await act(id, "run")).toMatchObject({ state: "waiting" });
+    // The new version continues its numbers under the new keys, and never reaches one of the databases.
+    await writes(reached(ORDERS), { database: BILLING });
+    expect(await act(id, "run", true)).toMatchObject({ state: "waiting" });
+    expect(await act(id, "clean-up")).toMatchObject({ state: "waiting", goingBack: true });
+    expect(await act(id, "run", true)).toMatchObject({ state: "waiting", goingBack: true });
+    // The former version, back, writes over its key again, after the numbers of the new one: it is seen at once.
+    await writesFirstLayout(reached(ORDERS), { database: BILLING });
+    expect(await act(id, "run", true)).toMatchObject({ state: "cleaned-up", goingBack: true });
+  });
+
   it("is given up before it ran without touching the agent", async () => {
     await installed();
     const id = await plan();
@@ -284,7 +315,7 @@ describe("the update of an agent", () => {
 
   it("asks for every protected database, but not its log, when the former agent left no state", async () => {
     await installed();
-    await storage.delete(stateKey(AGENT));
+    await storage.delete(stateKey(AGENT, sequence));
     const id = await plan();
     await handOver();
     expect(await act(id, "run")).toMatchObject({ state: "waiting" });

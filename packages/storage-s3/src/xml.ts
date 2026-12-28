@@ -1,5 +1,5 @@
 // The few XML documents of the S3 API the adapter reads and writes: a page of ListObjectsV2, the identifier of a
-// multipart upload, the error code of a refusal, and the body that completes an upload. Read with patterns: S3 writes
+// multipart upload, the error code and message of a refusal, and the body that completes an upload. Read with patterns: S3 writes
 // them flat, and the adapter reads nothing else from them.
 
 const ENTITIES: Readonly<Record<string, string>> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
@@ -65,6 +65,17 @@ export function errorCode(xml: string): string | undefined {
   const code = firstElement(xml, "Code");
   // A code is a word: anything else from the body is not repeated in a message.
   return code !== undefined && /^[A-Za-z0-9.]{1,64}$/u.test(code) ? code : "Error";
+}
+
+/**
+ * The message of an error document, which the provider writes for a person, if the text is one and holds one. It may
+ * quote the request: the adapter scrubs it before it keeps it (`providerMessage`).
+ */
+export function errorMessage(xml: string): string | undefined {
+  if (!xml.includes("<Error>")) {
+    return undefined;
+  }
+  return firstElement(xml, "Message");
 }
 
 /** The body that completes a multipart upload, with the ETag of each part in order. */

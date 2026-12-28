@@ -16,6 +16,7 @@ import { base64urlnopad } from "@scure/base";
 
 import { type SigningKey, type VerifyingKey, verifySignature } from "../trust/signing-keys.js";
 import { RepositoryError } from "./errors.js";
+import { type ObjectStorage, readObjectBytes } from "./object-storage.js";
 import { Fields, FORMAT_VERSION } from "./schema.js";
 
 /**
@@ -124,4 +125,21 @@ export function readSignedDocument(
     fields.fail("type", `is not ${type}`);
   }
   return fields;
+}
+
+/**
+ * Reads the bytes of a signed document from the storage, without checking them yet; undefined if the object is absent.
+ *
+ * @throws {RepositoryError} `invalid-document` if the object is larger than a signed document can be. The errors of the
+ *   storage itself pass through.
+ */
+export async function readDocumentBytes(storage: ObjectStorage, key: string): Promise<Uint8Array | undefined> {
+  try {
+    return await readObjectBytes(storage, key, MAX_SIGNED_DOCUMENT_BYTES);
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith("The object is larger")) {
+      throw new RepositoryError("invalid-document", key, "The document is larger than a signed document can be.");
+    }
+    throw error;
+  }
 }

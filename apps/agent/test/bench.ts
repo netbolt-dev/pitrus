@@ -29,9 +29,7 @@ import {
   type ChainIndex,
   type DatabaseAccess,
   type DatabaseState,
-  readAgentState,
-  readObjectBytes,
-  stateKey,
+  findAgentState,
   deriveCertificationKey,
   type KeyPair,
   restoreWindow,
@@ -555,11 +553,8 @@ export class Bench {
 
   /** What the agent's state, as stored in the bucket, says of the database. */
   async state(): Promise<DatabaseState | undefined> {
-    const bytes = await readObjectBytes(this.storage, stateKey(this.agent), 1 << 20);
-    if (bytes === undefined) return undefined;
-    return readAgentState(bytes, this.signingKey.verifyingKey, this.agent).databases.find(
-      (database) => database.database === "db-1",
-    );
+    const { state } = await findAgentState(this.storage, this.agent, this.signingKey.verifyingKey);
+    return state?.databases.find((database) => database.database === "db-1");
   }
 
   async verify(): Promise<RepositoryReport> {

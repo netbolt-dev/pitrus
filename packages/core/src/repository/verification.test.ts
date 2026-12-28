@@ -4,8 +4,9 @@ import { bytesOf, streamOf } from "../encryption/streams.test-support.js";
 import { PrivateKey } from "../encryption/keys.js";
 import { certifyAgent, deriveCertificationKey } from "../trust/certification.js";
 import { SigningKey } from "../trust/signing-keys.js";
+import { writeAgentState } from "./agent-state.js";
 import { ChainIndexWriter, listedObjects } from "./chain-index.js";
-import { agentId, agentKey, STORAGE_TRIAL_KEY } from "./layout.js";
+import { agentId, agentKey, firstLayoutStateKey, stateKey, STORAGE_TRIAL_KEY } from "./layout.js";
 import type { ObjectStorage } from "./object-storage.js";
 import { decryptVerifiedObject, readVerifiedObject, unsealChainKey } from "./objects.js";
 import { at, contentOf, encryption, type TestAgent, TestInstallation, defined } from "./repository.test-support.js";
@@ -260,7 +261,7 @@ describe("the verification of a repository notices", () => {
     const counted: ObjectStorage = {
       put: (key, content) => installation.storage.put(key, content),
       get: (key) => {
-        if (!key.includes("/index/") && !key.endsWith("/agent") && !key.endsWith("/state")) objectRequests.push(key);
+        if (!key.includes("/index/") && !key.endsWith("/agent") && !key.includes("/states/")) objectRequests.push(key);
         return installation.storage.get(key);
       },
       stat: (key) => {
@@ -304,12 +305,13 @@ describe("the verification of a repository notices", () => {
     const c2 = defined(first.chains[1]);
     await c2.uploadSegment("s4", contentOf(5000, 14), 12);
     const added = await c2.commit(12);
-    await first.writeState(at(12));
+    const state = await first.writeState(at(12));
     const seen = await verifyRepository(installation.storage, {
       certificationKey: installation.certificationKey.verifyingKey,
       objects: "size",
     });
-    installation.storage.restore(older, ["agent-1/state", added]);
+    // The state goes back to the older one under the same key: sixty states share one (docs/adr/0061).
+    installation.storage.restore(older, [stateKey(state.agent, state.sequence), added]);
 
     const report = await verifyRepository(installation.storage, {
       certificationKey: installation.certificationKey.verifyingKey,
@@ -318,7 +320,7 @@ describe("the verification of a repository notices", () => {
     });
 
     expect(kinds(report)).toEqual([
-      "rolled-back agent-1/state",
+      "rolled-back agent-1/states/0000000000",
       "rolled-back agent-1/orders/chains/c2/index/0000000000",
     ]);
     // The progress keeps what was seen, so that the next verification notices it again.
@@ -342,6 +344,63 @@ describe("the verification of a repository notices", () => {
     });
 
     expect(kinds(report)).toEqual(["missing-object agent-2", "missing-index agent-2/users/u1"]);
+  });
+});
+
+describe("the verification of the agents' states (docs/adr/0061)", () => {
+  it("reads only the newest, and neither reads nor reports as unlisted the keys it superseded", async () => {
+    const { installation, first } = await repository();
+    let state = await first.writeState(at(11));
+    // Two keys later: the agent wrote sixty states and more since.
+    const later = { ...state, sequence: state.sequence + 130, written: at(12) };
+    await installation.storage.put(stateKey(later.agent, later.sequence), writeAgentState(later, first.signingKey));
+    state = later;
+
+    const report = await verifyRepository(installation.storage, {
+      certificationKey: installation.certificationKey.verifyingKey,
+      objects: "size",
+    });
+
+    expect(report.issues).toEqual([]);
+    // Unlisted: only the uploads of the current segment replaced, which the repository holds from the start.
+    expect(report.unlisted.filter((key) => key.includes("/state"))).toEqual([]);
+    expect(report.agents.find((agent) => agent.agent === "agent-1")?.state?.sequence).toBe(state.sequence);
+    expect(report.progress.states["agent-1"]).toBe(state.sequence);
+    expect(installation.storage.reads.get(stateKey(agentId("agent-1"), 0))).toBeUndefined();
+  });
+
+  it("reports a later key that does not verify, and keeps the newest state that does", async () => {
+    const { installation, first } = await repository();
+    const state = await first.writeState(at(11));
+    const forged = stateKey(state.agent, state.sequence + 6_000);
+    await installation.storage.put(forged, new TextEncoder().encode("not a state"));
+
+    const report = await verifyRepository(installation.storage, {
+      certificationKey: installation.certificationKey.verifyingKey,
+      objects: "size",
+    });
+
+    expect(kinds(report)).toEqual([`invalid-document ${forged}`]);
+    expect(report.agents.find((agent) => agent.agent === "agent-1")?.state?.sequence).toBe(state.sequence);
+  });
+
+  it("reads the state of an agent of an earlier version, under the key of the first layout", async () => {
+    const { installation, first } = await repository();
+    const state = await first.writeState(at(11));
+    const key = stateKey(state.agent, state.sequence);
+    const bytes = defined(installation.storage.bytes(key));
+    await installation.storage.delete(key);
+    await installation.storage.put(firstLayoutStateKey(state.agent), bytes);
+
+    const report = await verifyRepository(installation.storage, {
+      certificationKey: installation.certificationKey.verifyingKey,
+      objects: "size",
+    });
+
+    expect(report.issues).toEqual([]);
+    // Unlisted: only the uploads of the current segment replaced, which the repository holds from the start.
+    expect(report.unlisted.filter((key) => key.includes("/state"))).toEqual([]);
+    expect(report.agents.find((agent) => agent.agent === "agent-1")?.state).toEqual(state);
   });
 });
 
@@ -520,8 +579,8 @@ describe("the limits of the verification, which the ADR states", () => {
     const c2 = defined(first.chains[1]);
     await c2.uploadSegment("s4", contentOf(5000, 14), 12);
     const added = await c2.commit(12);
-    await first.writeState(at(12));
-    installation.storage.restore(older, ["agent-1/state", added]);
+    const state = await first.writeState(at(12));
+    installation.storage.restore(older, [stateKey(state.agent, state.sequence), added]);
 
     const report = await verifyRepository(installation.storage, {
       certificationKey: installation.certificationKey.verifyingKey,

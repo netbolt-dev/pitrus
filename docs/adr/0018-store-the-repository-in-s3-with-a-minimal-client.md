@@ -105,3 +105,11 @@ the checks below against Garage 2.6.0 in Docker; the same against the test bucke
 - **MinIO, SeaweedFS or a gateway over files (versitygw) for the tests.** MinIO no longer publishes images. A gateway
   over a file system cannot hold a key and a folder of the same name. SeaweedFS would do; Garage was chosen for its
   single binary and its plain set-up.
+
+## Amendment of 2026-12-28: the provider's message, kept apart
+
+An agent whose state the storage refused kept only `HTTP 400 BadRequest`, which did not say why ([ADR 0061](0061-write-the-agent-s-state-under-a-new-key-every-sixty-states.md)). The adapter
+now also reads the `Message` of the error document, and keeps it beside the error (`providerMessage`), never in its
+message: cut to 200 characters, without control characters, the identifier and the secret of its key replaced, and the
+values of `X-Amz-Signature`, `X-Amz-Credential`, `X-Amz-Security-Token`, `Signature` and `AWSAccessKeyId` removed, before
+it is cut. The agent's log adds it to the error; the screens and the alerts do not.

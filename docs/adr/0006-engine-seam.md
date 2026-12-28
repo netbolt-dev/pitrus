@@ -4,6 +4,7 @@
 - Date: 2026-12-19
 - See also: [0010](0010-restore-window-schedule-and-retention.md), which replaces the bound of the restore window by the times of receipt with `changes`, set on the database's clock
 - Amended: 2026-12-19, the seam groups versions into families and tells of lost log (see "Amendment" below)
+- Amended: 2026-12-28, the engine cuts the current segment into pieces (see "Amendment of 2026-12-28" below)
 
 ## Context
 
@@ -313,3 +314,15 @@ with held log tells how much it holds, and that a capture past a loss gives only
   MariaDB GTID has a domain, and an oplog position is a timestamp with an ordinal.
 - **A physical copy for MySQL through the clone plugin.** It needs a `mysqld` of the database's series running in
   the agent, one per series, for a gain in restore time only; left for later if logical copies prove too slow.
+
+## Amendment of 2026-12-28: pieces of the current segment
+
+The agent uploads the current segment in pieces, what it gained since the upload before
+([ADR 0060](0060-upload-the-current-segment-in-pieces.md)), and only the engine can cut its own content:
+
+- `segmentPiece(content, start, from)`: from the content of a version of the current segment, which holds the segment
+  from `start`, the piece that follows `from`, in the engine's format, such that the content of a version that ends at
+  `from`, followed by the piece, is read by a restore as this version. At the version's end, the piece holds no change.
+
+The contract checks that a version, cut at the end of an earlier one, gives a piece that the earlier version's content
+followed by it restores as the later one, and that a piece cut at the version's end holds no change.

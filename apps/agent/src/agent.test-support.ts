@@ -9,6 +9,7 @@ import {
   ageStreamEncryption,
   agentId,
   agentKey,
+  type AgentState,
   certifyAgent,
   type ChainIndex,
   continueChainIndex,
@@ -16,7 +17,9 @@ import {
   type BackupBounds,
   type BackupKind,
   type DatabaseAccess,
+  decryptVerifiedObject,
   deriveCertificationKey,
+  findAgentState,
   type IndexedSegment,
   indexPartKey,
   type KeyPair,
@@ -26,6 +29,8 @@ import {
   readChainIndex,
   readObjectBytes,
   restoreWindow,
+  segmentObjects,
+  unsealChainKey,
   type RestoreWindow,
   type Segment,
   SigningKey,
@@ -43,6 +48,7 @@ import { readSettings, type AgentSettings } from "./settings.js";
 export const TEST_TIMING: SupervisorTiming = {
   indexPartEvery: 30,
   currentSegmentEvery: 30,
+  currentSegmentWholeEvery: 24 * 3_600_000,
   tick: 5,
   retryMin: 5,
   retryMax: 40,
@@ -191,11 +197,19 @@ export class TestStorage extends MemoryObjectStorage implements AgentStorage {
   failing = false;
   /** The keys whose puts fail, while set. */
   failingKeys: RegExp | undefined;
+  /** What a put that fails throws. */
+  failure: () => Error = () => new Error("The storage does not answer.");
   /** Whether the listings fail, as when the storage is cut off. */
   failingLists = false;
+  /** The error a deletion throws, while set: a key that may only write. */
+  refusedDeletes: (() => Error) | undefined;
   readonly tags = new Map<string, Readonly<Record<string, string>>>();
   /** The size each put said to expect. */
   readonly expectedBytes = new Map<string, number>();
+  /** How many times each key was written: the versions a bucket that keeps them would hold. */
+  readonly writes = new Map<string, number>();
+  /** The keys whose deletion was asked, refused ones included. */
+  readonly deletions: string[] = [];
 
   override async put(
     key: string,
@@ -204,11 +218,18 @@ export class TestStorage extends MemoryObjectStorage implements AgentStorage {
   ): Promise<void> {
     if (this.failing || this.failingKeys?.test(key) === true) {
       if (content instanceof ReadableStream) await content.cancel();
-      throw new Error("The storage does not answer.");
+      throw this.failure();
     }
     if (options?.expectedBytes !== undefined) this.expectedBytes.set(key, options.expectedBytes);
     await super.put(key, content);
+    this.writes.set(key, (this.writes.get(key) ?? 0) + 1);
     if (options?.tags !== undefined) this.tags.set(key, options.tags);
+  }
+
+  override delete(key: string): Promise<void> {
+    this.deletions.push(key);
+    if (this.refusedDeletes !== undefined) return Promise.reject(this.refusedDeletes());
+    return super.delete(key);
   }
 
   override async *list(prefix: string): AsyncIterable<string> {
@@ -365,6 +386,11 @@ export class Installation {
     return last;
   }
 
+  /** The agent's newest state in the bucket, verified with its key (docs/adr/0061). */
+  async state(): Promise<AgentState | undefined> {
+    return (await findAgentState(this.storage, this.agent, this.signingKey.verifyingKey)).state;
+  }
+
   async verify(): Promise<RepositoryReport> {
     return verifyRepository(this.storage, {
       certificationKey: deriveCertificationKey(this.master.privateKey).verifyingKey,
@@ -380,6 +406,25 @@ export class Installation {
 
   async window(): Promise<RestoreWindow> {
     return restoreWindow(await this.chains(), { engine: this.engine, now: new Date(this.now().getTime() + 1000) });
+  }
+
+  /**
+   * The content of a segment as a restore reads it: its objects, decrypted with the keys of the chains that encrypt
+   * them, end to end (docs/adr/0060).
+   */
+  async segmentContent(segment: IndexedSegment): Promise<string> {
+    const chains = await this.chains();
+    const chunks: Uint8Array[] = [];
+    for (const object of segmentObjects(segment)) {
+      const chain = chains.find((index) => index.chain === object.encryptedWith);
+      if (chain === undefined) throw new Error("No chain of the key that encrypts the object.");
+      const sealed = await readObjectBytes(this.storage, chain.sealedKeyObject.key, 1 << 20);
+      if (sealed === undefined) throw new Error("No sealed key.");
+      const key = await unsealChainKey(ageStreamEncryption, sealed, this.master.privateKey);
+      const plaintext = await decryptVerifiedObject(this.storage, ageStreamEncryption, object, [key]);
+      for await (const chunk of plaintext) chunks.push(chunk);
+    }
+    return Buffer.concat(chunks).toString("utf8");
   }
 
   /** Every version of each segment the parts of a chain's index listed, in the order of the parts. */

@@ -1,5 +1,5 @@
 ---
-sourceHash: a80f69b3b63b5d69
+sourceHash: 9334f455bbb398a6
 ---
 
 # Installer Pitrus {#install-pitrus}
@@ -188,7 +188,10 @@ au-delà de la **Durée gardée** (le champ disparaît avec **Rien n'est supprim
   peut alors pas supprimer une copie, mais elle peut écrire par-dessus : le bucket garde la version précédente sept
   jours avec les règles que donne Pitrus, plus longtemps avec le verrouillage d'objets. Pitrus montre les règles
   d'expiration à poser dans le bucket, au format de `put-bucket-lifecycle-configuration`, et la politique d'accès de la
-  clé ; il ne peut pas les poser lui-même.
+  clé ; il ne peut pas les poser lui-même. L'une d'elles, `pitrus-state`, fait expirer les états des agents que des
+  états plus récents ont remplacés : si vous avez posé les règles avec une version antérieure de Pitrus, ajoutez-la,
+  car **Ce que les règles du bucket cassent** compte les états des agents parmi les places gardées pour toujours tant
+  qu'elle manque.
 - **Pitrus les supprime** : Pitrus a besoin d'une clé qui peut supprimer, et qui la vole peut effacer l'historique.
   Chaque page le rappelle.
 - **Rien n'est supprimé** : le bucket grandit sans fin.

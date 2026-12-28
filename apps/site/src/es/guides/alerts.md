@@ -1,5 +1,5 @@
 ---
-sourceHash: aa46f340192be04f
+sourceHash: e0f8937734e2a6b1
 ---
 
 # Responder a una alerta {#respond-to-an-alert}
@@ -208,7 +208,10 @@ general** muestra el agente silencioso en **Fallos**, y la ventana de restauraci
 - **Mientras tanto**: un agente detenido no recoge el registro ni hace copias. Sus bases de datos le guardan su
   registro, hasta 2 GiB cada una.
 - **Compruebe**: en Dokploy, el servidor del agente, y luego el servicio del agente: si se ejecuta, y lo que dice su
-  log. Un agente que se ejecuta pero no puede llegar al almacenamiento también está silencioso. Si se acaba de
+  log. Un agente que se ejecuta pero no puede llegar al almacenamiento también está silencioso. Cuando el almacenamiento
+  rechaza su estado, su log dice `The state could not be written`, y luego lo que respondió el proveedor. Un agente de
+  una versión anterior a la de Pitrus puede haber escrito su estado sobre un único objeto, que un almacenamiento que
+  limita las versiones de un objeto acaba rechazando: [actualícelo](install.md#update-the-agents). Si se acaba de
   [actualizar](install.md#update-the-agents), vuelva a su versión anterior desde la página de la actualización.
 - **Termina**: cuando Pitrus lee un nuevo estado del agente.
 

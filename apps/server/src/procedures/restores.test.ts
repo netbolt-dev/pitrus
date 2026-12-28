@@ -323,7 +323,7 @@ async function protectedWithAChain(mode: "sealed" | "manual" = "sealed"): Promis
   const part = writer.write(entries, before(1));
   await storage.put(part.key, part.bytes);
   await storage.put(
-    stateKey(AGENT),
+    stateKey(AGENT, 1),
     writeAgentState(
       {
         agent: AGENT,

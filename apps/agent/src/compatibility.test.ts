@@ -19,11 +19,13 @@ import {
   changeTimes,
   databaseId,
   type Digest,
+  firstLayoutStateKey,
   lineage,
   logPosition,
   readAgentState,
   Secret,
   SigningKey,
+  stateKey,
   timeRange,
   writeAgentState,
 } from "@pitrus/core";
@@ -163,7 +165,16 @@ describe("the documents an agent writes to the bucket", () => {
     expect(payload(bytes)).toBe(
       '{"format":1,"type":"agent-state","agent":"agent-1","sequence":42,"written":"2026-12-26T10:06:00.000Z","databases":[{"database":"db-orders","chains":[{"chain":"c2","parts":4}],"lastUpload":"2026-12-26T10:05:00.000Z","uploadLagSeconds":3,"retainedLogBytes":1024,"released":true}]}',
     );
-    expect(readAgentState(bytes, key.verifyingKey, agent)).toEqual(state);
+    // Under the key of the first layout, where versions 1.0.0 to 1.2.0 store it, and under a key of sixty states,
+    // where later versions do (docs/adr/0061): the same document.
+    expect(readAgentState(bytes, key.verifyingKey, agent, "agent-1/state")).toEqual(state);
+    expect(readAgentState(bytes, key.verifyingKey, agent, "agent-1/states/0000000000")).toEqual(state);
+  });
+
+  it("are, for the keys of its state, the one versions 1.0.0 to 1.2.0 write, and one every sixty states after", () => {
+    expect(firstLayoutStateKey(agent)).toBe("agent-1/state");
+    expect(stateKey(agent, 42)).toBe("agent-1/states/0000000000");
+    expect(stateKey(agent, 4_999)).toBe("agent-1/states/0000000083");
   });
 
   it("are, for an index, those the interface and the agents of 1.2.0 read", async () => {

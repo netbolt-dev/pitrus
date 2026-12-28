@@ -3,7 +3,13 @@
 // without a gap, and up to when such a stretch holds every change. The chains come from a verification of the
 // repository; positions and lineages stay opaque, ordered by the engine alone.
 
-import type { ChainIndex, IndexedBackup, IndexedSegment, ListedObject } from "../repository/chain-index.js";
+import {
+  type ChainIndex,
+  type IndexedBackup,
+  type IndexedSegment,
+  type ListedObject,
+  segmentObjects,
+} from "../repository/chain-index.js";
 import type { ChainId, DatabaseId } from "../repository/layout.js";
 import type { Engine, LogPosition } from "../seams/engine.js";
 
@@ -58,6 +64,11 @@ export class UsableChains {
     return !this.#unusable.has(object.key) && this.#chains.has(object.encryptedWith);
   }
 
+  /** Whether a segment can be used: every object it is made of can (`segmentObjects`). */
+  segment(segment: IndexedSegment): boolean {
+    return segmentObjects(segment).every((object) => this.object(object));
+  }
+
   /**
    * The backups of a chain that a restore can start from: the longest run from the full backup whose objects are all
    * usable, since each incremental backup needs every backup before it.
@@ -106,7 +117,7 @@ export function logRuns(
   const runs: IndexedSegment[][] = [];
   let run: IndexedSegment[] = [];
   for (const segment of segmentsInOrder(index, engine)) {
-    if (!usable.object(segment.object)) {
+    if (!usable.segment(segment)) {
       if (run.length > 0) {
         runs.push(run);
       }

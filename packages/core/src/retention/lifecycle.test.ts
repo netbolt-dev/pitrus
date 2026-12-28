@@ -29,7 +29,7 @@ describe("lifecycleGuide", () => {
     expect(lifecycleDays({ keep: 30 * DAY + 1, fullEvery: 7 * DAY })).toBe(39);
   });
 
-  it("gives one rule per place that may expire, by its tag, under the installation's folder", () => {
+  it("gives one rule per place that may expire, by its tag, under the installation's folder, the states with them", () => {
     const rules = lifecycleGuide(guide).filter(
       (given) => given.abortIncompleteAfterDays === undefined && given.id !== "pitrus-restore-inputs",
     );
@@ -38,7 +38,9 @@ describe("lifecycleGuide", () => {
       { "pitrus-place": "basis" },
       { "pitrus-place": "segment" },
       { "pitrus-place": "current-segment" },
+      { "pitrus-place": "state" },
     ]);
+    expect(rules.at(-1)?.id).toBe("pitrus-state");
     expect(new Set(rules.map((given) => given.prefix))).toEqual(new Set([PREFIX]));
     expect(new Set(rules.map((given) => given.expireAfterDays))).toEqual(new Set([38]));
     expect(new Set(rules.map((given) => given.expireNoncurrentAfterDays))).toEqual(new Set([NONCURRENT_DAYS]));
@@ -77,10 +79,18 @@ describe("lifecycleGuide", () => {
 });
 
 describe("reviewLifecycleRules", () => {
-  it("says that every backup is kept for ever without a rule", () => {
+  it("says that every backup and every state is kept for ever without a rule", () => {
     expect(review([]).problems).toEqual([
-      { kind: "kept-for-ever", places: ["backup", "basis", "segment", "current-segment"] },
+      { kind: "kept-for-ever", places: ["backup", "basis", "segment", "current-segment", "state"] },
     ]);
+  });
+
+  it("says that the states are kept for ever under the rules of an earlier guide, which had none for them", () => {
+    const earlier = lifecycleGuide(guide).filter((given) => given.id !== "pitrus-state");
+    expect(review(earlier, true).problems).toEqual([{ kind: "kept-for-ever", places: ["state"] }]);
+    // A rule that only deletes their versions no longer current keeps their keys.
+    const versionsOnly = rule("state", { tags: { "pitrus-place": "state" }, expireNoncurrentAfterDays: 1 });
+    expect(review([...earlier, versionsOnly], true).problems).toEqual([{ kind: "kept-for-ever", places: ["state"] }]);
   });
 
   it("refuses a rule without a tag on the installation: it takes whole chains and the agents' documents", () => {
@@ -106,21 +116,29 @@ describe("reviewLifecycleRules", () => {
       kind: "takes-documents",
       rule: "agent",
     });
-    expect(review([rule("state", { prefix: `${PREFIX}agent-1/st`, expireAfterDays: 90 })]).problems).toContainEqual({
+    expect(review([rule("agent", { prefix: `${PREFIX}agent-1/ag`, expireAfterDays: 90 })]).problems).toContainEqual({
       kind: "takes-documents",
-      rule: "state",
+      rule: "agent",
     });
+    // The states only: an agent that writes has a newest key less than a minute old (docs/adr/0061).
+    expect(review([rule("state", { prefix: `${PREFIX}agent-1/st`, expireAfterDays: 90 })]).problems).not.toContainEqual(
+      { kind: "takes-documents", rule: "state" },
+    );
   });
 
-  it("refuses a rule on indexes, sealed keys or states", () => {
-    const problems = review([
+  it("refuses a rule on indexes or sealed keys, and takes one on the states", () => {
+    const result = review([
+      ...lifecycleGuide(guide),
       rule("index", { tags: { "pitrus-place": "index" }, expireAfterDays: 90 }),
       rule("key", { tags: { "pitrus-place": "sealed-key" }, expireAfterDays: 90 }),
-      rule("state", { tags: { "pitrus-place": "state" }, expireAfterDays: 90 }),
-    ]).problems;
-    expect(problems).toContainEqual({ kind: "takes-chains", rule: "index" });
-    expect(problems).toContainEqual({ kind: "takes-chains", rule: "key" });
-    expect(problems).toContainEqual({ kind: "takes-documents", rule: "state" });
+      rule("state", { tags: { "pitrus-place": "state" }, expireAfterDays: 1 }),
+    ]);
+    expect(result.problems).toEqual([
+      { kind: "takes-chains", rule: "index" },
+      { kind: "takes-chains", rule: "key" },
+    ]);
+    // A state is no object of a chain: its rule does not change the window.
+    expect(result.rules.flatMap((given) => given.places)).not.toContain("state");
   });
 
   it("counts a rule on indexes or sealed keys in what the bucket deletes, which takes the window with them", () => {
