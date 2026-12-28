@@ -61,7 +61,7 @@ export interface SegmentOptions {
   readonly upload?: number;
   /**
    * For a current segment uploaded in pieces, how many uploads come before its last, numbered just before it: its last
-   * whole upload, then the pieces before the last (docs/adr/0060).
+   * whole upload, then the pieces before the last (docs/adr/0062).
    */
   readonly pieces?: number;
   /** Its size as stored, 1000 bytes by default. */

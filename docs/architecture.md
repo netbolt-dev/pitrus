@@ -485,7 +485,7 @@ created before it by a volume helper, so that deleting the job never reaches it
   - `<agent>/<database>/log/<lineage>/`: the encrypted log segments, named with the chain whose key encrypts them
     (`<segment>.<chain>`), and each upload of the current segment under a name of its own
     (`<segment>.<chain>.current-<n>`), whole or a piece of what the segment gained since the upload before
-    ([ADR 0060](adr/0060-upload-the-current-segment-in-pieces.md)); the folder is `log/`, not `wal/`: the format names
+    ([ADR 0062](adr/0062-upload-the-current-segment-in-pieces.md)); the folder is `log/`, not `wal/`: the format names
     no engine;
   - `interface/<interface>/`: the tool backups
     ([ADR 0032](adr/0032-back-up-the-tool-data-signed-by-a-certified-interface-key.md)). `certificate`, the interface
@@ -517,7 +517,7 @@ created before it by a volume helper, so that deleting the job never reaches it
   segment, with the position a piece of it starts at). The agent extends it at each upload with a new index part,
   signed, that carries the digest of the previous one: it never rewrites the index, which would reach 145 MB in a week
   on a busy database (ADR 0008). A current segment uploaded in pieces is its last whole upload and the pieces after it,
-  which a restore joins end to end (ADR 0060). The index of a chain also lists the log that extends it, whichever key
+  which a restore joins end to end (ADR 0062). The index of a chain also lists the log that extends it, whichever key
   encrypts it. The interface and the restore job refuse any object absent from the index or that does not match it:
   the size is checked before decrypting, the digest during the stream (section 6).
 - **Root of trust: the master key**. A certification key (Ed25519) is derived from the master private key. When an
@@ -1361,7 +1361,7 @@ The tool can read all the data of the databases and replace it: it is treated as
   square of the time it took to fill, 99 % of the bucket on the test agent: the agent uploads a piece, what the segment
   gained since its upload before, cut by the engine (`segmentPiece`), and a whole upload at its first upload since the
   agent started, once a day, and for a chain that could not take the upload before, as one that starts while the
-  segment is current ([ADR 0060](adr/0060-upload-the-current-segment-in-pieces.md)). Encrypted, each upload leaves an
+  segment is current ([ADR 0062](adr/0062-upload-the-current-segment-in-pieces.md)). Encrypted, each upload leaves an
   object of its own, and the same segment exists under two keys at a change of chain: the uploads a later whole upload
   or the complete segment replaced are stale, deleted once the segment is complete, after the grace period.
 - **Key of the log at a change of chain**: the log is encrypted with the key of the latest chain at the time of
@@ -1511,7 +1511,7 @@ The tool can read all the data of the databases and replace it: it is treated as
   of ten seconds, and the restore window stops at that time, never at the time of receipt. The agent carries the
   client tools of 19 (`psql`, `pg_receivewal`, `pg_basebackup`, `pg_isready`); the reconstruction and the copy back
   run on the database image, with its own tools. The current segment is uploaded in pieces as it grows, each a gzip
-  member that the restore joins to the ones before it ([ADR 0060](adr/0060-upload-the-current-segment-in-pieces.md)).
+  member that the restore joins to the ones before it ([ADR 0062](adr/0062-upload-the-current-segment-in-pieces.md)).
   The restore accepts only files and folders from a backup; it neutralizes, in the configuration files and
   `pg_hosts.conf`, the list of settings of 15 to 19 that run commands or load code, those that only give a secret
   included (`ssl_passphrase_command`, `pgsodium.getkey_script`); at each connection it sets aside those of the
@@ -1568,7 +1568,7 @@ The tool can read all the data of the databases and replace it: it is treated as
   procedure whose proof is the state the new version writes; going back to the former version is a button, put forward
   after five minutes. Set aside: the agents updated with the interface, one click for all, going back alone after a
   delay, and a second agent beside the first.
-- **The current segment in pieces** ([ADR 0060](adr/0060-upload-the-current-segment-in-pieces.md)): each upload holds
+- **The current segment in pieces** ([ADR 0062](adr/0062-upload-the-current-segment-in-pieces.md)): each upload holds
   what the segment gained since the one before, and a restore joins them, so that a segment is stored about once. Set
   aside: uploading less often, a shorter rule of the bucket, deleting with the agent's key, making the database switch
   segments.

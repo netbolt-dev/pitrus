@@ -410,7 +410,7 @@ export class Installation {
 
   /**
    * The content of a segment as a restore reads it: its objects, decrypted with the keys of the chains that encrypt
-   * them, end to end (docs/adr/0060).
+   * them, end to end (docs/adr/0062).
    */
   async segmentContent(segment: IndexedSegment): Promise<string> {
     const chains = await this.chains();

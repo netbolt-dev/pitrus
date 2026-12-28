@@ -548,7 +548,7 @@ export const engineContract: readonly ContractCheck<EngineContractSubject>[] = [
     },
   },
   {
-    name: "cuts a version of the current segment into a piece that the version before it joins (docs/adr/0060)",
+    name: "cuts a version of the current segment into a piece that the version before it joins (docs/adr/0062)",
     async run(subject) {
       const { engine } = subject;
       const capture = engine.capture(agentAccess(subject));

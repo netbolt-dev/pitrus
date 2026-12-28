@@ -74,7 +74,7 @@ describe("staleUploads", () => {
     expect(stale).toContain(upload("seg-000060", a, 1));
   });
 
-  it("never gives a piece that an index lists, nor the whole upload it follows (docs/adr/0060)", () => {
+  it("never gives a piece that an index lists, nor the whole upload it follows (docs/adr/0062)", () => {
     // Chain a closed while the segment was current, listing its upload 1 and the pieces 2 and 3 after it.
     const closed = new ChainBuilder("a")
       .backup(0, 5, 0, 2)

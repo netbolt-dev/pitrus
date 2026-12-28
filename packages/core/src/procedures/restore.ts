@@ -106,7 +106,7 @@ export function restoreInputsBytes(inputs: Omit<RestoreInputs, "format" | "type"
 
 /**
  * An object the restore job downloads, as the fetch task reads it. The objects of one file follow each other, those
- * after the first marked `append`: a segment uploaded in pieces (docs/adr/0060).
+ * after the first marked `append`: a segment uploaded in pieces (docs/adr/0062).
  */
 export interface FetchedObject {
   readonly file: string;
@@ -126,7 +126,7 @@ export interface FetchedObject {
 export interface RestoreSelection {
   readonly chain: { readonly chain: ChainId; readonly engine: { readonly name: string; readonly version: string } };
   readonly backups: readonly Pick<IndexedBackup, "number" | "kind" | "start" | "end" | "object">[];
-  /** A segment uploaded in pieces has its `pieces`; a selection kept before them has none (docs/adr/0060). */
+  /** A segment uploaded in pieces has its `pieces`; a selection kept before them has none (docs/adr/0062). */
   readonly segments: readonly Pick<IndexedSegment, "start" | "end" | "complete" | "pieces" | "object">[];
   readonly keys: readonly NeededChainKey[];
   readonly writtenBy: readonly string[];

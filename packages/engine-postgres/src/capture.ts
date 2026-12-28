@@ -303,7 +303,7 @@ function bytesStream(bytes: Uint8Array): ReadableStream<Uint8Array> {
 }
 
 /**
- * The piece of a version of the current segment after `from` (docs/adr/0060): the bytes of the segment after the
+ * The piece of a version of the current segment after `from` (docs/adr/0062): the bytes of the segment after the
  * offset of `from`, compressed as a gzip member of their own, at the level of the versions. Members end to end are one
  * gzip stream (RFC 1952), which the reconstruction's `gzip -dc` reads whole, GNU gzip and BusyBox alike.
  */

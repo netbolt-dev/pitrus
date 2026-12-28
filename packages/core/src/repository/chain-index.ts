@@ -108,7 +108,7 @@ export interface SegmentEntry extends UploadedObject {
 /**
  * An upload of the current segment, numbered by the agent in increasing order. Whole, it holds the segment from its
  * start and replaces the uploads of the same segment listed before it. A piece (`from`) holds only what follows the
- * upload listed before it, which ends at `from`, under the same key (docs/adr/0060). A complete segment of the same
+ * upload listed before it, which ends at `from`, under the same key (docs/adr/0062). A complete segment of the same
  * name replaces them all.
  */
 export interface CurrentSegmentEntry extends UploadedObject {
@@ -165,7 +165,7 @@ export interface IndexedSegment {
   readonly upload?: number;
   /**
    * For a current segment uploaded in pieces, the uploads before `object`, oldest first: its last whole upload, then
-   * the pieces after it. The segment is these objects end to end, then `object` (docs/adr/0060).
+   * the pieces after it. The segment is these objects end to end, then `object` (docs/adr/0062).
    */
   readonly pieces?: readonly ListedObject[];
   /** The segment's object, or for one uploaded in pieces its last piece. */

@@ -94,7 +94,7 @@ function indexOf(position: string): number {
 
 /**
  * Whether a segment's objects, joined, give one line per change from its start to its end, each change once and in
- * order: what the fake engine gives as the segment's content (docs/adr/0060).
+ * order: what the fake engine gives as the segment's content (docs/adr/0062).
  */
 async function joinsAsWritten(test: Installation, segment: IndexedSegment): Promise<boolean> {
   const text = await test.segmentContent(segment);

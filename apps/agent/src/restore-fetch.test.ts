@@ -156,7 +156,7 @@ describe("restore-fetch", () => {
     expect(await readFile(join(workPath, "segment-1"), "utf8")).toBe("log of chain b");
   });
 
-  it("decrypts the objects of a segment uploaded in pieces end to end into one file (docs/adr/0060)", async () => {
+  it("decrypts the objects of a segment uploaded in pieces end to end into one file (docs/adr/0062)", async () => {
     const { storage, objects, workPath, environment, run } = await setUp();
     const whole = await stored(storage, "chain-b", second, "segment-2", "first line\n");
     const pieces = [

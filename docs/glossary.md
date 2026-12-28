@@ -415,7 +415,7 @@ French: _morceau (du segment en cours)_. Spanish: _fragmento (del segmento en cu
 
 An upload of the current segment that holds only what the segment gained since the upload before. The index lists a
 segment uploaded in pieces as its last whole upload and the pieces after it, which a restore joins end to end
-(ADR 0060).
+(ADR 0062).
 
 ### Protected database
 
