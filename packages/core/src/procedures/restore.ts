@@ -4,7 +4,7 @@
 // the target, check each object against the signed index and decrypt it, and whose tasks on the database image are
 // the engine's restore phases, placed around the copy's first start. The original is never touched.
 
-import type { IndexedBackup, IndexedSegment } from "../repository/chain-index.js";
+import { type IndexedBackup, type IndexedSegment, segmentObjects } from "../repository/chain-index.js";
 import { digestOf } from "../repository/digest.js";
 import { type ChainId, restoreInputsKey } from "../repository/layout.js";
 import type { NeededChainKey } from "../restore/window.js";
@@ -93,6 +93,7 @@ export function restoreInputsBytes(inputs: Omit<RestoreInputs, "format" | "type"
     type: "restore-inputs",
     objects: inputs.objects.map((object) => ({
       file: object.file,
+      ...(object.append === true ? { append: true as const } : {}),
       key: object.key,
       size: object.size,
       digest: object.digest,
@@ -103,9 +104,14 @@ export function restoreInputsBytes(inputs: Omit<RestoreInputs, "format" | "type"
   return new TextEncoder().encode(JSON.stringify(document));
 }
 
-/** An object the restore job downloads, as the fetch task reads it. */
+/**
+ * An object the restore job downloads, as the fetch task reads it. The objects of one file follow each other, those
+ * after the first marked `append`: a segment uploaded in pieces (docs/adr/0060).
+ */
 export interface FetchedObject {
   readonly file: string;
+  /** Whether the object follows, in the same file, the object before it. */
+  readonly append?: true;
   readonly key: string;
   readonly size: number;
   readonly digest: string;
@@ -120,7 +126,8 @@ export interface FetchedObject {
 export interface RestoreSelection {
   readonly chain: { readonly chain: ChainId; readonly engine: { readonly name: string; readonly version: string } };
   readonly backups: readonly Pick<IndexedBackup, "number" | "kind" | "start" | "end" | "object">[];
-  readonly segments: readonly Pick<IndexedSegment, "start" | "end" | "complete" | "object">[];
+  /** A segment uploaded in pieces has its `pieces`; a selection kept before them has none (docs/adr/0060). */
+  readonly segments: readonly Pick<IndexedSegment, "start" | "end" | "complete" | "pieces" | "object">[];
   readonly keys: readonly NeededChainKey[];
   readonly writtenBy: readonly string[];
 }
@@ -149,6 +156,7 @@ export function restoreSelection(source: RestoreSelection): RestoreSelection {
       start: segment.start,
       end: segment.end,
       complete: segment.complete,
+      ...(segment.pieces === undefined ? {} : { pieces: segment.pieces.map(object) }),
       object: object(segment.object),
     })),
     keys: source.keys.map((key) => ({
@@ -223,7 +231,9 @@ function fetchTask(input: RestoreInput): {
   });
   const segments: StoredSegment[] = source.segments.map((segment, index) => {
     const file = `segment-${String(index)}`;
-    objects.push({ file, ...objectOf(segment.object) });
+    segmentObjects(segment).forEach((object, position) => {
+      objects.push({ file, ...(position === 0 ? {} : { append: true as const }), ...objectOf(object) });
+    });
     return { file, start: segment.start, end: segment.end, complete: segment.complete };
   });
   const keys: Record<string, string> = {};

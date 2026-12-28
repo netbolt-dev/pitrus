@@ -19,6 +19,7 @@ import {
   type ListedObject,
   listedObjects,
   type ObjectRecord,
+  segmentObjects,
 } from "../repository/chain-index.js";
 import { type ChainId, indexPartKey } from "../repository/layout.js";
 import { mergeRanges, type RestoreWindow, restoreWindow, type WindowOptions } from "../restore/window.js";
@@ -81,8 +82,10 @@ function deletionOf(index: ChainIndex, kept: ReadonlySet<string>): ChainDeletion
     keys.push(backup.object.key, ...(backup.basis === undefined ? [] : [backup.basis.key]));
   }
   for (const segment of index.segments) {
-    if (!kept.has(segment.object.key)) {
-      keys.push(segment.object.key);
+    for (const object of segmentObjects(segment)) {
+      if (!kept.has(object.key)) {
+        keys.push(object.key);
+      }
     }
   }
   keys.push(index.sealedKeyObject.key);
@@ -323,11 +326,13 @@ function placedObjects(
     }
   }
   for (const segment of index.segments) {
-    placed.push({
-      key: segment.object.key,
-      place: segment.complete ? "segment" : "current-segment",
-      created: bound === "earliest" ? segment.received.start.getTime() : latest(segment.object),
-    });
+    for (const object of segmentObjects(segment)) {
+      placed.push({
+        key: object.key,
+        place: segment.complete ? "segment" : "current-segment",
+        created: bound === "earliest" ? segment.received.start.getTime() : latest(object),
+      });
+    }
   }
   return placed;
 }

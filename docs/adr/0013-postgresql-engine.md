@@ -6,6 +6,7 @@
   configuration files and the readiness probe (see "Amendment" below)
 - Amended: 2026-12-19, the version family and lost log (see the second amendment below)
 - Amended: 2026-12-23, the suite on the PostGIS and pgvector images (see the third amendment below)
+- Amended: 2026-12-28, pieces of the current segment as gzip members (see "Amendment of 2026-12-28" below)
 
 ## Context
 
@@ -540,3 +541,12 @@ what it found changed the copy back (ADR 0029, amendment of 2026-12-23).
 - **No margin, by waiting for the transactions in progress at the reading** (a snapshot taken after the clock, then
   the position read once each of them has ended): exact, but a long transaction would hold `changes.end` back for as
   long as it runs.
+
+## Amendment of 2026-12-28: pieces of the current segment as gzip members
+
+The agent uploads the current segment in pieces ([ADR 0060](0060-upload-the-current-segment-in-pieces.md)).
+`segmentPiece` decompresses the version the capture gave, takes the bytes after the offset of `from` in the segment,
+and compresses them as a gzip member of their own, at the level the capture uses. Members end to end are one gzip
+stream (RFC 1952): the reconstruction's `gzip -dc` reads the file a restore joins from them as it read a whole upload,
+GNU gzip on the Debian images and BusyBox on TimescaleDB's Alpine image alike. The suite restores from a segment
+joined from a whole version and a piece on each version and image.

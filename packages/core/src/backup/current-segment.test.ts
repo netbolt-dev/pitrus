@@ -73,4 +73,16 @@ describe("staleUploads", () => {
     expect(stale).not.toContain(upload("seg-000060", a, 2));
     expect(stale).toContain(upload("seg-000060", a, 1));
   });
+
+  it("never gives a piece that an index lists, nor the whole upload it follows (docs/adr/0060)", () => {
+    // Chain a closed while the segment was current, listing its upload 1 and the pieces 2 and 3 after it.
+    const closed = new ChainBuilder("a")
+      .backup(0, 5, 0, 2)
+      .log(0, 60, 0)
+      .segment(60, 66, 6, 7, { upload: 3, pieces: 2 });
+    const stale = staleUploads([closed.build(), chainB.build()], stored, at(1000, 0));
+    expect(stale).not.toContain(upload("seg-000060", a, 1));
+    expect(stale).not.toContain(upload("seg-000060", a, 2));
+    expect(stale).toContain(upload("seg-000060", b, 3));
+  });
 });

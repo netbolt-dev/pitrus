@@ -168,6 +168,26 @@ async function readAll(stream: ReadableStream<Uint8Array>): Promise<number> {
   return length;
 }
 
+async function bytesOf(stream: ReadableStream<Uint8Array>): Promise<Uint8Array> {
+  const chunks: Uint8Array[] = [];
+  for await (const chunk of stream) chunks.push(chunk);
+  return joined(chunks);
+}
+
+function joined(chunks: readonly Uint8Array[]): Uint8Array {
+  const bytes = new Uint8Array(chunks.reduce((sum, chunk) => sum + chunk.length, 0));
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.length;
+  }
+  return bytes;
+}
+
+function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
+  return a.length === b.length && a.every((byte, index) => byte === b[index]);
+}
+
 /** A capture that gave nothing more in time. */
 class CaptureTimeout extends Error {
   constructor() {
@@ -525,6 +545,63 @@ export const engineContract: readonly ContractCheck<EngineContractSubject>[] = [
     name: "answers when the database runs",
     async run(subject) {
       ensure(await subject.engine.ready(agentAccess(subject)), "The running database does not answer.");
+    },
+  },
+  {
+    name: "cuts a version of the current segment into a piece that the version before it joins (docs/adr/0060)",
+    async run(subject) {
+      const { engine } = subject;
+      const capture = engine.capture(agentAccess(subject));
+      const iterator = capture.segments[Symbol.asyncIterator]();
+      const versions = new Map<string, { segment: Segment; bytes: Uint8Array }>();
+      let pair: [{ segment: Segment; bytes: Uint8Array }, { segment: Segment; bytes: Uint8Array }] | undefined;
+      try {
+        for (let attempt = 0; attempt < 20 && pair === undefined; attempt++) {
+          await subject.write();
+          const next = await nextWithin(iterator, subject.timeoutMs ?? 60_000);
+          ensure(next.done !== true, "The capture ended without being stopped.");
+          const version = { segment: next.value, bytes: await bytesOf(next.value.content) };
+          if (version.segment.complete) continue;
+          const earlier = versions.get(version.segment.name);
+          if (earlier !== undefined && engine.compare(version.segment.end, earlier.segment.end) > 0) {
+            pair = [earlier, version];
+          } else {
+            versions.set(version.segment.name, version);
+          }
+        }
+      } finally {
+        await capture.stop();
+        await iterator.return?.();
+      }
+      ensure(pair !== undefined, "The capture gave no two versions of the current segment, the second longer.");
+      const [earlier, later] = pair;
+      const { start } = later.segment;
+      ensure(earlier.segment.start === start, "Two versions of one segment start at different positions.");
+      const piece = await engine.segmentPiece(later.bytes, start, earlier.segment.end);
+      // The earlier version and the piece, end to end, hold what the later version holds after the cut.
+      const again = await engine.segmentPiece(joined([earlier.bytes, piece]), start, earlier.segment.end);
+      ensure(sameBytes(again, piece), "The version before, followed by the piece, does not read as the later version.");
+      const whole = await engine.segmentPiece(joined([earlier.bytes, piece]), start, start);
+      ensure(
+        sameBytes(whole, await engine.segmentPiece(later.bytes, start, start)),
+        "The version before, followed by the piece, does not read as the later version from the segment's start.",
+      );
+      // A piece cut at the version's end holds no change: joined to the version, it reads as the version alone.
+      const empty = await engine.segmentPiece(earlier.bytes, start, earlier.segment.end);
+      ensure(
+        sameBytes(
+          await engine.segmentPiece(joined([earlier.bytes, empty]), start, start),
+          await engine.segmentPiece(earlier.bytes, start, start),
+        ),
+        "A piece cut at the end of a version holds a change.",
+      );
+      let refused = false;
+      try {
+        await engine.segmentPiece(earlier.bytes, start, later.segment.end);
+      } catch {
+        refused = true;
+      }
+      ensure(refused, "A piece that starts after the end of the version is not refused.");
     },
   },
   {

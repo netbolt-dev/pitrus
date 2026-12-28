@@ -577,6 +577,16 @@ export interface Engine {
   /** Starts capturing the log of a database, from a position or from where the database's retention allows. */
   capture(database: DatabaseAccess, from?: LogPosition): LogCapture;
 
+  /**
+   * The piece of a version of the current segment that follows `from` (docs/adr/0060): from `content`, the whole
+   * content of a version the capture gave, which holds the segment from `start`, what it holds after `from`, in the
+   * engine's format, such that the content of an earlier version that ends at `from`, followed by the piece, is read by
+   * a restore as this version. At the version's end, the piece holds no change. It computes without side effects.
+   *
+   * @throws If `from` is not between `start` and the version's end, or the content is not one the capture gives.
+   */
+  segmentPiece(content: Uint8Array, start: LogPosition, from: LogPosition): Promise<Uint8Array>;
+
   /** Takes a backup of a database. An incremental backup needs the bounds of the previous backup of its chain. */
   backup(database: DatabaseAccess, kind: BackupKind, previous?: BackupBounds): Backup;
 

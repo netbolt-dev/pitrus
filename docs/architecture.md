@@ -476,7 +476,9 @@ created before it by a volume helper, so that deleting the job never reaches it
     much when uploads come closer together (ADR 0008);
   - `<agent>/<database>/log/<lineage>/`: the encrypted log segments, named with the chain whose key encrypts them
     (`<segment>.<chain>`), and each upload of the current segment under a name of its own
-    (`<segment>.<chain>.current-<n>`); the folder is `log/`, not `wal/`: the format names no engine;
+    (`<segment>.<chain>.current-<n>`), whole or a piece of what the segment gained since the upload before
+    ([ADR 0060](adr/0060-upload-the-current-segment-in-pieces.md)); the folder is `log/`, not `wal/`: the format names
+    no engine;
   - `interface/<interface>/`: the tool backups
     ([ADR 0032](adr/0032-back-up-the-tool-data-signed-by-a-certified-interface-key.md)). `certificate`, the interface
     certificate of the interface signing key, signed by the certification key; for each tool backup,
@@ -503,11 +505,12 @@ created before it by a volume helper, so that deleting the job never reaches it
   does not define. Log positions are opaque to the core (LSN for PostgreSQL).
 - **Signed index**: for each object, its digest (SHA-256 of the bytes stored, so encrypted), its size, the chain key
   that encrypts it and its place in the chain (full or incremental backup, basis of a backup, segment, current
-  segment). The agent extends it at each upload with a new index part, signed, that carries the digest of the
-  previous one: it never rewrites the index, which would reach 145 MB in a week on a busy database (ADR 0008). The
-  index of a chain also lists the log that extends it, whichever key encrypts it. The interface and the restore job
-  refuse any object absent from the index or that does not match it: the size is checked before decrypting, the
-  digest during the stream (section 6).
+  segment, with the position a piece of it starts at). The agent extends it at each upload with a new index part,
+  signed, that carries the digest of the previous one: it never rewrites the index, which would reach 145 MB in a week
+  on a busy database (ADR 0008). A current segment uploaded in pieces is its last whole upload and the pieces after it,
+  which a restore joins end to end (ADR 0060). The index of a chain also lists the log that extends it, whichever key
+  encrypts it. The interface and the restore job refuse any object absent from the index or that does not match it:
+  the size is checked before decrypting, the digest during the stream (section 6).
 - **Root of trust: the master key**. A certification key (Ed25519) is derived from the master private key. When an
   agent is installed, the interface creates its signing key pair in the browser, seals it for each administrator
   (ADR 0027), passes the private key to the agent through its variables, certifies the verifying key and stores the
@@ -1337,10 +1340,14 @@ The tool can read all the data of the databases and replace it: it is treated as
   during its own upload, and a tool that checks the file's digest as it uploads then rejects it as corrupt (the
   prototype's rclone did, the checksums differing): upload it without that check, or upload a frozen copy of it. The
   engine gives it as a fresh, complete gzip file at most every 10 seconds
-  ([ADR 0013](adr/0013-postgresql-engine.md)), and the agent uploads its latest version at most once a minute
-  ([ADR 0017](adr/0017-run-the-agent-as-one-worker-per-database.md)). Encrypted, each upload leaves an object of its
-  own, and the same segment exists under two keys at a change of chain: these stale uploads are deleted once the
-  segment is complete, after the grace period.
+  ([ADR 0013](adr/0013-postgresql-engine.md)), and the agent uploads it at most once a minute
+  ([ADR 0017](adr/0017-run-the-agent-as-one-worker-per-database.md)). Uploaded whole each time, a segment cost the
+  square of the time it took to fill, 99 % of the bucket on the test agent: the agent uploads a piece, what the segment
+  gained since its upload before, cut by the engine (`segmentPiece`), and a whole upload at its first upload since the
+  agent started, once a day, and for a chain that could not take the upload before, as one that starts while the
+  segment is current ([ADR 0060](adr/0060-upload-the-current-segment-in-pieces.md)). Encrypted, each upload leaves an
+  object of its own, and the same segment exists under two keys at a change of chain: the uploads a later whole upload
+  or the complete segment replaced are stale, deleted once the segment is complete, after the grace period.
 - **Key of the log at a change of chain**: the log is encrypted with the key of the latest chain at the time of
   upload, not with the key of the chain it extends. Restoring from a chain therefore also needs the chain key of the
   next one, and of later ones if uploads lagged: the index of the chain must say which key encrypts each object.
@@ -1487,8 +1494,9 @@ The tool can read all the data of the databases and replace it: it is treated as
   replication mode (it does not hold back a "smart" shutdown, and takes a place of `max_wal_senders`), less a margin
   of ten seconds, and the restore window stops at that time, never at the time of receipt. The agent carries the
   client tools of 19 (`psql`, `pg_receivewal`, `pg_basebackup`, `pg_isready`); the reconstruction and the copy back
-  run on the database image, with its own tools. The current segment is uploaded again, whole and in gzip, as it
-  grows. The restore accepts only files and folders from a backup; it neutralizes, in the configuration files and
+  run on the database image, with its own tools. The current segment is uploaded in pieces as it grows, each a gzip
+  member that the restore joins to the ones before it ([ADR 0060](adr/0060-upload-the-current-segment-in-pieces.md)).
+  The restore accepts only files and folders from a backup; it neutralizes, in the configuration files and
   `pg_hosts.conf`, the list of settings of 15 to 19 that run commands or load code, those that only give a secret
   included (`ssl_passphrase_command`, `pgsodium.getkey_script`); at each connection it sets aside those of the
   catalog, its `search_path` and the login triggers; it turns archiving off for good, and removes its own settings
@@ -1544,6 +1552,10 @@ The tool can read all the data of the databases and replace it: it is treated as
   procedure whose proof is the state the new version writes; going back to the former version is a button, put forward
   after five minutes. Set aside: the agents updated with the interface, one click for all, going back alone after a
   delay, and a second agent beside the first.
+- **The current segment in pieces** ([ADR 0060](adr/0060-upload-the-current-segment-in-pieces.md)): each upload holds
+  what the segment gained since the one before, and a restore joins them, so that a segment is stored about once. Set
+  aside: uploading less often, a shorter rule of the bucket, deleting with the agent's key, making the database switch
+  segments.
 - **Name**: Pitrus, site at `pitrus.dev` (header of this document). Set aside: names that cite the WAL, a database or
   a platform; those that promise more than v1 (OpenPITR); flat compounds (MinuteRestore, Rewindbase).
 - **Logo** (`docs/logo/pitrus.svg`): a citrus slice, echoing the name, with eight symmetric segments. The top left one

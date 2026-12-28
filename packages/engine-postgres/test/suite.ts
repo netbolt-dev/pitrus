@@ -388,6 +388,34 @@ export function defineVersionSuite(major: number, image?: SuiteImage): void {
       })();
     }
 
+    /**
+     * The segments with the last one, the current segment, as an agent uploads it in pieces (docs/adr/0060): its first
+     * version recorded, then the piece of each later version after the one before it, end to end in one file. A version
+     * given again as long as the one before, as on a quiet database, adds a member that holds nothing.
+     */
+    async function inPieces(
+      segments: readonly Recorded[],
+      name: string,
+    ): Promise<{ list: Recorded[]; pieces: number }> {
+      const last = segments.at(-1);
+      if (last === undefined || last.complete) throw new Error("No current segment to upload in pieces.");
+      const upTo = recorded.indexOf(last);
+      const versions = recorded
+        .slice(0, upTo + 1)
+        .filter((segment) => segment.name === last.name && segment.lineage === last.lineage && !segment.complete);
+      const [first, ...later] = versions;
+      if (first === undefined) throw new Error("No version of the current segment.");
+      const chunks: Uint8Array[] = [await readFile(first.path)];
+      let before = first;
+      for (const version of later) {
+        chunks.push(await bench.engine.segmentPiece(await readFile(version.path), version.start, before.end));
+        before = version;
+      }
+      const path = join(store, `${last.name}.${name}.pieces.gz`);
+      await writeFile(path, Buffer.concat(chunks));
+      return { list: [...segments.slice(0, -1), { ...last, path }], pieces: later.length };
+    }
+
     async function takeBackup(kind: BackupKind, previous?: BackupBounds): Promise<Taken> {
       const backup = bench.engine.backup(bench.agentAccess, kind, previous);
       const path = join(store, `backup-${String(backups.length + 1)}-${kind}.tar.gz`);
@@ -728,6 +756,15 @@ export function defineVersionSuite(major: number, image?: SuiteImage): void {
         expect(fromQuiet.output).toContain("recovery will replay the whole log");
         expect(await bench.sql(fromQuiet.container, "SELECT count(*) FROM ticks")).toBe(
           String(Number(await bench.sql(source, "SELECT count(*) FROM ticks")) + 1),
+        );
+
+        // The same, the current segment uploaded in pieces: the reconstruction's gzip reads the members as one.
+        const quietPieces = await inPieces(givenSegments, "quiet");
+        expect(quietPieces.pieces, "versions of the current segment after its first").toBeGreaterThan(1);
+        const fromPieces = await restore("pieces", quietTarget, givenBackups, quietPieces.list);
+        await expectRestoredTo(fromPieces, quietTarget);
+        expect(await bench.sql(fromPieces.container, "SELECT count(*) FROM ticks")).toBe(
+          await bench.sql(fromQuiet.container, "SELECT count(*) FROM ticks"),
         );
 
         // Every row committed before the end of the uploaded changes is restored, and none after.

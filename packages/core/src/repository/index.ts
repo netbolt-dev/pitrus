@@ -24,6 +24,7 @@ export {
   type ObjectRecord,
   readChainIndex,
   type SegmentEntry,
+  segmentObjects,
   type StoredIndexPart,
   type UploadedObject,
   type WrittenIndexPart,

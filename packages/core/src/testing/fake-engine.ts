@@ -250,11 +250,12 @@ function parsePosition(position: LogPosition): { lineage: string; index: number 
 }
 
 /**
- * The content of a segment the capture gave: readable until the capture is asked for the next segment, as the seam
- * allows, so that a reader that asks for more before storing it fails here as it could with a real engine.
+ * The content of a segment the capture gave, one line per change, the time it was written: readable until the capture
+ * is asked for the next segment, as the seam allows, so that a reader that asks for more before storing it fails here
+ * as it could with a real engine. Lines join end to end, as the pieces of a segment do (docs/adr/0060).
  */
-function segmentContent(value: unknown, gone: () => boolean): ReadableStream<Uint8Array> {
-  const bytes = new TextEncoder().encode(JSON.stringify(value));
+function segmentContent(times: readonly string[], gone: () => boolean): ReadableStream<Uint8Array> {
+  const bytes = new TextEncoder().encode(times.map((time) => `${time}\n`).join(""));
   return new ReadableStream(
     {
       pull(controller) {
@@ -640,6 +641,33 @@ export class FakeEngine implements Engine {
     const left = parsePosition(end);
     const right = parsePosition(start);
     return left.lineage === right.lineage && left.index === right.index;
+  }
+
+  /** The lines of a version after `from`: one line per change from `start`. */
+  segmentPiece(content: Uint8Array, start: LogPosition, from: LogPosition): Promise<Uint8Array> {
+    try {
+      const first = parsePosition(start);
+      const cut = parsePosition(from);
+      const text = new TextDecoder("utf-8", { fatal: true }).decode(content);
+      if (text !== "" && !text.endsWith("\n")) {
+        throw new Error("Not the content of a segment of the fake engine.");
+      }
+      const lines = text === "" ? [] : text.slice(0, -1).split("\n");
+      const offset = cut.index - first.index;
+      if (cut.lineage !== first.lineage || offset < 0 || offset > lines.length) {
+        throw new Error("A piece starts inside the version, from its start to its end.");
+      }
+      return Promise.resolve(
+        new TextEncoder().encode(
+          lines
+            .slice(offset)
+            .map((line) => `${line}\n`)
+            .join(""),
+        ),
+      );
+    } catch (error) {
+      return Promise.reject(error instanceof Error ? error : new Error(String(error)));
+    }
   }
 
   /**

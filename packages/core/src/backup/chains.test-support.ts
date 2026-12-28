@@ -59,6 +59,11 @@ export interface SegmentOptions {
   readonly encryptedWith?: string;
   /** The number of the upload, for the current segment. */
   readonly upload?: number;
+  /**
+   * For a current segment uploaded in pieces, how many uploads come before its last, numbered just before it: its last
+   * whole upload, then the pieces before the last (docs/adr/0060).
+   */
+  readonly pieces?: number;
   /** Its size as stored, 1000 bytes by default. */
   readonly size?: number;
 }
@@ -121,6 +126,24 @@ export class ChainBuilder {
         : { changes: timeRange(minute(options.changes[0]), minute(options.changes[1])) }),
       complete: options.upload === undefined,
       ...(options.upload === undefined ? {} : { upload: options.upload }),
+      ...(options.upload === undefined || options.pieces === undefined
+        ? {}
+        : {
+            pieces: Array.from({ length: options.pieces }, (_, index) =>
+              listed(
+                currentSegmentKey(
+                  AGENT,
+                  DATABASE,
+                  this.lineage,
+                  name,
+                  encryptedWith,
+                  (options.upload ?? 0) - (options.pieces ?? 0) + index,
+                ),
+                encryptedWith,
+                minute(from),
+              ),
+            ),
+          }),
       object: { ...listed(key, encryptedWith, minute(to)), size: options.size ?? 1000 },
     });
     this.#written = new Date(Math.max(this.#written.getTime(), minute(to).getTime()));

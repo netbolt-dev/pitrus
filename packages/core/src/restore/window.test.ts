@@ -208,6 +208,18 @@ describe("restoreWindow", () => {
       ]);
     });
 
+    it("reaches the current segment uploaded in pieces only while each of its objects can be used", () => {
+      const pieces = () =>
+        new ChainBuilder("a")
+          .backup(0, 5, 0, 2)
+          .log(0, 40, 0)
+          .segment(40, 47, 4, 7, { upload: 5, pieces: 2, changes: [4, 7] });
+      const chain = pieces().build();
+      expect(windowOf([chain])).toEqual([[2, before(7)]]);
+      const piece = chain.segments.at(-1)?.pieces?.[1]?.key ?? "";
+      expect(windowOf([pieces().build()], { unusable: new Set([piece]) })).toEqual([[2, before(4)]]);
+    });
+
     it("does not resume at an incremental backup of the same chain", () => {
       const a = new ChainBuilder("a").backup(0, 5, 0, 2).backup(50, 55, 5, 6).log(0, 40, 0).log(50, 80, 5);
       expect(windowOf([a.build()])).toEqual([[2, before(4)]]);

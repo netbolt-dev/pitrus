@@ -13,6 +13,7 @@ import {
   type IndexEntry,
   listedObjects,
   readChainIndex,
+  segmentObjects,
   type StoredIndexPart,
 } from "./chain-index.js";
 import { digestOf } from "./digest.js";
@@ -68,6 +69,26 @@ function segment(
   return options.upload === undefined
     ? { place: "segment", ...common }
     : { place: "current-segment", upload: options.upload, ...common };
+}
+
+/** An upload of the current segment that ends at `end`: whole, or with `from` a piece. */
+function upload(
+  name: string,
+  number: number,
+  end: string,
+  options: { from?: string; encryptedWith?: string; start?: string } = {},
+): IndexEntry {
+  return {
+    place: "current-segment",
+    name,
+    upload: number,
+    ...(options.from === undefined ? {} : { from: logPosition(options.from) }),
+    start: logPosition(options.start ?? `1/${name}`),
+    end: logPosition(end),
+    received: timeRange(at(1), at(2)),
+    ...facts,
+    encryptedWith: chainId(options.encryptedWith ?? identity.chain),
+  };
 }
 
 function refusal(write: () => unknown): RepositoryError {
@@ -155,6 +176,88 @@ describe("the index of a chain", () => {
     const complete = defined(writer.index);
     expect(complete.segments).toHaveLength(1);
     expect(complete.segments[0]).toMatchObject({ complete: true, object: { key: "agent-1/orders/log/1/s1.c2" } });
+  });
+
+  it("lists a current segment uploaded in pieces: its last whole upload, then the pieces after it", async () => {
+    const key = SigningKey.generate();
+    const writer = ChainIndexWriter.start(identity, await header(), key);
+    const parts: StoredIndexPart[] = [writer.write([backup(0), upload("s1", 0, "1/s1-a")], at(0))];
+    parts.push(writer.write([upload("s1", 1, "1/s1-b", { from: "1/s1-a" })], at(1)));
+    // A piece that holds no change proves later change times only.
+    parts.push(writer.write([upload("s1", 2, "1/s1-b", { from: "1/s1-b" })], at(2)));
+    const index = defined(writer.index);
+    const listed = defined(index.segments[0]);
+    expect(listed).toMatchObject({ start: "1/s1", end: "1/s1-b", complete: false, upload: 2 });
+    expect(segmentObjects(listed).map((object) => [object.key, object.listed])).toEqual([
+      ["agent-1/orders/log/1/s1.c1.current-0", at(0)],
+      ["agent-1/orders/log/1/s1.c1.current-1", at(1)],
+      ["agent-1/orders/log/1/s1.c1.current-2", at(2)],
+    ]);
+    expect(listedObjects(index).map((object) => object.key)).toContain("agent-1/orders/log/1/s1.c1.current-0");
+
+    // The piece records where it starts; a whole upload does not.
+    const entries = parts.map(
+      (part) =>
+        (JSON.parse(new TextDecoder().decode(part.bytes).split("\n")[0] ?? "") as { entries: { from?: string }[] })
+          .entries,
+    );
+    expect(entries.map((list) => list.map((entry) => entry.from))).toEqual([
+      [undefined, undefined],
+      ["1/s1-a"],
+      ["1/s1-b"],
+    ]);
+    const read = readChainIndex(parts, identity, key.verifyingKey);
+    expect(read.refusal).toBeUndefined();
+    expect(read.index).toEqual(index);
+
+    // A whole upload replaces the pieces, which a later piece follows; the complete segment replaces them all.
+    writer.write([upload("s1", 3, "1/s1-c")], at(3));
+    expect(defined(writer.index).segments[0]?.pieces).toBeUndefined();
+    expect(findListedObject(defined(writer.index), "agent-1/orders/log/1/s1.c1.current-1")).toBeUndefined();
+    writer.write([upload("s1", 4, "1/s1-d", { from: "1/s1-c" })], at(4));
+    expect(defined(writer.index).segments[0]?.pieces?.map((object) => object.key)).toEqual([
+      "agent-1/orders/log/1/s1.c1.current-3",
+    ]);
+    writer.write([segment("s1")], at(5));
+    const complete = defined(defined(writer.index).segments[0]);
+    expect(complete.pieces).toBeUndefined();
+    expect(segmentObjects(complete).map((object) => object.key)).toEqual(["agent-1/orders/log/1/s1.c1"]);
+  });
+
+  it("refuses a piece that does not follow, under the same key, an upload of its segment it lists", async () => {
+    const writer = ChainIndexWriter.start(identity, await header(), SigningKey.generate());
+    writer.write([backup(0)], at(0));
+    const cases: [readonly IndexEntry[], RegExp][] = [
+      [[upload("p1", 0, "1/p1-a", { from: "1/p1" })], /follows no upload of it/u],
+      [[upload("p2", 0, "1/p2-a"), upload("p2", 1, "1/p2-b", { from: "1/p2-x" })], /does not start where/u],
+      [
+        [upload("p3", 0, "1/p3-a"), upload("p3", 1, "1/p3-b", { from: "1/p3-a", start: "1/p3-elsewhere" })],
+        /does not start where/u,
+      ],
+      [[upload("p4", 0, "1/p4-a"), upload("p4", 1, "1/p4-b", { from: "1/p4-a", encryptedWith: next })], /another key/u],
+      [[segment("p5"), upload("p5", 1, "1/p5-b", { from: "1/p5F" })], /already complete/u],
+      [[upload("p6", 1, "1/p6-a"), upload("p6", 1, "1/p6-b", { from: "1/p6-a" })], /not newer/u],
+    ];
+    for (const [entries, problem] of cases) {
+      expect(refusal(() => writer.write(entries, at(1))).message).toMatch(problem);
+    }
+    expect(defined(writer.index).segments).toEqual([]);
+  });
+
+  it("refuses, read back, where a piece starts on a complete segment", async () => {
+    const key = SigningKey.generate();
+    const writer = ChainIndexWriter.start(identity, await header(), key);
+    const part = writer.write([backup(0), segment("s1")], at(0));
+    const payload = JSON.parse(new TextDecoder().decode(part.bytes).split("\n")[0] ?? "") as Record<string, unknown> & {
+      entries: Record<string, unknown>[];
+    };
+    const { format: _format, type: _type, ...document } = payload;
+    const second = defined(document.entries[1]);
+    second.from = "1/s1";
+    const forged = writeSignedDocument("index-part", document, key);
+    const reading = readChainIndex([{ ...part, bytes: forged }], identity, key.verifyingKey);
+    expect(reading.refusal?.kind).toBe("invalid-document");
+    expect(reading.index).toBeUndefined();
   });
 
   it("refuses what breaks its rules, and changes nothing then", async () => {

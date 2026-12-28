@@ -3,6 +3,7 @@
 - Status: accepted
 - Date: 2026-12-19
 - Amended: 2026-12-19, the state says when the agent released an abandoned database (see "Amendment" below)
+- Amended: 2026-12-28, the current segment uploaded in pieces (see "Amendment of 2026-12-28" below)
 
 ## Context
 
@@ -288,3 +289,18 @@ restores/<restore>/inputs                           a restore's inputs, outside 
 and the job that reads it carries its size and digest, which refuse any other content. Like `interface/`, `restores/`
 is outside the format of the chains: the verification does not list it, and `restores` joins the reserved names, so
 an agent cannot be named `interface` or `restores`.
+
+## Amendment of 2026-12-28: the current segment uploaded in pieces
+
+Each upload of the current segment held the segment from its start, so that a segment cost the square of the time it
+took to fill ([ADR 0060](0060-upload-the-current-segment-in-pieces.md)). An upload may now be a piece, what the
+segment gained since the upload before:
+
+- An entry `current-segment` may carry `from`, the position its piece starts at. Without it, the upload holds the
+  segment from its start and replaces the uploads listed before it. With it, a reader refuses the entry unless the
+  index lists an upload of the same segment, not complete, of the same `start`, whose `end` is exactly `from` and
+  whose `encryptedWith` is the piece's; `upload` still grows.
+- The index gives a segment listed by pieces as its last whole upload and the pieces after it, oldest first, which a
+  restore joins end to end. Each is listed, and becomes stale only once the complete segment replaces it.
+- The format version stays 1: a reader of an earlier version of Pitrus refuses an index part with `from`, as any field
+  the format does not define. The interface is updated before its agents (ADR 0058, ADR 0059).

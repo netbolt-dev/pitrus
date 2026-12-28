@@ -34,6 +34,7 @@ import {
   escapeKeyPart,
   type FullBackupReason,
   indexPartKey,
+  type CurrentSegmentEntry,
   type IndexEntry,
   type IndexedSegment,
   type Lineage,
@@ -90,6 +91,11 @@ export interface AgentTiming {
   readonly indexPartEvery: number;
   /** The shortest time between two uploads of the current segment. */
   readonly currentSegmentEvery: number;
+  /**
+   * How long the current segment goes in pieces before an upload of it is whole again (docs/adr/0060): the age of the
+   * oldest object a current segment needs stays under the delay of the bucket's rules.
+   */
+  readonly currentSegmentWholeEvery: number;
   /** How often the worker looks at what is due. */
   readonly tick: number;
   /** The first and the longest delay before retrying what failed. */
@@ -137,6 +143,7 @@ export interface AgentTiming {
 export const DEFAULT_TIMING: AgentTiming = {
   indexPartEvery: 60_000,
   currentSegmentEvery: 60_000,
+  currentSegmentWholeEvery: 24 * 3_600_000,
   tick: 1000,
   retryMin: 1000,
   retryMax: 60_000,
@@ -192,6 +199,11 @@ interface Chain {
   listedEnd: LogPosition | undefined;
   /** Segments uploaded while its full backup runs, listed once its start is known. */
   awaiting: { readonly entry: IndexEntry; readonly end: LogPosition }[];
+  /**
+   * The last upload of each current segment the chain lists, or keeps aside, by name: where a piece it takes starts,
+   * and the key it must be encrypted with (docs/adr/0060).
+   */
+  readonly tails: Map<string, { readonly end: LogPosition; readonly key: ChainId }>;
   closed: boolean;
   /** How many parts its index holds, for a chain closed before this run. */
   parts: number;
@@ -207,6 +219,13 @@ interface Upload {
    * that the versions are listed with growing numbers in the order they were queued.
    */
   readonly number?: number;
+  /**
+   * The chain whose key encrypts a version of the current segment, chosen when it is queued: a piece takes the key of
+   * the upload it follows (docs/adr/0060).
+   */
+  readonly chain?: ChainId;
+  /** For a piece of the current segment, where it starts: the end of the upload queued before it. */
+  readonly from?: LogPosition;
 }
 
 type Uploaded = { readonly entry: IndexEntry } | undefined;
@@ -262,6 +281,16 @@ export class DatabaseWorker {
   #partialUploadedAt = 0;
   /** The end of the last version of each current segment uploaded, by `nameIn`. */
   readonly #uploadedPartials = new Map<string, LogPosition>();
+  /**
+   * The last upload of each current segment this run queued, by `nameIn`: where the next piece starts, the chain whose
+   * key it takes, and when the last whole upload was queued (docs/adr/0060).
+   */
+  readonly #lastQueued = new Map<
+    string,
+    { readonly end: LogPosition; readonly chain: ChainId; readonly wholeAt: number }
+  >();
+  /** The current segments, by `nameIn`, whose next upload is whole: a chain that needs them could not take a piece. */
+  readonly #wholeNext = new Set<string>();
   readonly #uploadNumbers = new Map<string, number>();
   /** The segments whose current versions this run uploaded, and when each complete one was first listed. */
   readonly #partialNames = new Set<string>();
@@ -473,6 +502,7 @@ export class DatabaseWorker {
       closeAt: undefined,
       listedEnd: undefined,
       awaiting: [],
+      tails: new Map(),
       closed: true,
       parts: record.parts ?? 0,
     };
@@ -496,6 +526,7 @@ export class DatabaseWorker {
       closeAt: undefined,
       listedEnd,
       awaiting: [],
+      tails: new Map(),
       closed: false,
       parts: index.parts,
     };
@@ -745,6 +776,9 @@ export class DatabaseWorker {
     if (this.#partial?.segment.name === segment.name) {
       this.#partial = undefined;
     }
+    // Complete, the segment has no more pieces.
+    this.#lastQueued.delete(nameIn(segment.lineage, segment.name));
+    this.#wholeNext.delete(nameIn(segment.lineage, segment.name));
     // The bytes stay on disk: an upload reads them from the outbox when its turn comes, so that a storage that does not
     // answer fills the volume, up to the outbox's limit, and never the memory.
     this.#route(described);
@@ -926,6 +960,17 @@ export class DatabaseWorker {
   async #upload(upload: Upload): Promise<Uploaded> {
     const { agent, settings, encryption, storage, store, timing } = this.#context;
     const { segment } = upload;
+    let piece: Uint8Array | undefined;
+    if (upload.from !== undefined && upload.bytes !== undefined) {
+      try {
+        piece = await this.#context.engine.segmentPiece(upload.bytes, segment.start, upload.from);
+      } catch (error) {
+        // A fault of the engine: the next upload of the segment is whole, and holds this one's log.
+        this.#wholeNext.add(nameIn(segment.lineage, segment.name));
+        this.#log.warn("A piece of the current segment could not be cut", { error: errorText(error) });
+        return undefined;
+      }
+    }
     const existing = upload.complete ? this.#listedComplete(segment) : undefined;
     if (existing !== undefined) {
       // Listed before a restart that came before the outbox forgot it, by an open chain or the closed one before: the
@@ -943,13 +988,17 @@ export class DatabaseWorker {
       if (this.#isStopped()) {
         return undefined;
       }
-      const chain = this.#encryptingChain(segment.lineage);
+      const chain =
+        upload.chain === undefined
+          ? this.#encryptingChain(segment.lineage)
+          : this.#chains.find((item) => item.chain === upload.chain && !item.closed && item.log !== undefined);
       if (chain === undefined) {
-        // The lineage's chains closed meanwhile: nothing lists the segment any more.
+        // The lineage's chains closed meanwhile, or the chain whose key a version of the current segment takes:
+        // nothing lists it any more, and the next version goes under the key of the chain that takes the log then.
         return undefined;
       }
       try {
-        const bytes = upload.bytes ?? (await store.content(segment));
+        const bytes = piece ?? upload.bytes ?? (await store.content(segment));
         const upload_ = upload.complete ? undefined : upload.number;
         const key =
           upload_ === undefined
@@ -974,7 +1023,12 @@ export class DatabaseWorker {
           entry:
             upload_ === undefined
               ? { place: "segment", ...common }
-              : { place: "current-segment", upload: upload_, ...common },
+              : {
+                  place: "current-segment",
+                  upload: upload_,
+                  ...(upload.from === undefined ? {} : { from: upload.from }),
+                  ...common,
+                },
         };
       } catch (error) {
         failures++;
@@ -1065,12 +1119,22 @@ export class DatabaseWorker {
       if (upload.complete && chain.log.index?.segments.some((item) => item.name === segment.name && item.complete)) {
         continue;
       }
+      if (chain.listFrom !== undefined && engine.compare(segment.end, chain.listFrom) <= 0) continue;
+      if (entry.place === "current-segment") {
+        if (!this.#takes(chain, entry)) {
+          // The chain needs the segment, and lists none of it that the version follows: the next one is whole.
+          this.#wholeNext.add(nameIn(segment.lineage, segment.name));
+          continue;
+        }
+        chain.tails.set(segment.name, { end: entry.end, key: entry.encryptedWith });
+      } else {
+        chain.tails.delete(segment.name);
+      }
       if (chain.listFrom === undefined) {
         // Its full backup runs: whether it needs the segment is known once the backup ends.
         chain.awaiting.push({ entry, end: segment.end });
         continue;
       }
-      if (engine.compare(segment.end, chain.listFrom) <= 0) continue;
       waits.push(chain.log.add(entry));
       if (upload.complete) {
         chain.listedEnd = segment.end;
@@ -1109,7 +1173,24 @@ export class DatabaseWorker {
     );
   }
 
-  /** Uploads the current segment if it moved on since its last upload, at most once per interval. */
+  /**
+   * Whether a chain takes a version of the current segment: never one under the key of the chain before it, which the
+   * log leaves for the later chain's (docs/adr/0008); a piece, only when the chain lists, or keeps aside, the upload it
+   * follows, under the same key (docs/adr/0060).
+   */
+  #takes(chain: Chain, entry: CurrentSegmentEntry): boolean {
+    if (entry.encryptedWith === chain.log?.header.previousChain) return false;
+    if (entry.from === undefined) return true;
+    const tail = chain.tails.get(entry.name);
+    return tail?.end === entry.from && tail.key === entry.encryptedWith;
+  }
+
+  /**
+   * Uploads the current segment if it moved on since its last upload, at most once per interval: a piece, what it
+   * gained since the upload this run queued before, under that upload's key, unless it is the first upload of the
+   * segment in this run, its last whole upload is `currentSegmentWholeEvery` old, a chain that needs it could not take
+   * a piece, or the log takes another chain's key now (docs/adr/0060).
+   */
   #uploadPartial(force = false): void {
     const partial = this.#partial;
     const now = this.#now().getTime();
@@ -1145,14 +1226,36 @@ export class DatabaseWorker {
     if (uploaded !== undefined && engine.compare(segment.end, uploaded) < 0) {
       return;
     }
-    if (this.#encryptingChain(segment.lineage) === undefined) {
+    const chain = this.#encryptingChain(segment.lineage);
+    if (chain === undefined) {
       return;
     }
+    const base = this.#lastQueued.get(named);
+    const from =
+      base?.chain === chain.chain &&
+      !this.#wholeNext.has(named) &&
+      now - base.wholeAt < this.#context.timing.currentSegmentWholeEvery &&
+      engine.compare(segment.end, base.end) >= 0
+        ? base.end
+        : undefined;
+    this.#wholeNext.delete(named);
+    this.#lastQueued.set(named, {
+      end: segment.end,
+      chain: chain.chain,
+      wholeAt: from === undefined || base === undefined ? now : base.wholeAt,
+    });
     this.#partialUploadedAt = now;
     partial.uploaded = true;
     this.#uploadedPartials.set(named, segment.end);
     this.#partialNames.add(named);
-    this.#enqueue({ segment, complete: false, bytes: partial.bytes, number: this.#nextUpload(named) });
+    this.#enqueue({
+      segment,
+      complete: false,
+      bytes: partial.bytes,
+      number: this.#nextUpload(named),
+      chain: chain.chain,
+      ...(from === undefined ? {} : { from }),
+    });
   }
 
   // ---------------------------------------------------------------------------------------------------------------
@@ -1596,6 +1699,7 @@ export class DatabaseWorker {
       closeAt: undefined,
       listedEnd: undefined,
       awaiting: [],
+      tails: new Map(),
       closed: false,
       parts: 0,
     };
@@ -1737,11 +1841,7 @@ export class DatabaseWorker {
     chain.backups = number + 1;
     if (kind === "full") {
       chain.listFrom = bounds.start;
-      const awaiting = chain.awaiting;
-      chain.awaiting = [];
-      for (const item of awaiting) {
-        if (engine.compare(item.end, bounds.start) > 0) void chain.log.add(item.entry).catch(() => undefined);
-      }
+      this.#listAwaiting(chain, bounds.start);
       // The older chains of the lineage close once they list the log up to the end of this backup.
       for (const older of this.#chains) {
         if (older === chain || older.closed || older.log === undefined || older.lineage !== bounds.lineage) continue;
@@ -1783,6 +1883,50 @@ export class DatabaseWorker {
     };
     await this.#context.store.saveRecord(this.#record);
     this.#log.info("Backup done", { kind, chain: chain.chain, number, bytes: size });
+  }
+
+  /**
+   * Lists what a chain kept aside while its full backup ran: the log after the backup's start. A current segment
+   * uploaded in pieces is listed whole or not at all: its last whole upload and the pieces after it, when the last of
+   * them ends after the start (docs/adr/0060).
+   */
+  #listAwaiting(chain: Chain, start: LogPosition): void {
+    const { engine } = this.#context;
+    const log = chain.log;
+    if (log === undefined) return;
+    const awaiting = chain.awaiting;
+    chain.awaiting = [];
+    // Each upload of a current segment with the group it belongs to: a whole upload starts one, a piece extends it.
+    const groups: number[] = [];
+    const ends: LogPosition[] = [];
+    const open = new Map<string, number>();
+    for (const { entry, end } of awaiting) {
+      if (entry.place !== "current-segment") {
+        if (entry.place === "segment") open.delete(entry.name);
+        groups.push(-1);
+        continue;
+      }
+      let group = entry.from === undefined ? undefined : open.get(entry.name);
+      if (group === undefined) {
+        group = ends.length;
+        ends.push(end);
+        open.set(entry.name, group);
+      } else {
+        ends[group] = end;
+      }
+      groups.push(group);
+    }
+    chain.tails.clear();
+    awaiting.forEach(({ entry, end }, position) => {
+      const group = groups[position] ?? -1;
+      if (engine.compare(group === -1 ? end : (ends[group] ?? end), start) <= 0) return;
+      void log.add(entry).catch(() => undefined);
+      if (entry.place === "current-segment") {
+        chain.tails.set(entry.name, { end: entry.end, key: entry.encryptedWith });
+      } else if (entry.place === "segment") {
+        chain.tails.delete(entry.name);
+      }
+    });
   }
 
   // ---------------------------------------------------------------------------------------------------------------

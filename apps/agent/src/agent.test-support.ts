@@ -16,6 +16,7 @@ import {
   type BackupBounds,
   type BackupKind,
   type DatabaseAccess,
+  decryptVerifiedObject,
   deriveCertificationKey,
   type IndexedSegment,
   indexPartKey,
@@ -26,6 +27,8 @@ import {
   readChainIndex,
   readObjectBytes,
   restoreWindow,
+  segmentObjects,
+  unsealChainKey,
   type RestoreWindow,
   type Segment,
   SigningKey,
@@ -43,6 +46,7 @@ import { readSettings, type AgentSettings } from "./settings.js";
 export const TEST_TIMING: SupervisorTiming = {
   indexPartEvery: 30,
   currentSegmentEvery: 30,
+  currentSegmentWholeEvery: 24 * 3_600_000,
   tick: 5,
   retryMin: 5,
   retryMax: 40,
@@ -380,6 +384,25 @@ export class Installation {
 
   async window(): Promise<RestoreWindow> {
     return restoreWindow(await this.chains(), { engine: this.engine, now: new Date(this.now().getTime() + 1000) });
+  }
+
+  /**
+   * The content of a segment as a restore reads it: its objects, decrypted with the keys of the chains that encrypt
+   * them, end to end (docs/adr/0060).
+   */
+  async segmentContent(segment: IndexedSegment): Promise<string> {
+    const chains = await this.chains();
+    const chunks: Uint8Array[] = [];
+    for (const object of segmentObjects(segment)) {
+      const chain = chains.find((index) => index.chain === object.encryptedWith);
+      if (chain === undefined) throw new Error("No chain of the key that encrypts the object.");
+      const sealed = await readObjectBytes(this.storage, chain.sealedKeyObject.key, 1 << 20);
+      if (sealed === undefined) throw new Error("No sealed key.");
+      const key = await unsealChainKey(ageStreamEncryption, sealed, this.master.privateKey);
+      const plaintext = await decryptVerifiedObject(this.storage, ageStreamEncryption, object, [key]);
+      for await (const chunk of plaintext) chunks.push(chunk);
+    }
+    return Buffer.concat(chunks).toString("utf8");
   }
 
   /** Every version of each segment the parts of a chain's index listed, in the order of the parts. */

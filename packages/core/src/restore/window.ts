@@ -14,7 +14,13 @@ import {
   UsableChains,
 } from "../backup/log.js";
 import type { PublicKey } from "../encryption/keys.js";
-import type { ChainIndex, IndexedBackup, IndexedSegment, ObjectRecord } from "../repository/chain-index.js";
+import {
+  type ChainIndex,
+  type IndexedBackup,
+  type IndexedSegment,
+  type ObjectRecord,
+  segmentObjects,
+} from "../repository/chain-index.js";
 import type { ChainId } from "../repository/layout.js";
 import { timeRange, type TimeRange } from "../seams/values.js";
 
@@ -122,7 +128,7 @@ function bridge(
         break;
       }
       const tail = extended.at(-1);
-      if (!usable.object(segment.object) || tail === undefined) {
+      if (!usable.segment(segment) || tail === undefined) {
         return extended;
       }
       if (engine.compare(segment.start, tail.start) === 0) {
@@ -313,7 +319,7 @@ export function restoreSource(
     add(backup.object.encryptedWith);
   }
   for (const segment of segments) {
-    add(segment.object.encryptedWith);
+    for (const object of segmentObjects(segment)) add(object.encryptedWith);
   }
   const writtenBy: string[] = [];
   for (const key of keys) {
