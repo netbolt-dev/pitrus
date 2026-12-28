@@ -1,0 +1,12 @@
+{
+  "src/folder-lock.test.ts": {
+    "local/no-fixed-wait": {
+      "count": 2
+    }
+  },
+  "src/session.test.ts": {
+    "local/no-fixed-wait": {
+      "count": 3
+    }
+  }
+}

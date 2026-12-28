@@ -1,3 +1,5 @@
 import { defineConfig } from "vitest/config";
 
-export default defineConfig({});
+import { limits } from "../../vitest.shared.js";
+
+export default defineConfig({ test: { ...limits } });

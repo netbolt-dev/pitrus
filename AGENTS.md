@@ -9,7 +9,9 @@ through the Dokploy API. [CONTRIBUTING.md](CONTRIBUTING.md) has the full convent
   at the version of `packageManager` in `package.json` (`npm install --global pnpm@<version>`): a pnpm 10 or 11
   installed by npm stops at any other version, where the `pnpm` of corepack would download it.
 - `pnpm check`: the checks of the CI, through Turborepo. Unchanged tasks come from the cache; the output shows only
-  the tasks that fail.
+  the tasks that fail. `pnpm check`, `pnpm e2e` and `pnpm screenshots` run one at a time on a machine, whatever the
+  worktree (`scripts/turn.sh`, docs/adr/0060): one that says it waits is not stuck. Let it wait, in the
+  background: do not skip the wait (`PITRUS_NO_TURN=1`), nor stop the run of another session.
 - `pnpm -w turbo run <task> --filter=@pitrus/<package>`: one task (`build`, `typecheck`, `lint`, `test`) of one
   package.
 - `pnpm format`: Prettier writes every file.
@@ -40,8 +42,13 @@ through the Dokploy API. [CONTRIBUTING.md](CONTRIBUTING.md) has the full convent
   read first, and the copy kept. Its secrets come from its environment (the header of `apps/restore-cli/src/main.ts`
   lists them), never from its arguments. It needs a test Dokploy and a bucket; `pnpm --filter @pitrus/live restore`
   runs it on the test Dokploy.
-- `pnpm e2e`: the end-to-end tests of the interface (`apps/web/e2e`), through Turborepo, which builds the server and the
-  interface first. Playwright runs them in Chromium, with a virtual authenticator, in English and in French;
+- `pnpm -w turbo run e2e --filter=@pitrus/web -- keys procedures-fr`: some of the end-to-end tests of the interface, by
+  suite (the name of its file) or by suite and language, their servers alone started (`apps/web/e2e/run.ts`); what
+  follows the first option goes to Playwright (`-- keys -g "the passphrase"`). Run these for a change, not all of them:
+  the CI does.
+- `pnpm e2e`: all the end-to-end tests of the interface (`apps/web/e2e`), then of the website, through Turborepo, which
+  builds the server and the interface first. Playwright runs them in Chromium, with a virtual authenticator, in English
+  and in French;
   `screens.spec.ts` opens each screen, and `refused.spec.ts` the refusal to start, in each of the three languages of the
   interface, failing on a text left in English or past its place (docs/adr/0043). Outside `pnpm check`; Chromium is
   installed once with `pnpm --filter @pitrus/web exec playwright install chromium`. Its servers take ports between 4301
@@ -65,6 +72,9 @@ through the Dokploy API. [CONTRIBUTING.md](CONTRIBUTING.md) has the full convent
   them: take them again. The images a shared link of the site shows (`apps/site/src/public/share/`) and its touch icon
   come from them, from the logo and from each home page's hero: `pnpm --filter @pitrus/site share-images` renders
   them again, which the site's unit tests ask for once one of these changed.
+- `pnpm --filter @pitrus/live tests-needed`: which long tests (end to end, integration) the CI runs. On a pull request,
+  those of what it touches, on PostgreSQL 15 and 19; on `main`, each night, for a release and when started by hand on a
+  branch, all of them (docs/adr/0060). With `PITRUS_BASE=origin/main`, the answer for the current branch.
 - `pnpm --filter @pitrus/server db:generate`: writes the migration of a change to `apps/server/src/database/schema.ts`
   (drizzle-kit), which the server applies when it starts.
 - `pnpm --filter @pitrus/platform-dokploy live`: the Dokploy adapter against the test Dokploy, with the dedicated
@@ -221,6 +231,9 @@ From a package folder, add `-w` to run them at the root: `pnpm -w check`. Turbor
   Spanish in `es.ts`, in the words and the register of the glossary, each with its accents. A new text goes into the
   three files at once. The checks refuse a text written in a template, a key missing in a language, and a text left in
   English that the glossary does not keep, but not a text built in a script: pass it through `t` too.
+- A test waits for what it expects, never for a fixed time (docs/adr/0060). ESLint refuses the usual forms of a fixed
+  wait; the counts of `eslint-suppressions.json`, those written before the rule, only go down. A test the summary of a
+  CI run names as unstable is repaired, not left to its second try.
 - No emoji anywhere: code, comments, logs, texts of the screens, documentation, commits.
 - Times are stored and passed to commands in UTC; the interface shows local time.
 - No infrastructure detail in the repository (addresses, server names, buckets, domains, keys): they come from
@@ -233,9 +246,11 @@ From a package folder, add `-w` to run them at the root: `pnpm -w check`. Turbor
 
 ## Finishing a task
 
-1. `pnpm check` passes.
+1. `pnpm check` passes, and so do the end-to-end suites of the screens the change touches. The CI runs the rest: do not
+   run the whole of `pnpm e2e` nor the integration tests of what the change leaves as it was.
 2. Tests cover the change: the core with fake adapters, each adapter against the real thing.
 3. A changed decision updates `docs/architecture.md` and the guides it changes, and gets an ADR, in the same commit.
    An accepted ADR is never rewritten: a change is an amendment, dated, at its end.
 4. Commits follow Conventional Commits: imperative, a header of 72 characters at most, no emoji. Leave the DCO
-   sign-off to the person who certifies the contribution.
+   sign-off to the person who certifies the contribution, and ask for it before the pull request opens: the CI refuses
+   an unsigned commit.

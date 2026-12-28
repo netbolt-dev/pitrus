@@ -12,9 +12,9 @@
   },
   "scripts": {
     "prepare": "sh scripts/hooks.sh",
-    "check": "sh scripts/turbo.sh run build typecheck lint test format:check deps:check secrets:check workflows:check --continue=dependencies-successful --output-logs=errors-only",
-    "e2e": "sh scripts/turbo.sh run e2e --output-logs=new-only",
-    "screenshots": "sh scripts/turbo.sh run screenshots --filter=@pitrus/web --output-logs=new-only",
+    "check": "sh scripts/turn.sh env VITEST_MAX_WORKERS=2 sh scripts/turbo.sh run build typecheck lint test format:check deps:check secrets:check workflows:check --continue=dependencies-successful --output-logs=errors-only",
+    "e2e": "sh scripts/turn.sh sh scripts/turbo.sh run e2e --concurrency=1 --output-logs=new-only",
+    "screenshots": "sh scripts/turn.sh sh scripts/turbo.sh run screenshots --filter=@pitrus/web --output-logs=new-only",
     "turbo": "sh scripts/turbo.sh",
     "format": "prettier --write .",
     "format:check": "prettier --check .",

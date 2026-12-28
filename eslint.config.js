@@ -153,6 +153,86 @@ local.rules["no-unfollowable-imports"] = {
   },
 };
 
+// A test that waits for a fixed time passes on a quiet machine and fails on a busy one, or passes without proving
+// anything when what it waits for comes later (docs/adr/0060). It waits for what it expects instead. A timer in a loop
+// is let through: it spaces out the looks at a condition. So is the helper that takes its delay as a parameter: its
+// calls are looked at. The waits written before the rule are counted in the eslint-suppressions.json of each package.
+const TEST_FILES = [
+  "**/*.{test,spec}.{js,mjs,ts,mts}",
+  "{apps,packages}/*/test/**/*.{js,mjs,ts,mts}",
+  "apps/*/e2e/**/*.{js,mjs,ts,mts}",
+];
+const FUNCTIONS = new Set(["ArrowFunctionExpression", "FunctionDeclaration", "FunctionExpression"]);
+const LOOPS = new Set(["DoWhileStatement", "ForInStatement", "ForOfStatement", "ForStatement", "WhileStatement"]);
+
+/** The nodes around a node, the nearest first. */
+function* around(node) {
+  for (let outer = node.parent; outer; outer = outer.parent) yield outer;
+}
+
+/** Whether a node is in a loop of its own function. */
+function inLoop(node) {
+  for (const outer of around(node)) {
+    if (LOOPS.has(outer.type)) return true;
+    if (FUNCTIONS.has(outer.type)) return false;
+  }
+  return false;
+}
+
+/** Whether an expression is a parameter of a function around it. */
+const isParameter = (node) =>
+  node?.type === "Identifier" &&
+  [...around(node)].some(
+    (outer) =>
+      FUNCTIONS.has(outer.type) &&
+      outer.params.some((parameter) => parameter.type === "Identifier" && parameter.name === node.name),
+  );
+
+local.rules["no-fixed-wait"] = {
+  meta: {
+    type: "problem",
+    docs: { description: "A test waits for what it expects, never for a fixed time." },
+    messages: {
+      fixedWait:
+        "This waits for a fixed time: the test fails on a busy machine. Wait for what it expects (expect.poll, " +
+        "vi.waitFor, a loop on the condition, a fake clock), or give the reason of the exception.",
+    },
+    schema: [],
+  },
+  create(context) {
+    return {
+      CallExpression(node) {
+        const { callee } = node;
+        const report = () => {
+          context.report({ node, messageId: "fixedWait" });
+        };
+        // page.waitForTimeout(1000)
+        if (callee.type === "MemberExpression" && callee.property.name === "waitForTimeout") report();
+        if (callee.type !== "Identifier") return;
+        // await sleep(1000)
+        if (["delay", "sleep"].includes(callee.name) && node.parent.type === "AwaitExpression") {
+          if (!inLoop(node) && !isParameter(node.arguments[0])) report();
+        }
+        // new Promise((resolve) => setTimeout(resolve, 1000))
+        if (callee.name === "setTimeout") {
+          const executor = [...around(node)].find((outer) => FUNCTIONS.has(outer.type));
+          const [done, delay] = node.arguments;
+          if (
+            executor?.parent.type === "NewExpression" &&
+            executor.parent.callee.name === "Promise" &&
+            done?.type === "Identifier" &&
+            executor.params[0]?.name === done.name &&
+            !inLoop(executor.parent) &&
+            !isParameter(delay)
+          ) {
+            report();
+          }
+        }
+      },
+    };
+  },
+};
+
 // The attributes of an element whose value people read or hear.
 const TEXT_ATTRIBUTES =
   "/^(alt|title|placeholder|label|aria-label|aria-description|aria-placeholder|aria-roledescription|aria-valuetext)$/";
@@ -220,6 +300,10 @@ export default defineConfig(
         { argsIgnorePattern: "^_", varsIgnorePattern: "^_", caughtErrorsIgnorePattern: "^_" },
       ],
     },
+  },
+  {
+    files: TEST_FILES,
+    rules: { "local/no-fixed-wait": "error" },
   },
   // Components of the web interface: vue-eslint-parser for the file, typescript-eslint for its script. After the
   // block above, whose parser it replaces for these files.

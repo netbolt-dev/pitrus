@@ -6,8 +6,11 @@
 # interface's, which names it, pushed, signed with cosign (keyless, with the identity of this workflow), and
 # attested: the SBOM of each platform, on the image of that platform and on the index, and the build provenance.
 #
-# Until then, a comment on the release pull request says whether that version is first played on the test Dokploy, or
-# whether the CI is enough (docs/adr/0041).
+# The images wait for the CI of that commit, every long test on every version of PostgreSQL (docs/adr/0060): when it
+# fails, nothing is published. Once its failed jobs pass, run again those of this workflow.
+#
+# Until a version is merged, a comment on the release pull request says whether that version is first played on the test
+# Dokploy, or whether the CI is enough (docs/adr/0041).
 name: Release
 
 on:
@@ -96,9 +99,37 @@ jobs:
           fi
           gh pr comment "$number" --edit-last --create-if-none --body-file trial.md
 
+  tested:
+    name: CI of the version
+    needs: release-please
+    if: needs.release-please.outputs.created == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      actions: read # read the run of the CI
+    steps:
+      - name: Wait for the CI of this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        # ci.yml starts with this workflow, on the same push: its run may show a little later.
+        run: |
+          while true; do
+            run=$(gh run list --workflow ci.yml --commit "$GITHUB_SHA" --event push --limit 1 \
+              --json status,conclusion,url --jq '.[0] // empty | "\(.status) \(.conclusion) \(.url)"')
+            read -r status conclusion url <<< "${run:-missing - -}"
+            if [ "$status" = completed ]; then
+              echo "The CI of $GITHUB_SHA: $conclusion ($url)"
+              if [ "$conclusion" = success ]; then exit 0; fi
+              echo "::error::The CI of this version did not pass: $url. Once its failed jobs pass, run these again."
+              exit 1
+            fi
+            sleep 30
+          done
+
   agent:
     name: Image of the agent
-    needs: release-please
+    needs: [release-please, tested]
     if: needs.release-please.outputs.created == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
