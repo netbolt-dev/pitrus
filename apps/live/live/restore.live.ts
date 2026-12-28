@@ -202,12 +202,18 @@ it(
         const [expected = "", total = "", archived = ""] = fromOriginal.split("|");
         const [restored = "", copyArchived = "", copyMode = "", copyCommand = "", settled = ""] = fromCopy.split("|");
         const summary = result.lines.filter((line) => line.startsWith("pitrus-summary\t"));
+        // A segment uploaded in pieces is fetched as one file of several objects (docs/adr/0060).
+        const joined = Math.max(
+          1,
+          ...result.jobLogs.map((line) => Number(/"message":"Fetched".*"objects":(\d+)/u.exec(line)?.[1] ?? 1)),
+        );
         report.push(
           `PostgreSQL ${String(database.version)} ${what} (${minuteText(target)}): ${restored} rows restored, ` +
             `${expected} committed before the minute, ${total} in the original; segments ${String(source.segments.length)}, ` +
             `last ${last?.complete === true ? "complete" : "current"}; archive in the original ${archived}, ` +
             `in the copy ${copyArchived} (archive_mode ${copyMode}, archive_command "${copyCommand}"); ` +
             `restore settings removed ${settled}; summary lines ${String(summary.length)}; ` +
+            `most objects joined into one file ${String(joined)}; ` +
             `chain keys ${read?.keys.join(" ") ?? "unknown"}; ${String(seconds)} s`,
         );
         expect.soft(restored, `the rows of the copy of PostgreSQL ${String(database.version)} ${what}`).toBe(expected);
