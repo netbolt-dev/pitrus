@@ -14,6 +14,7 @@ import {
   type PlatformSession,
   parseVerifyingKey,
   pruneProgress,
+  type RepositoryIssue,
   type RepositoryProgress,
   type RepositoryReport,
   type RepositoryWatch,
@@ -82,6 +83,9 @@ export type DatabaseCheck = Pick<ProtectedDatabase, "agent" | "database"> &
     | { readonly status: "failed"; readonly error: unknown }
   );
 
+/** How many issues a round writes to the log one by one; the others are counted. */
+const ISSUES_LOGGED = 20;
+
 /** Why a round could not read the repository. */
 export type MonitoringStatus = "not-configured" | "storage-unreachable" | "checked";
 
@@ -120,6 +124,8 @@ export class MonitoringService implements OnApplicationBootstrap, OnApplicationS
   #indexes: readonly ChainIndex[] = [];
   /** The objects the last round found unusable although an index lists them. */
   #unusable: ReadonlySet<string> = new Set();
+  /** The issues the last round alerted on, as the log names them. */
+  #issues: ReadonlySet<string> = new Set();
   #snapshot: MonitoringSnapshot = { status: "not-configured", missing: [], readiness: {}, alerts: [], since: {} };
   #round: Promise<MonitoringSnapshot> | undefined;
   #timer: ReturnType<typeof setTimeout> | undefined;
@@ -335,6 +341,7 @@ export class MonitoringService implements OnApplicationBootstrap, OnApplicationS
     if (Object.keys(kept).length !== Object.keys(readiness).length) this.#write("readiness", kept);
     this.#indexes = report.agents.flatMap((agent) => agent.chains);
     this.#unusable = unusableObjects(report.issues);
+    this.#logIssues(round.watch.issues);
     await this.#alert(round.due, previous, round.sent);
     // Then what the retention lets go, from this round's chains: never from an object it refused.
     try {
@@ -354,6 +361,38 @@ export class MonitoringService implements OnApplicationBootstrap, OnApplicationS
       since: this.#since(alerts, watch, now),
     };
     return this.#snapshot;
+  }
+
+  /**
+   * Writes to the log what the verification found wrong, which neither the alert nor the screens name: each issue once,
+   * its kind and its key, at the round that first finds it, then that it is no longer found. An issue seen by one round
+   * alone leaves its trace there.
+   */
+  #logIssues(issues: readonly RepositoryIssue[]): void {
+    const found = new Set(issues.map((issue) => `${issue.kind} ${issue.key}`));
+    const write = (names: readonly string[], one: (name: string) => void, others: (count: number) => void) => {
+      names.slice(0, ISSUES_LOGGED).forEach(one);
+      if (names.length > ISSUES_LOGGED) others(names.length - ISSUES_LOGGED);
+    };
+    write(
+      [...found].filter((name) => !this.#issues.has(name)),
+      (name) => {
+        this.#log.warn(`The verification found: ${name}`);
+      },
+      (count) => {
+        this.#log.warn(`The verification found ${String(count)} more.`);
+      },
+    );
+    write(
+      [...this.#issues].filter((name) => !found.has(name)),
+      (name) => {
+        this.#log.log(`No longer found: ${name}`);
+      },
+      (count) => {
+        this.#log.log(`${String(count)} more are no longer found.`);
+      },
+    );
+    this.#issues = found;
   }
 
   /**

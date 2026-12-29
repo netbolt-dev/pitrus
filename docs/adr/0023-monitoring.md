@@ -197,3 +197,44 @@ Step S16 writes the agents' settings and holds the platform key during its proce
 Two databases may have the same name. An alert of the interface about a database says where the platform shows it, once
 Pitrus read it: after the name in a chat message, each part cleaned as the name is, and under `databasePlace` in the JSON
 document ([ADR 0055](0055-tell-databases-of-the-same-name-apart-by-their-place.md)). The agent's alerts do not change.
+
+## Amendment of 2026-12-29: an agent that writes during a round
+
+On 2026-12-29, an installation in production sent one `repository-damaged` at 05:44:22 UTC, for an agent whose
+backups went on. The overview showed no failure afterwards, and nothing said which object the round had found: the alert
+names none, the screens show the last round only, and the log said that the alert was sent, no more. The issue itself is
+therefore not known. The most likely cause was reproduced in a test:
+
+- A round lists the bucket, then reads the state of each agent. The agent stores a part of an index, then the state that
+  counts it, each about once a minute. When both land after the listing went past that index and before the state is
+  read, the state counts one part more than the listing holds, and the round reports the index as `rolled-back`; for a
+  chain that has just started, as `missing-index`. The next round finds nothing wrong.
+- The longer the listing takes, the more often both land there: it grows with the bucket. That round took up to seven
+  seconds, by the time its alert was sent.
+
+**What the listing lacks is read by its key before it is reported.** When the listing holds fewer parts of an index than
+the agent's state or the previous round counted, or no part of a chain the state counts, the verification reads the
+parts that follow by their keys. They must continue the index as the listing holds it, and be signed by the agent. When
+they are all there, nothing is reported. The first one missing ends the reading: an index rolled back or deleted costs
+one request more, and is reported at the same round as before. A part refused, or listed and then gone, is reported as
+before, without this reading.
+
+The report keeps the index as the listing holds it, since the objects of the later parts cannot be checked against a
+listing older than they are: the next round reads them. The progress keeps the count of the state, so that a part gone
+since is noticed.
+
+**The log of the interface names each issue**, by its kind and its key (`The verification found: missing-object
+<key>`), at the round that first finds it, then once it is no longer found. A round names at most twenty, and counts the
+others. Keys hold identifiers of Pitrus and names of log segments, never a secret. The issues the retention explains, and
+those of the agents retired, are neither alerted on nor written.
+
+Considered and left out:
+
+- Alerting only on what two rounds in a row find. It delays the alert of a real deletion by a minute, and hides what
+  one round alone finds instead of reading it right.
+- Reading the states before the listing. The keys of the states come from the listing (ADR 0061): it takes one more
+  listing for each agent, at every round.
+- Confirming each object the listing lacks with a request of its own. Where the bucket's rules expire the backups, the
+  indexes list them for ever: it would take a request for each, at every round. An object is stored before the part that
+  lists it, and only a backup is listed before its index: a false `missing-object` takes a backup, and the part that
+  lists it, both stored between the two pages of the listing where the one ends and the other begins.
