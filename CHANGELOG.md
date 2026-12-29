@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.1](https://github.com/netbolt-dev/pitrus/compare/v1.3.0...v1.3.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* stop alerting on an index written during the check ([#24](https://github.com/netbolt-dev/pitrus/issues/24)) ([5e13107](https://github.com/netbolt-dev/pitrus/commit/5e13107e0663091e5c529246f073251f4fcd9a20))
+
 ## [1.3.0](https://github.com/netbolt-dev/pitrus/compare/v1.2.0...v1.3.0) (2026-12-28)
 
 
