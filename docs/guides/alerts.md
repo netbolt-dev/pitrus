@@ -198,13 +198,15 @@ silent under **Failures**, and the restore window of its databases stops.
 does not verify, or is an older version of what Pitrus read before.
 
 - **Meanwhile**: the restore window counts only the chains whose objects are all there.
-- **Check**: in **Settings**, **Storage**, **Protection of the history**: what the storage key may do, the bucket's
-  versioning, and **What the rules of the bucket break** (a lifecycle rule that deletes too early, for example). With
-  versioning on, and a key that cannot erase versions, a deleted object stays at the provider as an earlier version.
+- **Check**: the log of Pitrus in Dokploy, which names each object and what is wrong with it, after
+  `The verification found:`. Then, in **Settings**, **Storage**, **Protection of the history**: what the storage key may
+  do, the bucket's versioning, and **What the rules of the bucket break** (a lifecycle rule that deletes too early, for
+  example). With versioning on, and a key that cannot erase versions, a deleted object stays at the provider as an
+  earlier version.
 - **Do**: if neither a rule nor a person of yours explains it, someone else may hold a storage key. Replace the keys
   at the provider, as after a compromise (see
   [recover Pitrus](recover-the-tool.md#before-you-start-was-the-lost-server-read)).
-- **Ends**: when the check no longer finds it.
+- **Ends**: when the check no longer finds it. The log then says `No longer found:`, and the object.
 
 ### `restore-refused`
 

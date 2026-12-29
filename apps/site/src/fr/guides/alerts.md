@@ -1,5 +1,5 @@
 ---
-sourceHash: e0f8937734e2a6b1
+sourceHash: f2583ae668259866
 ---
 
 # Répondre à une alerte {#respond-to-an-alert}
@@ -223,14 +223,15 @@ trouvé des objets refusés, manquants ou revenus en arrière.) Un objet du buck
 est une version plus ancienne de ce que Pitrus a lu auparavant.
 
 - **En attendant** : la fenêtre de restauration ne compte que les chaînes dont tous les objets sont là.
-- **À vérifier** : dans **Réglages**, **Stockage**, **Protection de l'historique** : ce que la clé du stockage peut
-  faire, le versioning du bucket, et **Ce que les règles du bucket cassent** (une règle d'expiration qui supprime trop
-  tôt, par exemple). Avec le versioning activé, et une clé qui ne peut pas effacer de versions, un objet supprimé reste
-  chez le fournisseur sous forme de version précédente.
+- **À vérifier** : les journaux de Pitrus dans Dokploy, qui nomment chaque objet et ce qui ne va pas, après
+  `The verification found:`. Puis, dans **Réglages**, **Stockage**, **Protection de l'historique** : ce que la clé du
+  stockage peut faire, le versioning du bucket, et **Ce que les règles du bucket cassent** (une règle d'expiration qui
+  supprime trop tôt, par exemple). Avec le versioning activé, et une clé qui ne peut pas effacer de versions, un objet
+  supprimé reste chez le fournisseur sous forme de version précédente.
 - **À faire** : si ni une règle ni une personne de chez vous ne l'explique, quelqu'un d'autre détient peut-être une clé
   du stockage. Remplacez les clés chez le fournisseur, comme après une compromission (voir
   [remettre Pitrus en place](recover-the-tool.md#before-you-start-was-the-lost-server-read)).
-- **Fin** : quand la vérification ne le trouve plus.
+- **Fin** : quand la vérification ne le trouve plus. Les journaux indiquent alors `No longer found:`, et l'objet.
 
 ### `restore-refused` {#restore-refused}
 

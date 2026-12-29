@@ -12,8 +12,9 @@ import {
   type OutboundRule,
 } from "@pitrus/core";
 import { FakePlatform, MemoryObjectStorage } from "@pitrus/core/testing";
+import { Logger } from "@nestjs/common";
 import { eq } from "drizzle-orm";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Database } from "../database/database.js";
 import { DATABASE as TOOL_DATA } from "../database/database.module.js";
@@ -384,6 +385,37 @@ describe("the monitoring", () => {
     expect(snapshot.watch?.agents[0]?.databases[0]?.window?.ranges.map((range) => range.end)).toEqual([
       new Date(before(30).getTime() - 1),
     ]);
+  });
+
+  it("writes to its log which object is wrong, once, then that it is no longer found", async () => {
+    await configure();
+    const { segments } = await agentWithAChain();
+    await monitoring().check();
+    const lines: string[] = [];
+    const keep = (message: unknown) => {
+      lines.push(String(message));
+    };
+    const spies = (["warn", "log"] as const).map((level) => vi.spyOn(Logger.prototype, level).mockImplementation(keep));
+    try {
+      const missing = segments[30] ?? "";
+      await storage.current.delete(missing);
+      await monitoring().check();
+      await monitoring().check();
+      expect(lines).toEqual([`The verification found: missing-object ${missing}`, "Alert sent: repository-damaged"]);
+
+      lines.length = 0;
+      await storage.current.put(missing, new Uint8Array([1, 2, 3]));
+      await monitoring().check();
+      expect(lines).toEqual([`No longer found: missing-object ${missing}`]);
+
+      lines.length = 0;
+      for (const key of segments.slice(0, 25)) await storage.current.delete(key);
+      await monitoring().check();
+      expect(lines.filter((line) => line.startsWith("The verification found: "))).toHaveLength(20);
+      expect(lines).toContain("The verification found 5 more.");
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
   });
 
   it("notices a state rolled back since the previous round, kept in the tool data", async () => {

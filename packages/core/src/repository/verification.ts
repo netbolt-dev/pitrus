@@ -165,7 +165,7 @@ function indexPartsByChain(
 }
 
 /** Reads the parts of an index in order, stopping at the first one missing: the reading reports the gap. */
-async function readParts(storage: ObjectStorage, parts: readonly { key: string }[]): Promise<StoredIndexPart[]> {
+async function readParts(storage: ObjectStorage, parts: Iterable<{ key: string }>): Promise<StoredIndexPart[]> {
   const stored: StoredIndexPart[] = [];
   for (const part of parts) {
     const bytes = await readDocumentBytes(storage, part.key);
@@ -177,6 +177,14 @@ async function readParts(storage: ObjectStorage, parts: readonly { key: string }
   return stored;
 }
 
+/** What identifies a chain's index, and the key that signs its parts. */
+interface IndexOwner {
+  readonly agent: AgentId;
+  readonly database: DatabaseId;
+  readonly chain: ChainId;
+  readonly key: VerifyingKey;
+}
+
 /**
  * Reads a chain's index: from part 0, or from an index an earlier verification gave, when the part at its head is
  * still stored unchanged and its signature verifies with the agent's current key, which then vouches for every part
@@ -186,7 +194,7 @@ async function readIndex(
   storage: ObjectStorage,
   parts: readonly { number: number; key: string }[],
   cached: ChainIndex | undefined,
-  owner: { agent: AgentId; database: DatabaseId; chain: ChainId; key: VerifyingKey },
+  owner: IndexOwner,
 ): Promise<{ read: number; reading: IndexReading }> {
   const headKey = cached === undefined ? undefined : parts[cached.parts - 1]?.key;
   if (cached !== undefined && headKey === indexPartKey(owner.agent, owner.database, owner.chain, cached.parts - 1)) {
@@ -211,6 +219,32 @@ function signedBy(bytes: Uint8Array, key: string, signingKey: VerifyingKey): boo
     }
     throw error;
   }
+}
+
+function* partKeys(owner: IndexOwner, from: number, to: number): Generator<{ key: string }> {
+  for (let part = from; part < to; part++) {
+    yield { key: indexPartKey(owner.agent, owner.database, owner.chain, part) };
+  }
+}
+
+/**
+ * Whether the parts of an index that the listing lacks, up to `count`, are stored after all. The agent writes while
+ * the repository is read: a part stored once the listing went past its index, then the state that counts it, read
+ * after the listing, look like an index rolled back. So what the listing lacks is read by its key before anything is
+ * reported: the parts must follow `index`, the index as the listing holds it, and verify. The first one missing ends
+ * the reading: an index rolled back costs one request.
+ */
+async function storedSinceListing(
+  storage: ObjectStorage,
+  index: ChainIndex | undefined,
+  count: number,
+  owner: IndexOwner,
+): Promise<boolean> {
+  const stored = await readParts(storage, partKeys(owner, index?.parts ?? 0, count));
+  const identity = { agent: owner.agent, database: owner.database, chain: owner.chain };
+  const reading =
+    index === undefined ? readChainIndex(stored, identity, owner.key) : continueChainIndex(index, stored, owner.key);
+  return (reading.index?.parts ?? 0) >= count;
 }
 
 /** Whether `later` is `chain` or follows it, by the `previousChain` each index records. */
@@ -300,7 +334,9 @@ async function checkChainKey(
  * - A chain's index is read part by part; the reading stops at the first part refused, and the parts before it stay.
  * - Each object an index lists is checked; one that is missing, or differs, is reported.
  * - An index or a state older than what the previous verification saw, or than what the agent's state records, is
- *   reported as rolled back.
+ *   reported as rolled back, once the parts the listing lacks were looked for by their keys: the agent may have stored
+ *   them since. The report then keeps the index as the listing holds it, whose objects it can check; the next
+ *   verification reads the rest.
  *
  * Read errors of the storage itself (network, access) are not issues: they reject the verification.
  */
@@ -377,15 +413,11 @@ export async function verifyRepository(
     const chains: ChainIndex[] = [];
     const found = indexPartsByChain(agent, agentKeys);
     for (const [path, { database, chain, parts }] of found) {
+      const owner: IndexOwner = { agent, database, chain, key: certificate.signingKey };
       let read: number;
       let reading: IndexReading;
       try {
-        ({ read, reading } = await readIndex(storage, parts, cached.get(path), {
-          agent,
-          database,
-          chain,
-          key: certificate.signingKey,
-        }));
+        ({ read, reading } = await readIndex(storage, parts, cached.get(path), owner));
       } catch (error) {
         issues.push(issueOf(error));
         continue;
@@ -415,7 +447,9 @@ export async function verifyRepository(
         state?.databases.find((entry) => entry.database === database)?.chains.find((entry) => entry.chain === chain)
           ?.parts ?? 0,
       );
-      if (index.parts < seen) {
+      // A part refused, or listed and gone, already explains the shortfall: only what the listing lacks is looked for.
+      const readWhole = reading.refusal === undefined && read === parts.length;
+      if (index.parts < seen && !(readWhole && (await storedSinceListing(storage, index, seen, owner)))) {
         issues.push({
           kind: "rolled-back",
           key: parts[0]?.key ?? path,
@@ -426,17 +460,29 @@ export async function verifyRepository(
     }
 
     // Chains the state or the previous verification knows, whose index is gone.
+    const recorded = new Map(
+      state?.databases.flatMap(({ database, chains: kept }) =>
+        kept.map(({ chain, parts }) => [chainPath(agent, database, chain), { database, chain, parts }] as const),
+      ),
+    );
     const expected = new Set<string>([
       ...Object.keys(options.known?.indexes ?? {}).filter((path) => path.startsWith(`${agent}/`)),
-      ...(state?.databases.flatMap((database) =>
-        database.chains.map((chain) => chainPath(agent, database.database, chain.chain)),
-      ) ?? []),
+      ...recorded.keys(),
     ]);
     const readPaths = new Set(chains.map((index) => chainPath(index.agent, index.database, index.chain)));
     for (const path of expected) {
-      if (!readPaths.has(path)) {
-        issues.push({ kind: "missing-index", key: path, message: `The chain's index is gone (${path})` });
+      if (readPaths.has(path)) continue;
+      // A chain the listing holds no part of, which the state counts: the agent may have started it since.
+      const started = found.has(path) ? undefined : recorded.get(path);
+      if (started !== undefined) {
+        const { database, chain, parts } = started;
+        const owner: IndexOwner = { agent, database, chain, key: certificate.signingKey };
+        if (await storedSinceListing(storage, undefined, parts, owner)) {
+          indexes[path] = Math.max(options.known?.indexes[path] ?? 0, parts);
+          continue;
+        }
       }
+      issues.push({ kind: "missing-index", key: path, message: `The chain's index is gone (${path})` });
     }
 
     // The objects the indexes list, each once.

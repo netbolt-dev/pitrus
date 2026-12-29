@@ -347,6 +347,116 @@ describe("the verification of a repository notices", () => {
   });
 });
 
+/** A storage whose first listing ends, then lets `write` run before anything is read: an agent at work meanwhile. */
+function writtenAfterListing(storage: ObjectStorage, write: () => Promise<unknown>): ObjectStorage {
+  let written = false;
+  return {
+    put: (key, content) => storage.put(key, content),
+    get: (key) => storage.get(key),
+    stat: (key) => storage.stat(key),
+    delete: (key) => storage.delete(key),
+    async *list(prefix) {
+      yield* storage.list(prefix);
+      if (written) return;
+      written = true;
+      await write();
+    },
+  };
+}
+
+describe("the verification of a repository an agent writes in meanwhile (docs/adr/0023)", () => {
+  it("does not take for a rollback a part stored after the listing, which the state read next counts", async () => {
+    const { installation, first } = await repository();
+    const c2 = defined(first.chains[1]);
+    const listed = defined(c2.index).parts;
+    const certificationKey = installation.certificationKey.verifyingKey;
+    const storage = writtenAfterListing(installation.storage, async () => {
+      await c2.uploadSegment("s4", contentOf(5000, 14), 12);
+      await c2.commit(12);
+      await first.writeState(at(12));
+    });
+    const partsOf = (report: RepositoryReport) =>
+      report.agents.flatMap((agent) => agent.chains).find((chain) => chain.chain === c2.id)?.parts;
+
+    const report = await verifyRepository(storage, { certificationKey, objects: "listed" });
+
+    expect(report.issues).toEqual([]);
+    // The index stays as the listing holds it, with the objects it can be checked against: the next one reads the rest.
+    expect(partsOf(report)).toBe(listed);
+    expect(report.progress.indexes["agent-1/orders/c2"]).toBe(listed + 1);
+    const next = await verifyRepository(storage, {
+      certificationKey,
+      objects: "listed",
+      known: report.progress,
+      indexes: report.agents.flatMap((agent) => agent.chains),
+    });
+    expect(next.issues).toEqual([]);
+    expect(partsOf(next)).toBe(listed + 1);
+  });
+
+  it("does not take for gone the index of a chain started after the listing, and notices it deleted later", async () => {
+    const { installation, second } = await repository();
+    const certificationKey = installation.certificationKey.verifyingKey;
+    let part = "";
+    const storage = writtenAfterListing(installation.storage, async () => {
+      const u2 = await second.startChain("users", "u2");
+      part = await u2.commit(12);
+      await second.writeState(at(12));
+    });
+
+    const report = await verifyRepository(storage, { certificationKey, objects: "listed" });
+
+    expect(report.issues).toEqual([]);
+    expect(report.progress.indexes["agent-2/users/u2"]).toBe(1);
+    await storage.delete(part);
+    const next = await verifyRepository(storage, { certificationKey, objects: "listed", known: report.progress });
+    expect(kinds(next)).toEqual(["missing-index agent-2/users/u2"]);
+  });
+
+  it("still reports a rollback when what is stored at the part's key does not verify", async () => {
+    const { installation, first } = await repository();
+    const c2 = defined(first.chains[1]);
+    const storage = writtenAfterListing(installation.storage, async () => {
+      await c2.uploadSegment("s4", contentOf(5000, 14), 12);
+      const part = await c2.commit(12);
+      await first.writeState(at(12));
+      await installation.storage.put(part, contentOf(100, 15));
+    });
+
+    const report = await verifyRepository(storage, {
+      certificationKey: installation.certificationKey.verifyingKey,
+      objects: "listed",
+    });
+
+    expect(kinds(report)).toEqual(["rolled-back agent-1/orders/chains/c2/index/0000000000"]);
+  });
+
+  it("asks once for an index rolled back by several parts, and reports it", async () => {
+    const { installation, first } = await repository();
+    const c2 = defined(first.chains[1]);
+    const removed: string[] = [];
+    for (const minute of [12, 13, 14]) removed.push(await c2.commit(minute));
+    await first.writeState(at(14));
+    for (const key of removed) await installation.storage.delete(key);
+    const asked: string[] = [];
+    const storage: ObjectStorage = {
+      ...writtenAfterListing(installation.storage, () => Promise.resolve()),
+      get: (key) => {
+        if (removed.includes(key)) asked.push(key);
+        return installation.storage.get(key);
+      },
+    };
+
+    const report = await verifyRepository(storage, {
+      certificationKey: installation.certificationKey.verifyingKey,
+      objects: "listed",
+    });
+
+    expect(kinds(report)).toEqual(["rolled-back agent-1/orders/chains/c2/index/0000000000"]);
+    expect(asked).toEqual(removed.slice(0, 1));
+  });
+});
+
 describe("the verification of the agents' states (docs/adr/0061)", () => {
   it("reads only the newest, and neither reads nor reports as unlisted the keys it superseded", async () => {
     const { installation, first } = await repository();

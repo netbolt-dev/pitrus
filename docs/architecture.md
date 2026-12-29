@@ -233,19 +233,20 @@ resumed to the end ([ADR 0033](adr/0033-restore-and-discard-from-the-interface.m
   itself after fifteen minutes of failure (`tool-backup-failing`,
   [ADR 0032](adr/0032-back-up-the-tool-data-signed-by-a-certified-interface-key.md)), and the overview shows it.
 
-Each alerts on what it sees ([ADR 0023](adr/0023-monitoring.md)). The agent alerts on the database, its log, its
-backups and its uploads, among them an overdue full backup (due for longer than the shorter of a day and half the
-schedule) and log that waits for its upload more than fifteen minutes. The interface checks the repository every
-minute, reading again only what changed, and alerts on an agent whose state has not changed for fifteen minutes by
-the interface's own clock, on a repository where an object is missing, refused or rolled back, and, when it holds a
-platform key, on a database whose start-up the platform changed so far that its restore would be refused: each
-procedure thus checks the protected databases at the end of its run, while the session holds the key (nothing in
-manual mode). The overview shows the restore window of each database, in local time, what the agent's state publishes
-(upload lag, retained log, warned of past the agent's thresholds), the latest full backup, warned of as overdue past
-the schedule the procedures write into the agent's settings, the full backups of the last 14 days, and the failures
-the interface finds, each with the time it was first found; those the agent finds go from the agent to the channel,
-and its state does not carry them. The interface's alerts say where the database is on the platform; an agent's give its
-name and identifier only ([ADR 0055](adr/0055-tell-databases-of-the-same-name-apart-by-their-place.md)). An alert goes once, then at most every six
+Each alerts on what it sees ([ADR 0023](adr/0023-monitoring.md)). The agent alerts on the database, its log, its backups
+and its uploads, among them an overdue full backup (due for longer than the shorter of a day and half the schedule) and
+log that waits for its upload more than fifteen minutes. The interface checks the repository every minute, reading again
+only what changed, and alerts on an agent whose state has not changed for fifteen minutes by the interface's own clock,
+on a repository where an object is missing, refused or rolled back (its log names each, once when it is found and once
+when it no longer is), and, when it holds a platform key, on a database whose start-up the platform changed so far that
+its restore would be refused: each procedure thus checks the protected databases at the end of its run, while the
+session holds the key (nothing in manual mode). The overview shows the restore window of each database, in local time,
+what the agent's state publishes (upload lag, retained log, warned of past the agent's thresholds), the latest full
+backup, warned of as overdue past the schedule the procedures write into the agent's settings, the full backups of the
+last 14 days, and the failures the interface finds, each with the time it was first found; those the agent finds go from
+the agent to the channel, and its state does not carry them. The interface's alerts say where the database is on the
+platform; an agent's give its name and identifier only ([ADR
+0055](adr/0055-tell-databases-of-the-same-name-apart-by-their-place.md)). An alert goes once, then at most every six
 hours while the failure lasts, in the channel's format (Discord, Slack or JSON); it counts as sent only once received,
 and the agent keeps on its volume what it knows of its alerts, so that a restart neither sends them again nor loses
 them.
@@ -544,14 +545,15 @@ created before it by a volume helper, so that deleting the job never reaches it
   - An agent keeps a single signing key: a new key goes with a new agent identifier.
   - Each signed document is signed over its exact bytes, as stored, and the reader checks the signature before
     reading the JSON.
-  - Rollback of an index (an older version, also signed) and deleted objects: detected against the agent's state,
-    which gives the number of parts of each index, and against what the previous verification saw, which the
-    interface keeps, pruned of the deleted chains and the retired agents; it also keeps the verified indexes and then
-    reads only their new parts. The agent makes the `sequence` of its state survive a restart, writes the state after
-    the parts it counts, and keeps the closed chains in it until they are deleted. Without that memory (repository
-    takeover), a state and indexes rolled back together, or everything an agent wrote deleted, are not seen: nothing
-    false gets in, but the restore window shrinks, and only the age of the state gives it away (silent agent). Only
-    the bucket protects against deletion (section 6).
+  - Rollback of an index (an older version, also signed) and deleted objects: detected against the agent's state, which
+    gives the number of parts of each index, and against what the previous verification saw, which the interface keeps,
+    pruned of the deleted chains and the retired agents; it also keeps the verified indexes and then reads only their
+    new parts. A part the state counts and the listing lacks is read by its key before anything is reported: the agent
+    may have stored it since (ADR 0023, amendment of 2026-12-29). The agent makes the `sequence` of its state survive a
+    restart, writes the state after the parts it counts, and keeps the closed chains in it until they are deleted.
+    Without that memory (repository takeover), a state and indexes rolled back together, or everything an agent wrote
+    deleted, are not seen: nothing false gets in, but the restore window shrinks, and only the age of the state gives it
+    away (silent agent). Only the bucket protects against deletion (section 6).
   - Rejected: trusting the first agent key found in S3, which a third party who writes to the bucket could replace
     before a repository takeover.
 

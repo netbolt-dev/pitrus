@@ -1,5 +1,5 @@
 ---
-sourceHash: e0f8937734e2a6b1
+sourceHash: f2583ae668259866
 ---
 
 # Responder a una alerta {#respond-to-an-alert}
@@ -222,14 +222,15 @@ encontró objetos rechazados, ausentes o revertidos.) Un objeto del bucket falta
 versión más antigua de lo que Pitrus leyó antes.
 
 - **Mientras tanto**: la ventana de restauración solo cuenta las cadenas cuyos objetos están todos presentes.
-- **Compruebe**: en **Ajustes**, **Almacenamiento**, **Protección del historial**: lo que puede hacer la clave de
-  almacenamiento, el versionado del bucket, y **Lo que rompen las reglas del bucket** (una regla de ciclo de vida que
-  elimina demasiado pronto, por ejemplo). Con el versionado activado, y una clave que no puede borrar versiones, un
-  objeto eliminado se queda en el proveedor como versión anterior.
+- **Compruebe**: el log de Pitrus en Dokploy, que nombra cada objeto y lo que le pasa, después de
+  `The verification found:`. Luego, en **Ajustes**, **Almacenamiento**, **Protección del historial**: lo que puede hacer
+  la clave de almacenamiento, el versionado del bucket, y **Lo que rompen las reglas del bucket** (una regla de ciclo de
+  vida que elimina demasiado pronto, por ejemplo). Con el versionado activado, y una clave que no puede borrar
+  versiones, un objeto eliminado se queda en el proveedor como versión anterior.
 - **Haga**: si ni una regla ni una persona de su equipo lo explica, puede que otra persona tenga una clave de
   almacenamiento. Reemplace las claves en el proveedor, como tras una intrusión (consulte
   [recuperar Pitrus](recover-the-tool.md#before-you-start-was-the-lost-server-read)).
-- **Termina**: cuando la comprobación ya no lo encuentra.
+- **Termina**: cuando la comprobación ya no lo encuentra. El log indica entonces `No longer found:`, y el objeto.
 
 ### `restore-refused` {#restore-refused}
 
