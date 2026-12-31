@@ -1,8 +1,12 @@
 import { describe, expect, it } from "vitest";
 
+import { agentId, databaseId } from "../repository/layout.js";
 import {
   type BucketRule,
+  deletedVersionsGuide,
+  folderExpiry,
   INCOMPLETE_UPLOAD_DAYS,
+  keptDuration,
   lifecycleDays,
   lifecycleGuide,
   NONCURRENT_DAYS,
@@ -185,6 +189,153 @@ describe("reviewLifecycleRules", () => {
     expect(review([...without, rule("odd", { unread: true, expireAfterDays: 3 })]).problems).toEqual([
       { kind: "unread", rule: "odd" },
     ]);
+  });
+});
+
+describe("a database with a kept duration of its own", () => {
+  const agent = agentId("agent-1");
+  const orders = { agent, database: databaseId("db-orders") };
+  const invoices = { agent, database: databaseId("db-invoices") };
+  const databases = [{ ...orders, keep: 12 * DAY }, invoices];
+  const input = { ...guide, databases };
+  const own = (rules: readonly BucketRule[]) => rules.filter((given) => given.id.endsWith("-db-orders"));
+  const check = (rules: readonly BucketRule[], versioned = true) =>
+    reviewLifecycleRules({ ...input, bucketRules: rules, versioned });
+
+  it("never keeps for longer than the others", () => {
+    expect(keptDuration(30 * DAY, undefined)).toBe(30 * DAY);
+    expect(keptDuration(30 * DAY, 12 * DAY)).toBe(12 * DAY);
+    expect(keptDuration(10 * DAY, 12 * DAY)).toBe(10 * DAY);
+  });
+
+  it("leaves the guide as it was without one, or once the general duration is no longer", () => {
+    expect(lifecycleGuide({ ...guide, databases: [orders, invoices] })).toEqual(lifecycleGuide(guide));
+    expect(lifecycleGuide({ ...guide, databases: [{ ...orders, keep: 30 * DAY }] })).toEqual(lifecycleGuide(guide));
+  });
+
+  it("gets the rules of a chain's places again, limited to its folder, beside the general ones", () => {
+    const rules = lifecycleGuide(input);
+    expect(rules.slice(0, lifecycleGuide(guide).length)).toEqual(lifecycleGuide(guide));
+    expect(own(rules)).toEqual(
+      ["backup", "basis", "segment", "current-segment"].map((place) => ({
+        id: `pitrus-${place}-db-orders`,
+        enabled: true,
+        prefix: `${PREFIX}agent-1/db-orders/`,
+        tags: { "pitrus-place": place },
+        expireAfterDays: 20,
+        expireNoncurrentAfterDays: NONCURRENT_DAYS,
+      })),
+    );
+    expect(new Set(rules.map((given) => given.id)).size).toBe(rules.length);
+  });
+
+  it("raises no problem with the rules of the guide, whose own ones select its folder alone", () => {
+    const result = check(lifecycleGuide(input));
+    expect(result.problems).toEqual([]);
+    expect(result.rules).toContainEqual({ places: ["backup"], age: 38 * DAY });
+    expect(result.rules).toContainEqual({ places: ["backup"], age: 20 * DAY, prefix: "agent-1/db-orders/" });
+  });
+
+  it("is told when its rules are missing: its backups stay as long as the others'", () => {
+    expect(check(lifecycleGuide(guide)).problems).toEqual([
+      {
+        kind: "kept-too-long",
+        folder: orders,
+        places: ["backup", "basis", "segment", "current-segment"],
+        days: 38,
+        needed: 20,
+      },
+    ]);
+  });
+
+  it("is told of one missing rule, of a longer one, and of a place no rule expires at all", () => {
+    const rules = lifecycleGuide(input);
+    expect(check(rules.filter((given) => given.id !== "pitrus-segment-db-orders")).problems).toEqual([
+      { kind: "kept-too-long", folder: orders, places: ["segment"], days: 38, needed: 20 },
+    ]);
+    const longer = rules.map((given) =>
+      given.id === "pitrus-backup-db-orders" ? { ...given, expireAfterDays: 25 } : given,
+    );
+    expect(check(longer).problems).toEqual([
+      { kind: "kept-too-long", folder: orders, places: ["backup"], days: 25, needed: 20 },
+    ]);
+    const without = rules.filter((given) => given.tags["pitrus-place"] !== "basis");
+    expect(check(without).problems).toEqual([
+      { kind: "kept-for-ever", places: ["basis"] },
+      { kind: "kept-too-long", folder: orders, places: ["basis"], needed: 20 },
+    ]);
+  });
+
+  it("is told when a rule of its folder is too short for it, compared with its own duration", () => {
+    const rules = lifecycleGuide(input).map((given) =>
+      given.id === "pitrus-backup-db-orders" ? { ...given, expireAfterDays: 10 } : given,
+    );
+    expect(check(rules).problems).toEqual([
+      { kind: "too-short", rule: "pitrus-backup-db-orders", days: 10, needed: 20, folder: orders },
+    ]);
+  });
+
+  it("is told when its short rules are still there once it follows the general duration again", () => {
+    const problems = reviewLifecycleRules({
+      ...guide,
+      databases: [orders, invoices],
+      bucketRules: lifecycleGuide(input),
+      versioned: true,
+    }).problems;
+    expect(problems).toHaveLength(4);
+    expect(problems[0]).toEqual({
+      kind: "too-short",
+      rule: "pitrus-backup-db-orders",
+      days: 20,
+      needed: 38,
+      folder: orders,
+    });
+  });
+
+  it("does not stand in for the general rules: its own expire its folder alone", () => {
+    expect(check(own(lifecycleGuide(input))).problems).toEqual([
+      { kind: "kept-for-ever", places: ["backup", "basis", "segment", "current-segment", "state"] },
+    ]);
+  });
+
+  it("is told when the versions of its objects outlive the days of the guide", () => {
+    const rules = lifecycleGuide(input).map((given) =>
+      given.expireNoncurrentAfterDays === undefined ? given : { ...given, expireNoncurrentAfterDays: 90 },
+    );
+    expect(check(rules).problems).toEqual([{ kind: "versions-kept", folder: orders }]);
+    expect(check(rules, false).problems).toEqual([]);
+  });
+
+  it("accepts general rules written folder by folder, as long as each database has its own", () => {
+    const general = (folder: string) =>
+      lifecycleGuide({ ...guide, prefix: `${PREFIX}${folder}` }).filter(
+        (given) => given.tags["pitrus-place"] !== undefined,
+      );
+    const rules = [...general("agent-1/db-invoices/"), ...own(lifecycleGuide(input)), ...general("agent-1/states/")];
+    expect(check(rules).problems).toEqual([]);
+    expect(check(rules.filter((given) => !given.prefix.includes("db-invoices"))).problems).toContainEqual({
+      kind: "kept-for-ever",
+      places: ["backup", "basis", "segment", "current-segment"],
+    });
+  });
+
+  it("reads for each folder the shorter of the rules that select it", () => {
+    const rules = lifecycleGuide(input);
+    expect(folderExpiry(rules, PREFIX, orders)).toEqual({ days: 20, versionDays: NONCURRENT_DAYS });
+    expect(folderExpiry(rules, PREFIX, invoices)).toEqual({ days: 38, versionDays: NONCURRENT_DAYS });
+    expect(folderExpiry(rules, PREFIX)).toEqual({ days: 38, versionDays: NONCURRENT_DAYS });
+    // One place without a rule keeps a part of its backups for ever.
+    expect(folderExpiry(rules.slice(1), PREFIX, invoices)).toEqual({});
+    expect(folderExpiry([], PREFIX, orders)).toEqual({});
+  });
+});
+
+describe("deletedVersionsGuide", () => {
+  it("deletes the versions Pitrus's deletions leave, and never expires a current object", () => {
+    const rules = deletedVersionsGuide(PREFIX);
+    expect(rules.map((given) => given.id)).toEqual(["pitrus-deleted-versions", "pitrus-incomplete-uploads"]);
+    expect(rules.every((given) => given.expireAfterDays === undefined)).toBe(true);
+    expect(folderExpiry(rules, PREFIX)).toEqual({ versionDays: NONCURRENT_DAYS });
   });
 });
 

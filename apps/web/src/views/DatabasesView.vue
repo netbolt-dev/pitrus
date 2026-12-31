@@ -25,11 +25,14 @@ import {
   type PlatformDatabase,
   type PlatformRelease,
   type RestoredDatabase,
+  type Retention,
   type WatchedDatabase,
 } from "../api.js";
 import DatabasePlace from "../components/DatabasePlace.vue";
+import DatabaseRetentionDialog from "../components/DatabaseRetentionDialog.vue";
 import ErrorMessage from "../components/ErrorMessage.vue";
 import RenameDialog from "../components/RenameDialog.vue";
+import { daysText, erasedText } from "../components/retention.js";
 import RepointDialog from "../components/RepointDialog.vue";
 import { useTexts } from "../i18n/index.js";
 import {
@@ -84,6 +87,10 @@ const platformError = ref<ErrorCode>();
 const keyError = ref<ErrorCode>();
 /** The database whose rename dialog is open. */
 const renaming = ref<DatabaseSummary>();
+/** The kept duration of each database; undefined until read, which the lists do without. */
+const retention = ref<Retention>();
+/** The database whose kept duration is open in its dialog. */
+const keeping = ref<DatabaseSummary>();
 /** The database whose deactivation dialog is open. */
 const deactivating = ref<DatabaseSummary>();
 const removeSettings = ref(false);
@@ -155,6 +162,16 @@ function databaseActions(database: DatabaseSummary): MenuAction[] {
       },
     });
   }
+  // Also of a database deactivated: its backups stay, for as long as their duration says (docs/adr/0063).
+  if (keptApart(database)) {
+    actions.push({
+      label: t("databases.changeKept"),
+      confirms: true,
+      select: () => {
+        keeping.value = database;
+      },
+    });
+  }
   if (database.state === "protected") {
     actions.push({
       label: t("databases.deactivate"),
@@ -213,6 +230,7 @@ const columns = computed<TableColumn[]>(() => [
   { key: "server", label: t("databases.server") },
   { key: "place", label: t("databases.place") },
   { key: "state", label: t("databases.state") },
+  { key: "kept", label: t("settings.keepDays") },
   { key: "since", label: t("databases.protectedSince") },
   { key: "action", label: t("databases.actions"), hideLabel: true, align: "end" },
 ]);
@@ -231,6 +249,23 @@ const platformColumns = computed<TableColumn[]>(() => [
   { key: "place", label: t("databases.place") },
   { key: "action", label: t("databases.actions"), hideLabel: true, align: "end" },
 ]);
+
+/** How long a database is kept, and after how long what it deleted has left its backups, as the bucket stands. */
+function keptOf(database: DatabaseSummary): { kept: string; erased: string | undefined } | undefined {
+  const entry = retention.value?.databases.find((known) => known.database === database.id);
+  if (entry === undefined) return undefined;
+  return entry.keepDays === null
+    ? { kept: t("databases.keptAll"), erased: undefined }
+    : { kept: daysText(entry.keepDays, t), erased: erasedText(entry.erasedAfterDays, t) };
+}
+/** Whether a database may be kept for less than the others, or is already: not for less than a day. */
+function keptApart(database: DatabaseSummary): boolean {
+  const read = retention.value;
+  const entry = read?.databases.find((known) => known.database === database.id);
+  if (read === undefined || entry === undefined || read.mode === "keep_everything") return false;
+  return entry.ownKeepDays !== null || (read.keepDays ?? 0) > 1;
+}
+const openedKept = computed(() => (opened.value === undefined ? undefined : keptOf(opened.value)));
 
 /** What tells each protected database from the others: its place, or its host name until Pitrus read the place. */
 const apart = computed(() => tellApart(databases.value));
@@ -298,7 +333,12 @@ const serverOfCopy = (copy: RestoredDatabase) =>
 
 async function load(): Promise<void> {
   try {
-    const [registry, copies, settings] = await Promise.all([api.databases(), api.restored(), api.settings()]);
+    const [registry, copies, settings] = await Promise.all([
+      api.databases(),
+      api.restored(),
+      api.settings(),
+      loadRetention(),
+    ]);
     databases.value = registry.databases;
     restored.value = copies.restored;
     platformName.value = settings.platform;
@@ -310,6 +350,11 @@ async function load(): Promise<void> {
   }
   await loadPlatform();
   if (narrow.value) await loadWatched();
+}
+
+/** The kept durations, which the list only adds to what it shows: without them, it shows the rest. */
+async function loadRetention(): Promise<void> {
+  retention.value = await api.retention().catch(() => retention.value);
 }
 
 /** The databases of the platform, read with its key: this browser hands it over alone when it remembers the keys. */
@@ -604,6 +649,9 @@ function selectCopy(key: string): void {
         <UiProperty :label="t('databases.place')">
           <DatabasePlace :place="opened.place" :host="opened.host" />
         </UiProperty>
+        <UiProperty v-if="openedKept" :label="t('settings.keepDays')">
+          {{ openedKept.kept }}<template v-if="openedKept.erased">, {{ openedKept.erased }}</template>
+        </UiProperty>
         <template v-if="detail">
           <UiProperty v-if="detail.window" :label="t('databases.windowLabel')">{{ detail.window }}</UiProperty>
           <UiProperty v-if="detail.gap" :label="t('databases.gapLabel')">
@@ -721,6 +769,12 @@ function selectCopy(key: string): void {
           </template>
           <template #cell-state="{ row }">
             <UiStatus :tone="STATES[row.state][1]">{{ t(STATES[row.state][0]) }}</UiStatus>
+          </template>
+          <template #cell-kept="{ row }">
+            <span v-if="keptOf(row)" data-testid="kept">
+              {{ keptOf(row)?.kept }}
+              <span v-if="keptOf(row)?.erased" class="subtle small block">{{ keptOf(row)?.erased }}</span>
+            </span>
           </template>
           <template #cell-since="{ row }">
             <UiRelativeTime v-if="row.state === 'activating'" :time="row.createdAt" />
@@ -903,6 +957,7 @@ function selectCopy(key: string): void {
 
   <RepointDialog v-model="repointing" @started="followRepoint" />
 
+  <DatabaseRetentionDialog v-model="keeping" :retention="retention" @changed="loadRetention" />
   <RenameDialog
     v-model="renaming"
     :platform-name="platformName"

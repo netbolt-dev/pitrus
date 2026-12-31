@@ -99,6 +99,20 @@ describe("the audit log's entries of the procedures", () => {
 });
 
 describe("the audit log's entries of the storage", () => {
+  it("name the database whose kept duration changed, and its days", () => {
+    expect(describe_("database_retention_changed", { databaseId: "d", name: "orders", keepDays: 12 })).toEqual({
+      key: "audit.actions.databaseRetentionChanged",
+      values: { name: "orders", days: 12 },
+    });
+    expect(describe_("database_retention_changed", { databaseId: "d", name: "orders", keepDays: 1 }).key).toBe(
+      "audit.actions.databaseRetentionOneDay",
+    );
+    expect(describe_("database_retention_changed", { databaseId: "d", name: "orders", keepDays: null })).toEqual({
+      key: "audit.actions.databaseRetentionGeneral",
+      values: { name: "orders" },
+    });
+  });
+
   it("say that the names were typed to let Pitrus delete more, never the names", () => {
     expect(describe_("storage_changed", { retention: "pitrus_deletes" }).key).toBe(
       "audit.actions.storageChangedPitrusDeletes",

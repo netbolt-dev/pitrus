@@ -369,6 +369,28 @@ export const protectedDatabases = sqliteTable(
 );
 
 /**
+ * The kept duration of a database's own (docs/adr/0063), shorter than the general one, attached to the folder of its
+ * backups rather than to its row above: it holds for the backups left there once the database is deactivated, or its
+ * row gone with a protection cleaned up. Empty until a person sets one. `keepDays` is null once the database follows
+ * the general duration again. `platformRef`: what a new protection of the same database takes it from.
+ */
+export const databaseRetention = sqliteTable(
+  "database_retention",
+  {
+    agentId: text("agent_id").notNull(),
+    databaseId: text("database_id").notNull(),
+    platformRef: text("platform_ref").notNull(),
+    keepDays: integer("keep_days"),
+    /** Pitrus deletes nothing of the database in the 24 hours that follow. */
+    changedAt: text("changed_at").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.agentId, table.databaseId] }),
+    index("database_retention_platform_ref").on(table.platformRef),
+  ],
+);
+
+/**
  * The procedures Pitrus carries out on an agent and its databases (docs/adr/0016, 0027, 0033): what their plan is
  * computed from and the shell's cursor, neither holding a secret. One unfinished procedure at a time per agent among
  * those that deploy it, since two would each deploy the agent with settings that lose the other's; a restore, the
@@ -498,6 +520,8 @@ export const monitoring = sqliteTable("monitoring", {
       "retention_deleted",
       "retention_state",
       "alerts_since",
+      "retention_rules",
+      "retention_watch",
     ],
   }).primaryKey(),
   value: text("value", { mode: "json" }).$type<unknown>().notNull(),

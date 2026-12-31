@@ -1,5 +1,5 @@
 ---
-sourceHash: 8c7175844b05f571
+sourceHash: 850cf07179dbddc3
 ---
 
 # Modelo de seguridad {#security-model}
@@ -175,6 +175,9 @@ tal como lo escribe la plantilla.
   su clave puede eliminar, y todas las páginas advierten de que el historial no está protegido. Active el versionado en
   el bucket: sin él, una clave que solo puede escribir borra una copia escribiendo encima. **Protección del historial**,
   en **Ajustes**, muestra lo que puede hacer la clave de almacenamiento.
+- **Cuánto tiempo sigue un dato borrado en las copias de seguridad.** Más que la duración conservada: Pitrus indica el
+  plazo al lado. Consulte
+  [cuánto tarda en desaparecer de verdad un dato borrado](protect.md#after-how-long-deleted-data-is-really-gone).
 - **La forma en que inicia sesión**: consulte [más arriba](#the-way-you-sign-in). Prefiera una llave de acceso.
 - **Con qué frecuencia pide Pitrus su inicio de sesión**: consulte [simple o estricto](#simple-or-strict).
 - **Quién guarda la clave maestra.** Si Pitrus la guarda sellada, una restauración no pide ningún archivo. Si no la

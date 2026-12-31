@@ -1254,6 +1254,9 @@ export const fr: Messages = {
     retentionNoneHint: "Le bucket grandit sans fin.",
     keepDays: "Durée gardée",
     keepDaysUnit: "jours",
+    keptForLess: "Bases gardées moins longtemps",
+    keptForLessHint: "La durée gardée d'une base se change depuis son menu, dans Bases.",
+    keptForLessWaits: "Sans effet tant que rien n'est supprimé.",
     keepDaysHint: "Toute minute de cette durée reste restaurable.",
     retentionConfirmTitle: "Supprimer des copies que les réglages actuels gardent",
     retentionConfirmIntro:
@@ -1452,6 +1455,8 @@ export const fr: Messages = {
     notProtected: "Non protégée",
     deactivate: "Désactiver",
     rename: "Renommer",
+    changeKept: "Changer la durée gardée",
+    keptAll: "Tout est gardé",
     renameTitle: "Renommer {name}",
     renameIntro:
       "{platform} montrera aussi ce nom. La base ne redémarre pas, et vos applications la joignent comme avant.",
@@ -2368,6 +2373,9 @@ export const fr: Messages = {
       chainKeysHandedOver: "Clés de chaîne d'une restauration remises jusqu'au {date}",
       restoredDatabaseKept: "Base restaurée gardée jusqu'au {date}",
       unknown: "Action inconnue : {action}",
+      databaseRetentionChanged: "Durée gardée de {name} réglée à {days} jours",
+      databaseRetentionOneDay: "Durée gardée de {name} réglée à 1 jour",
+      databaseRetentionGeneral: "{name} suit la durée gardée générale",
       storageChangedPitrusDeletesConfirmed:
         "Stockage modifié, anciennes copies supprimées par Pitrus, confirmé en tapant les noms de ce qu'il supprime",
       accountRecovered: "Accès retrouvé avec le fichier de secours : les sauvegardes sont rouvertes à ce compte",
@@ -2420,7 +2428,50 @@ export const fr: Messages = {
     keepAddress: "Gardez ensuite cette adresse : les passkeys y sont liées.",
     leavesPlace: "Cette page laisse place à Pitrus dès qu'il démarre.",
   },
+  ownRetention: {
+    title: "Durée gardée de {name}",
+    intro: "Toute minute de cette durée reste restaurable. Elle ne peut être que plus courte que la durée générale.",
+    general: "La durée générale",
+    generalHint: "Restaurable sur {days}, {erased}.",
+    shorter: "Une durée plus courte",
+    shorterHint: "Pour cette base seulement : les autres gardent la leur.",
+    daysHint: "Moins que la durée générale, {days}.",
+    rulesToSet: "Il faut alors d'autres règles dans le bucket : Pitrus les donne après l'enregistrement.",
+    seeLoss: "Voir ce qui sera perdu",
+    save: "Enregistrer",
+    back: "Retour",
+    loss: "Ces minutes ne seront plus restaurables, à partir de 24 heures après l'enregistrement.",
+    lossRules: "Ces minutes ne seront plus restaurables, une fois les règles posées dans le bucket.",
+    lossUnknown: "Pitrus n'a pas relu le bucket depuis son démarrage : il ne sait pas encore ce qui sera perdu.",
+    rulesNow:
+      "Enregistré. Posez maintenant les nouvelles règles dans le bucket : d'ici là, il garde cette base comme avant.",
+    seeRules: "Voir les règles à poser",
+    protectLabel: "Durée gardée de cette base",
+    protectHint: "Laissez vide pour la durée générale, {days}. Elle ne peut être que plus courte.",
+    protectRules: "Sa durée gardée demande des règles dans le bucket : les réglages les donnent.",
+  },
   retention: {
+    /** Combien de temps une base est gardée, et quand ce qu'elle a effacé a quitté ses sauvegardes (docs/adr/0063). */
+    dayOne: "1 jour",
+    days: "{days} jours",
+    erasedAfter: "Une donnée effacée d'une base a quitté ses sauvegardes après {days} au plus.",
+    erasedNever:
+      "Une donnée effacée d'une base ne quitte jamais ses sauvegardes : le bucket garde les anciennes versions, et aucune règle ne les supprime.",
+    erasedAfterShort: "effacé après {days} au plus",
+    erasedNeverShort: "jamais tout à fait effacé",
+    problemTooShortOf:
+      "{database} : la règle {rule} fait expirer après {days} jours, et sa durée gardée en demande {needed}.",
+    problemKeptTooLong:
+      "{database} : aucune règle à {needed} jours pour ces places, qui restent {days} jours : {places}.",
+    problemKeptForEverOf:
+      "{database} : aucune règle à {needed} jours pour ces places, qui restent pour toujours : {places}.",
+    problemVersionsKeptOf:
+      "{database} : le bucket garde les anciennes versions, et aucune règle ne les supprime à temps : ce qui en a été effacé reste dans ses sauvegardes.",
+    problemKeptPast:
+      "{database} : des copies plus vieilles que ses règles ne le permettent sont encore dans le bucket ({count}). Il leur manque peut-être l'étiquette que visent les règles.",
+    ownProblemsNotice: "Le bucket ne garde pas les copies de ces bases pendant la durée réglée : {databases}.",
+    versionRulesHint:
+      "Au format de put-bucket-lifecycle-configuration. Quand le bucket garde des versions, ce que Pitrus supprime y reste en ancienne version jusqu'à ce qu'une règle la supprime, et seul le propriétaire du bucket peut la poser.",
     title: "Protection de l'historique",
     intro:
       "Ce que la clé du stockage peut faire, tel que Pitrus le contrôle, et ce qu'il faut régler chez le fournisseur.",
@@ -2581,6 +2632,8 @@ export const fr: Messages = {
     platform_rate_limited:
       "La plateforme a refusé la clé : elle a atteint sa limite d'appels. Scellez ou remettez une clé sans limite dans les réglages de l'accès à la plateforme, puis réessayez.",
     storage_missing: "Réglez d'abord le stockage objet.",
+    own_retention_not_shorter: "La durée gardée d'une base ne peut être que plus courte que la durée générale.",
+    own_retention_unused: "Rien n'est supprimé pour l'instant : une durée propre à la base n'aurait aucun effet.",
     retention_confirmation_required:
       "Ce changement supprime des copies que les réglages actuels gardent : enregistrez-le de nouveau, et tapez le nom de chaque base qui en perdrait.",
     manual_mode_not_supported: "Cette action n'est pas encore disponible en mode à la main.",

@@ -620,7 +620,14 @@ describe("the server of an agent installed by hand, for a switchover that deploy
 describe("pointing the applications at a restored database", () => {
   it("makes the copy the protected database, the registry true at each step", async () => {
     const { original } = await restoredNextToTheOriginal();
+    const own = await ada.browser.put(`/api/retention/databases/${ORIGINAL}`, { keepDays: 13 }, await confirmed(ada));
+    expect(own.status).toBe(204);
     const { procedureId: id, databaseId: copyId } = await planRepoint();
+    // The copy holds the same data: it is kept no longer than its original.
+    const retention = (await (await ada.browser.get("/api/retention")).json()) as {
+      databases: { database: string; ownKeepDays: number | null }[];
+    };
+    expect(retention.databases.find(({ database }) => database === copyId)?.ownKeepDays).toBe(13);
     // Planned: the copy has its own identifier, the original is being let go, the copy is being repointed to.
     expect(protectedState(copyId)).toBe("activating");
     expect(protectedState(ORIGINAL)).toBe("deactivating");

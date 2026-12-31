@@ -1229,6 +1229,9 @@ export const en = {
     retentionNoneHint: "The bucket grows without end.",
     keepDays: "Kept duration",
     keepDaysUnit: "days",
+    keptForLess: "Databases kept for less",
+    keptForLessHint: "The kept duration of a database is changed from its menu, in Databases.",
+    keptForLessWaits: "Without effect while nothing is deleted.",
     keepDaysHint: "Any minute of this duration stays restorable.",
     retentionConfirmTitle: "Delete backups the current settings keep",
     retentionConfirmIntro:
@@ -1423,6 +1426,8 @@ export const en = {
     notProtected: "Not protected",
     deactivate: "Deactivate",
     rename: "Rename",
+    changeKept: "Change the kept duration",
+    keptAll: "Everything kept",
     renameTitle: "Rename {name}",
     renameIntro:
       "{platform} shows this name too. The database does not restart, and your applications reach it as before.",
@@ -2321,6 +2326,9 @@ export const en = {
       chainKeysHandedOver: "Chain keys of a restore handed over until {date}",
       restoredDatabaseKept: "Restored database kept until {date}",
       unknown: "Unknown action: {action}",
+      databaseRetentionChanged: "Kept duration of {name} set to {days} days",
+      databaseRetentionOneDay: "Kept duration of {name} set to 1 day",
+      databaseRetentionGeneral: "{name} follows the general kept duration",
       storageChangedPitrusDeletesConfirmed:
         "Storage changed, old backups deleted by Pitrus, confirmed by typing the names of what it deletes from",
       accountRecovered: "Access recovered with the rescue file: the backups are open to this account again",
@@ -2372,7 +2380,46 @@ export const en = {
     keepAddress: "Keep that address afterwards: the passkeys are bound to it.",
     leavesPlace: "This page gives way to Pitrus as soon as it starts.",
   },
+  ownRetention: {
+    title: "Kept duration of {name}",
+    intro: "Any minute of this duration stays restorable. It can only be shorter than the general one.",
+    general: "The general duration",
+    generalHint: "Restorable for {days}, {erased}.",
+    shorter: "A shorter duration",
+    shorterHint: "For this database only: the others keep theirs.",
+    daysHint: "Less than the general duration, {days}.",
+    rulesToSet: "The bucket then needs other rules: Pitrus gives them once this is saved.",
+    seeLoss: "See what will be lost",
+    save: "Save",
+    back: "Back",
+    loss: "These minutes will no longer be restorable, from 24 hours after this is saved.",
+    lossRules: "These minutes will no longer be restorable, once the rules are set in the bucket.",
+    lossUnknown: "Pitrus has not read the bucket since it started: it cannot tell yet what will be lost.",
+    rulesNow: "Saved. Now set the new rules in the bucket: until then, it keeps this database as before.",
+    seeRules: "See the rules to set",
+    protectLabel: "Kept duration of this database",
+    protectHint: "Leave it empty for the general duration, {days}. It can only be shorter.",
+    protectRules: "Its kept duration needs rules in the bucket: the settings give them.",
+  },
   retention: {
+    /** How long a database is kept, and when what it deleted has left its backups (docs/adr/0063). */
+    dayOne: "1 day",
+    days: "{days} days",
+    erasedAfter: "What is deleted from a database has left its backups after {days} at most.",
+    erasedNever:
+      "What is deleted from a database never leaves its backups: the bucket keeps old versions, and no rule deletes them.",
+    erasedAfterShort: "erased after {days} at most",
+    erasedNeverShort: "never fully erased",
+    problemTooShortOf: "{database}: the rule {rule} expires after {days} days, and its kept duration needs {needed}.",
+    problemKeptTooLong: "{database}: no rule at {needed} days for these places, which stay {days} days: {places}.",
+    problemKeptForEverOf: "{database}: no rule at {needed} days for these places, which stay for ever: {places}.",
+    problemVersionsKeptOf:
+      "{database}: the bucket keeps old versions, and no rule deletes them in time: what was deleted from it stays in its backups.",
+    problemKeptPast:
+      "{database}: backups older than its rules allow are still in the bucket ({count}). They may lack the tag the rules select by.",
+    ownProblemsNotice: "The bucket does not keep the backups of these databases for the duration set: {databases}.",
+    versionRulesHint:
+      "In the format of put-bucket-lifecycle-configuration. When the bucket keeps versions, what Pitrus deletes stays there as an old version until a rule deletes it, and only the bucket's owner can set one.",
     title: "Protection of the history",
     intro: "What the storage key may do, as Pitrus checks it, and what to set at the provider.",
     never: "Not checked yet",
@@ -2524,6 +2571,8 @@ export const en = {
     platform_rate_limited:
       "The platform refused the key: it reached its limit of requests. Seal or hand over a key without a limit in the platform access settings, then try again.",
     storage_missing: "Set up the object storage first.",
+    own_retention_not_shorter: "The kept duration of a database can only be shorter than the general one.",
+    own_retention_unused: "Nothing is deleted for now: a kept duration of its own would have no effect.",
     retention_confirmation_required:
       "This change deletes backups the current settings keep: save it again, and type the name of each database that would lose some.",
     manual_mode_not_supported: "This action is not available in manual mode yet.",

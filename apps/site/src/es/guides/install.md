@@ -1,5 +1,5 @@
 ---
-sourceHash: 9334f455bbb398a6
+sourceHash: ee8a613e2c8cb1b6
 ---
 
 # Instalar Pitrus {#install-pitrus}
@@ -186,15 +186,23 @@ elija otra cosa. En **Ajustes**, **Eliminación de las copias antiguas**, elija 
   clave; no puede configurarlas él mismo. Una de ellas, `pitrus-state`, hace expirar los estados de los agentes que
   otros más recientes han sustituido: si configuró las reglas con una versión anterior de Pitrus, añádala, ya que
   **Lo que rompen las reglas del bucket** cuenta los estados de los agentes entre los lugares conservados para siempre
-  mientras falte.
+  mientras falte. Las reglas están plegadas bajo **Reglas de ciclo de vida que configurar en el bucket**: haga clic ahí
+  para leerlas y copiarlas.
 - **Pitrus las elimina**: Pitrus necesita una clave que pueda eliminar, y quien la robe puede borrar el historial.
-  Todas las páginas lo advierten.
+  Todas las páginas lo advierten. Cuando el bucket guarda versiones, lo que Pitrus elimina se queda allí como versión
+  antigua hasta que una regla la elimina: el mismo lugar da entonces esa regla.
 - **No se elimina nada**: el bucket crece sin fin.
 
 Haga clic en **Guardar esta elección**. Cuando **Pitrus las elimina** eliminaría copias que la elección guardada
 conserva, Pitrus muestra primero lo que eliminaría, base de datos por base de datos, y le pide que escriba el nombre de
 cada base de datos que perdería copias; antes de haber leído el bucket, pide en su lugar la ruta de la instalación en el
 bucket (`<bucket>/<prefix>`). No se elimina nada en las 24 horas que siguen a un cambio.
+
+Bajo la **Duración conservada**, Pitrus indica tras cuántos días como máximo lo que se borra de una base de datos ha
+salido de sus copias de seguridad: más que la duración conservada, 48 días para 30 días conservados en PostgreSQL 17 y
+posteriores, 54 días en 15 y 16. Consulte [cuánto tarda en desaparecer de verdad un dato
+borrado](protect.md#after-how-long-deleted-data-is-really-gone). Una base de datos también se puede [conservar menos
+tiempo que las demás](protect.md#keep-a-database-for-less).
 
 **Protección del historial** muestra entonces lo que puede hacer la clave de almacenamiento, según la comprobación de
 Pitrus: si elimina, si puede borrar versiones, el versionado del bucket, el bloqueo de objetos y las reglas de ciclo

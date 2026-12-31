@@ -1,5 +1,5 @@
 ---
-sourceHash: 4e00fba9a65d4b70
+sourceHash: dc14900223875c6a
 ---
 
 # Proteger una base de datos {#protect-a-database}
@@ -82,9 +82,11 @@ administrador, y para la clave maestra, para que el archivo de rescate la devuel
 
 1. **Versión del motor**: se lee de la etiqueta de la imagen cuando la indica. Corríjala si hace falta: el primer
    trabajo la comprueba.
-2. Haga clic en **Proteger la base de datos**. Mientras la casilla de arriba no esté marcada, cuando la página la pide,
+2. **Duración conservada de esta base de datos**: déjela vacía para conservar esta base de datos tanto como las demás.
+   Consulte [conservar una base de datos menos tiempo](#keep-a-database-for-less).
+3. Haga clic en **Proteger la base de datos**. Mientras la casilla de arriba no esté marcada, cuando la página la pide,
    el botón no está disponible y muestra el motivo al lado.
-3. La confirmación indica todo lo que ocurre: el agente se instala primero si no hay ninguno, y **la base de datos se
+4. La confirmación indica todo lo que ocurre: el agente se instala primero si no hay ninguno, y **la base de datos se
    reinicia una vez**: sus conexiones se cortan un momento. Elija el momento oportuno y luego haga clic en **Proteger**.
    Si Pitrus no guarda la clave maestra, proporcione ahí el archivo de rescate: certifica la clave del agente.
 
@@ -141,6 +143,65 @@ se escribe nada, se queda donde está mientras el retraso de **Envíos** sigue c
 Cuando la operación de protección está **Terminada**, **Volver a las bases de datos** regresa a **Bases de datos**; la
 ventana está en la **Vista general**.
 
+## Conservar una base de datos menos tiempo {#keep-a-database-for-less}
+
+Una base de datos se puede conservar menos tiempo que la duración general de los ajustes, por ejemplo cuando usted
+prometió que lo que se borra de ella sale de las copias de seguridad en 30 días. Las demás conservan la suya. Su duración
+solo puede ser más corta.
+
+1. En **Bases de datos**, abra el menú **Más acciones** (los tres puntos) en su fila y elija **Cambiar la duración
+   conservada**. Una base de datos desactivada también lo tiene: sus copias se quedan tanto como diga su duración.
+2. Elija **Una duración más corta** y escriba los días. Bajo el campo, Pitrus indica tras cuántos días como máximo lo que
+   se borra de la base de datos ha salido de sus copias de seguridad. Esa es la cifra que hay que comparar con su
+   promesa, no la duración conservada: consulte
+   [cómo se calcula](#after-how-long-deleted-data-is-really-gone).
+3. Haga clic en **Ver lo que se perderá**: Pitrus muestra los minutos que dejarán de ser restaurables, si los hay. Cuando
+   Pitrus elimina él mismo las copias antiguas, usted escribe el nombre de la base de datos para confirmar, y no se
+   elimina nada en las 24 horas siguientes.
+4. Con las **Reglas de ciclo de vida del bucket**, configure las nuevas reglas en el bucket: **Ver las reglas que
+   configurar** lleva a ellas, en **Ajustes**, **Protección del historial**. Hasta entonces, el bucket conserva la base
+   de datos como antes. Las reglas sustituyen todo el documento: cópielo entero, no solo las reglas de la base de datos.
+
+Con la planificación por defecto y un bucket que guarda versiones, 12 días conservados cumplen una promesa de 30 días en
+PostgreSQL 17 y posteriores, y 6 días en PostgreSQL 15 y 16.
+
+La columna **Duración conservada** de **Bases de datos** muestra, para cada base de datos, su duración y el plazo que dan
+de verdad las reglas del bucket. Cuando no corresponden a la duración configurada, **Protección del historial** y la
+**Vista general** lo dicen, y Pitrus [envía una alerta](alerts.md#retention-mismatch) a las 24 horas.
+
+Si más tarde vuelve a proteger la base de datos, o apunta las aplicaciones a una copia restaurada de ella, su duración la
+acompaña.
+
+### Cuánto tarda en desaparecer de verdad un dato borrado {#after-how-long-deleted-data-is-really-gone}
+
+Bajo la **Duración conservada**, Pitrus indica tras cuántos días como máximo lo que se borra de una base de datos ha
+salido de sus copias de seguridad. Es más que la duración conservada, porque una restauración al minuto más antiguo
+necesita una copia completa anterior a ese minuto, y porque el bucket se toma su tiempo. Para 30 días conservados, con
+las reglas que indica Pitrus y un bucket que guarda versiones:
+
+| Lo que se suma                                                                      | PostgreSQL 17 y posteriores | PostgreSQL 15 y 16 |
+| ----------------------------------------------------------------------------------- | --------------------------- | ------------------ |
+| El registro aún sin enviar, hasta la copia siguiente en una base de datos tranquila | 1 día                       | 7 días             |
+| La duración conservada                                                              | 30 días                     | 30 días            |
+| La copia completa que la precede, con un día de margen                              | 8 días                      | 8 días             |
+| La versión antigua que guarda el bucket                                             | 7 días                      | 7 días             |
+| El bucket, que actúa una vez al día, dos veces seguidas                             | 2 días                      | 2 días             |
+| **Como máximo**                                                                     | **48 días**                 | **54 días**        |
+
+Pitrus calcula este plazo a partir de las reglas, y sigue el valor que usted escribe.
+
+El plazo no cubre:
+
+- un agente parado o con retraso, ni un proveedor que elimina con retraso;
+- una base de datos que usted restauró junto a la original: conserva sus datos hasta que la descarte;
+- las demás copias de seguridad de la base de datos, como las que hace el propio Dokploy: conservan lo eliminado durante
+  el tiempo que digan sus propios ajustes;
+- lo que PostgreSQL deja de una fila eliminada en sus propios archivos, que las copias completas siguientes recogen.
+  Ninguna restauración la muestra. Si debe desaparecer todo rastro, ejecute `VACUUM FULL` en la tabla después del
+  borrado: bloquea la tabla mientras se ejecuta;
+- los índices y las claves selladas de las copias, que se quedan: fechas, tamaños y nombres, nunca el contenido de una
+  base de datos.
+
 ## Renombrar una base de datos {#rename-a-database}
 
 Dokploy propone el mismo nombre, `database`, para cada base de datos nueva. Para dar uno propio a una de ellas, abra el
@@ -169,4 +230,4 @@ nueva protección. Haga clic en **Desactivar la base de datos** para confirmar.
 ## En un teléfono {#on-a-phone}
 
 Proteger una base de datos instala un agente y pide claves: en un teléfono, la página indica que se hace en un
-ordenador. Renombrarla también. La lista de bases de datos sigue siendo legible en él.
+ordenador. Renombrarla y cambiar su duración conservada también. La lista de bases de datos sigue siendo legible en él.

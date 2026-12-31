@@ -10,6 +10,7 @@ import {
   blockingChains,
   type ChainDeletion,
   chainsToDelete,
+  type LifecycleRule,
   removedByRetention,
   type RetentionPolicy,
 } from "./retention.js";
@@ -44,7 +45,8 @@ export interface RepositoryRetentionInput {
   readonly chains: readonly ChainIndex[];
   /** The keys of the objects that verification refused or found missing. */
   readonly unusable?: ReadonlySet<string>;
-  readonly policy: RetentionPolicy;
+  /** The retention of a database: one may keep its backups for less than the others (docs/adr/0063). */
+  readonly policy: (agent: AgentId, database: DatabaseId) => RetentionPolicy;
   /** The engine of a name; a database whose engine the interface lacks is left alone. */
   readonly engine: (name: string) => Engine | undefined;
   readonly now: Date;
@@ -92,13 +94,14 @@ function engineOf(chains: readonly ChainIndex[], engine: (name: string) => Engin
 export function repositoryRetention(input: RepositoryRetentionInput): RepositoryRetention {
   const deletions: DatabaseDeletion[] = [];
   const blocked: RetentionBlock[] = [];
-  if (input.policy.kind !== "pitrus") return { deletions, blocked };
   for (const { agent, database, chains } of chainsByDatabase(input.chains)) {
+    const policy = input.policy(agent, database);
+    if (policy.kind !== "pitrus") continue;
     const engine = engineOf(chains, input.engine);
     if (engine === undefined) continue;
     const blocking = blockingChains(chains);
     if (blocking.length > 0) blocked.push({ agent, database, chains: blocking });
-    const chosen = chainsToDelete(chains, input.policy.keep, {
+    const chosen = chainsToDelete(chains, policy.keep, {
       engine,
       now: input.now,
       ...(input.unusable === undefined ? {} : { unusable: input.unusable }),
@@ -119,7 +122,11 @@ export interface AbsencesInput {
    * present, so that an absence never explains itself.
    */
   readonly chains: readonly ChainIndex[];
-  readonly policy: RetentionPolicy;
+  /**
+   * The rules of the bucket that explain an absence: those in force when they are the retention, and those it held
+   * before (`followRules`), whatever the retention now.
+   */
+  readonly rules: readonly LifecycleRule[];
   readonly engine: (name: string) => Engine | undefined;
   readonly now: Date;
   /**
@@ -142,7 +149,7 @@ const DELETION_ISSUES: ReadonlySet<RepositoryIssue["kind"]> = new Set([
  * - every absence of a chain Pitrus recorded before deleting it, its index gone or cut short included, whatever the
  *   policy now: Pitrus deleted it, or deletes it, and only the chains it recorded (a chain it would delete but did
  *   not, in the 24 hours after a change or with a key refused, is not explained: its absence is an attack or a fault);
- * - with lifecycle rules, an object the bucket's rules may have expired (`removedByRetention`).
+ * - an object the bucket's rules may have expired while they were in force (`removedByRetention`).
  * Every other issue stays, and is alerted on.
  */
 export function explainAbsences(input: AbsencesInput): ReadonlySet<string> {
@@ -155,13 +162,18 @@ export function explainAbsences(input: AbsencesInput): ReadonlySet<string> {
   for (const issue of input.issues) {
     if (DELETION_ISSUES.has(issue.kind) && recorded.has(issue.key)) explained.add(issue.key);
   }
-  if (input.policy.kind !== "lifecycle-rules") return explained;
+  if (input.rules.length === 0) return explained;
   const missing = new Set(input.issues.filter((issue) => issue.kind === "missing-object").map((issue) => issue.key));
   if (missing.size === 0) return explained;
   for (const { chains } of chainsByDatabase(knownChains(input.chains))) {
     const engine = engineOf(chains, input.engine);
     if (engine === undefined) continue;
-    for (const key of removedByRetention(missing, chains, input.policy, { engine, now: input.now })) {
+    for (const key of removedByRetention(
+      missing,
+      chains,
+      { kind: "lifecycle-rules", rules: input.rules },
+      { engine, now: input.now },
+    )) {
       explained.add(key);
     }
   }

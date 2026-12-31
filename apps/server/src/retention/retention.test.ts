@@ -9,11 +9,15 @@ import {
   type ChainId,
   chainId,
   ChainIndexWriter,
+  type DatabaseId,
   databaseId,
+  DEFAULT_BACKUP_SCHEDULE,
   deriveCertificationKey,
+  erasedAfterDays,
   type IndexEntry,
   indexPartKey,
   type KeyPair,
+  lifecycleGuide,
   lineage,
   logPosition,
   parseDigest,
@@ -49,7 +53,13 @@ import type { MonitoringPorts } from "../monitoring/monitoring.ports.js";
 import { MonitoringService } from "../monitoring/monitoring.service.js";
 import { app, clock, startServerWith, stopServer } from "../server.test-support.js";
 import { SettingsService } from "../settings/settings.service.js";
-import { RETENTION_EVERY, RETENTION_GRACE, RetentionService } from "./retention.service.js";
+import {
+  INSPECTION_WHILE_MISMATCHED,
+  MISMATCH_ALERTS_AFTER,
+  RETENTION_EVERY,
+  RETENTION_GRACE,
+  RetentionService,
+} from "./retention.service.js";
 
 // The retention of the interface against a repository written in memory as an agent writes it (docs/adr/0035): what
 // it deletes when Pitrus deletes, and when it deletes nothing; what it tells the monitoring of the absences; what a
@@ -57,6 +67,8 @@ import { RETENTION_EVERY, RETENTION_GRACE, RetentionService } from "./retention.
 
 const AGENT = agentId("agent-1");
 const DATABASE = databaseId("orders");
+/** Another database of the agent, which the tests keep for less than the first. */
+const SHORT = databaseId("clients");
 const LINEAGE = lineage("1");
 const DIGEST = parseDigest(`sha256:${"ab".repeat(32)}`);
 const DAY = 86_400_000;
@@ -137,15 +149,16 @@ async function writeChain(options: {
   readonly segments: number;
   readonly firstPosition: number;
   readonly closed: boolean;
+  readonly database?: DatabaseId;
 }): Promise<string[]> {
-  const { chain, from } = options;
+  const { chain, from, database = DATABASE } = options;
   const keys: string[] = [];
   const put = async (key: string) => {
     await storage.current.put(key, new Uint8Array([1, 2, 3]));
     keys.push(key);
   };
   const object = { size: 3, digest: DIGEST, encryptedWith: chain };
-  await put(sealedKeyKey(AGENT, DATABASE, chain));
+  await put(sealedKeyKey(AGENT, database, chain));
   const start = options.firstPosition;
   const entries: IndexEntry[] = [
     {
@@ -160,11 +173,11 @@ async function writeChain(options: {
     },
     { place: "basis", number: 0, ...object },
   ];
-  await put(backupKey(AGENT, DATABASE, chain, 0));
-  await put(basisKey(AGENT, DATABASE, chain, 0));
+  await put(backupKey(AGENT, database, chain, 0));
+  await put(basisKey(AGENT, database, chain, 0));
   for (let minute = 0; minute < options.segments; minute++) {
     const name = `seg-${String(start + minute).padStart(6, "0")}`;
-    await put(segmentKey(AGENT, DATABASE, LINEAGE, name, chain));
+    await put(segmentKey(AGENT, database, LINEAGE, name, chain));
     const received = timeRange(before(from - 2 - minute), before(from - 3 - minute));
     entries.push({
       place: "segment",
@@ -177,13 +190,13 @@ async function writeChain(options: {
     });
   }
   const writer = ChainIndexWriter.start(
-    { agent: AGENT, database: DATABASE, chain },
+    { agent: AGENT, database, chain },
     {
       engine: { name: engine.name, version: "1" },
       lineage: LINEAGE,
       chainKey: chainKey.publicKey,
       sealedKey: { size: 3, digest: DIGEST },
-      databaseName: "Orders",
+      databaseName: database === DATABASE ? "Orders" : "Clients",
     },
     signingKey,
   );
@@ -201,7 +214,7 @@ async function deleteStates(): Promise<void> {
 }
 
 /** Writes the agent, certified, and its state naming the chains given. */
-async function writeAgent(chains: readonly ChainId[]): Promise<void> {
+async function writeAgent(chains: readonly ChainId[], others: readonly ChainId[] = []): Promise<void> {
   await storage.current.put(
     agentKey(AGENT),
     certifyAgent(
@@ -218,13 +231,16 @@ async function writeAgent(chains: readonly ChainId[]): Promise<void> {
         sequence,
         written: before(1),
         databases: [
-          {
-            database: DATABASE,
-            chains: chains.map((chain) => ({ chain, parts: 1 })),
+          { database: DATABASE, chains },
+          { database: SHORT, chains: others },
+        ]
+          .filter(({ database, chains: given }) => database === DATABASE || given.length > 0)
+          .map(({ database, chains: given }) => ({
+            database,
+            chains: given.map((chain) => ({ chain, parts: 1 })),
             lastUpload: before(1),
             uploadLagSeconds: 4,
-          },
-        ],
+          })),
       },
       signingKey,
     ),
@@ -286,6 +302,30 @@ function registered(state: "protected" | "abandoned"): void {
       replicationUser: "pitrus",
       passwordGeneration: 0,
       state,
+      createdAt: at,
+      updatedAt: at,
+    })
+    .run();
+}
+
+/** The second database of the agent, protected too. */
+function registeredShort(): void {
+  const at = clock.now().toISOString();
+  app
+    .get<Database>(TOOL_DATA)
+    .insert(protectedDatabases)
+    .values({
+      id: SHORT,
+      agentId: AGENT,
+      platformRef: "clients-ref",
+      name: "clients",
+      engine: engine.name,
+      version: "1",
+      host: "clients",
+      port: 5432,
+      replicationUser: "pitrus",
+      passwordGeneration: 0,
+      state: "protected",
       createdAt: at,
       updatedAt: at,
     })
@@ -999,6 +1039,303 @@ describe("the retention saved alone", () => {
     expect(app.get(SettingsService).deletingSince()?.toISOString()).toBe(clock.now().toISOString());
   });
 });
+
+/** Sets the kept duration of the second database at the interface's route. */
+async function setOwn(keepDays: number | null, deletionConfirmation?: string[]): Promise<Response> {
+  const body = { keepDays, ...(deletionConfirmation === undefined ? {} : { deletionConfirmation }) };
+  return admin.browser.put(`/api/retention/databases/${SHORT}`, body, await confirmed(admin));
+}
+
+/** An old chain closed `age` days ago and the current one, for each of the two databases. */
+async function chainsOfBoth(age: number): Promise<{ long: string[]; short: string[] }> {
+  const old = { from: age * 24 * 60 + 60, segments: 10, firstPosition: 0, closed: true };
+  const current = { from: 60, segments: 50, firstPosition: 1000, closed: false };
+  const long = await writeChain({ chain: OLD, ...old });
+  await writeChain({ chain: NEW, ...current });
+  const short = await writeChain({ chain: chainId("c-short-old"), ...old, database: SHORT });
+  await writeChain({ chain: chainId("c-short-new"), ...current, database: SHORT });
+  await writeBoth();
+  return { long, short };
+}
+
+async function writeBoth(): Promise<void> {
+  await writeAgent([OLD, NEW], [chainId("c-short-old"), chainId("c-short-new")]);
+}
+
+/** A round, later, of an agent that still writes its state. */
+async function roundAfter(ms: number) {
+  clock.advance(ms);
+  await writeBoth();
+  return monitoring().check();
+}
+
+const mismatchesOf = (snapshot: Awaited<ReturnType<typeof roundAfter>>) =>
+  snapshot.alerts.filter((alert) => alert.kind === "retention-mismatch");
+
+const FOLDER = { agent: AGENT, database: SHORT };
+
+/** What the screens show of the second database, the one with a duration of its own. */
+const shown = () =>
+  retention()
+    .status()
+    .databases.find(({ database }) => database === SHORT);
+const HOUR = 3_600_000;
+
+describe("a kept duration of a database's own", () => {
+  beforeEach(() => {
+    registered("protected");
+    registeredShort();
+  });
+
+  it("changes nothing of an installation until one is set", async () => {
+    await configure("lifecycle_rules", 30);
+    const before = lifecycleGuide({ prefix: "pitrus/", keep: 30 * DAY, fullEvery: DEFAULT_BACKUP_SCHEDULE.fullEvery });
+    // The rules the version before gave, set in the bucket: they are still those to set, and nothing is wrong.
+    found = { deletes: false, versioning: "enabled", lifecycle: before };
+    await chainsOfBoth(2);
+    await monitoring().check();
+    expect(retention().guide()).toEqual(before);
+    expect(retention().status().problems).toEqual([]);
+    expect(retention().status().databases).toMatchObject([
+      { database: DATABASE, ownKeepDays: null, keepDays: 30, erasedAfterDays: 48 },
+      { database: SHORT, ownKeepDays: null, keepDays: 30, erasedAfterDays: 48 },
+    ]);
+    expect(mismatchesOf(await roundAfter(2 * DAY))).toEqual([]);
+  });
+
+  it("adds rules limited to the folder of the database, and shows the delay the rules make", async () => {
+    await configure("lifecycle_rules", 30);
+    const general = retention().guide();
+    expect((await setOwn(13)).status).toBe(204);
+    const guide = retention().guide();
+    expect(guide.slice(0, general.length)).toEqual(general);
+    const added = guide.slice(general.length);
+    expect(added.length).toBeGreaterThan(0);
+    for (const rule of added) expect(rule.prefix).toBe(`pitrus/${AGENT}/${SHORT}/`);
+
+    found = { deletes: false, versioning: "enabled", lifecycle: guide };
+    await chainsOfBoth(2);
+    await monitoring().check();
+    const status = retention().status();
+    expect(status.problems).toEqual([]);
+    expect(status.databases).toMatchObject([
+      { database: DATABASE, ownKeepDays: null, keepDays: 30, erasedAfterDays: 48 },
+      { database: SHORT, ownKeepDays: 13, keepDays: 13, erasedAfterDays: 31 },
+    ]);
+    // What the fields of the screens compute while a duration is typed is what the rules make.
+    for (const { keepDays, margins, erasedAfterDays: read } of status.databases) {
+      expect(erasedAfterDays(keepDays ?? 0, margins ?? { extraDays: 0, atLeastDays: 0 })).toBe(read);
+    }
+    expect(mismatchesOf(await roundAfter(MISMATCH_ALERTS_AFTER + HOUR))).toEqual([]);
+  });
+
+  it("explains what its own rules expired, and not the same absence in another database", async () => {
+    await configure("lifecycle_rules", 30);
+    expect((await setOwn(6)).status).toBe(204);
+    found = { deletes: false, versioning: "enabled", lifecycle: retention().guide() };
+    const { long, short } = await chainsOfBoth(20);
+    await monitoring().check();
+    const expired = (key: string) => key.includes("/backup") || key.includes("/basis") || key.includes("seg-");
+    for (const key of short.filter(expired)) await storage.current.delete(key);
+    expect((await roundAfter(60_000)).watch?.issues).toEqual([]);
+
+    for (const key of long.filter(expired)) await storage.current.delete(key);
+    const issues = (await roundAfter(60_000)).watch?.issues ?? [];
+    expect(issues.length).toBeGreaterThan(0);
+    expect(issues.every((issue) => issue.key.includes(`/${DATABASE}/`))).toBe(true);
+  });
+
+  it("still explains what its rules expired once the database is kept longer again", async () => {
+    await configure("lifecycle_rules", 30);
+    expect((await setOwn(6)).status).toBe(204);
+    found = { deletes: false, versioning: "enabled", lifecycle: retention().guide() };
+    const { short } = await chainsOfBoth(20);
+    await monitoring().check();
+    const expired = (key: string) => key.includes("/backup") || key.includes("/basis") || key.includes("seg-");
+    for (const key of short.filter(expired)) await storage.current.delete(key);
+    await roundAfter(HOUR);
+
+    expect((await setOwn(null)).status).toBe(204);
+    found = { ...found, lifecycle: retention().guide() };
+    await retention().inspect();
+    const after = await roundAfter(HOUR);
+    expect(after.watch?.issues).toEqual([]);
+    expect(after.alerts).toEqual([]);
+  });
+
+  it("tells of rules missing for it, alerts after a day, and stops once they are set", async () => {
+    await configure("lifecycle_rules", 30);
+    const general = retention().guide();
+    expect((await setOwn(13)).status).toBe(204);
+    found = { deletes: false, versioning: "enabled", lifecycle: general };
+    await chainsOfBoth(2);
+    await monitoring().check();
+    expect(retention().status().problems).toEqual([
+      expect.objectContaining({ kind: "kept-too-long", folder: FOLDER, days: 38, needed: 21 }),
+    ]);
+    // As the bucket stands, not as it was promised.
+    expect(retention().status().databases).toMatchObject([{ erasedAfterDays: 48 }, { erasedAfterDays: 48 }]);
+    expect(mismatchesOf(await roundAfter(HOUR))).toEqual([]);
+    expect(mismatchesOf(await roundAfter(MISMATCH_ALERTS_AFTER))).toEqual([expect.objectContaining(FOLDER)]);
+
+    // The bucket is read again within the hour, so that the alert does not outlive its cause.
+    found = { ...found, lifecycle: retention().guide() };
+    await roundAfter(INSPECTION_WHILE_MISMATCHED);
+    expect(retention().status().problems).toEqual([]);
+    expect(mismatchesOf(await roundAfter(60_000))).toEqual([]);
+  });
+
+  it("tells of rules too short for it, and alerts after a day", async () => {
+    await configure("lifecycle_rules", 30);
+    expect((await setOwn(6)).status).toBe(204);
+    const shorter = retention().guide();
+    expect((await setOwn(13)).status).toBe(204);
+    found = { deletes: false, versioning: "enabled", lifecycle: shorter };
+    await chainsOfBoth(2);
+    await monitoring().check();
+    const problems = retention().status().problems ?? [];
+    expect(problems.length).toBeGreaterThan(0);
+    for (const problem of problems) expect(problem).toMatchObject({ kind: "too-short", folder: FOLDER });
+    await roundAfter(HOUR);
+    expect(mismatchesOf(await roundAfter(MISMATCH_ALERTS_AFTER))).toEqual([expect.objectContaining(FOLDER)]);
+  });
+
+  it("alerts on backups still there past the rules, though the rules are right", async () => {
+    await configure("lifecycle_rules", 30);
+    expect((await setOwn(6)).status).toBe(204);
+    found = { deletes: false, versioning: "enabled", lifecycle: retention().guide() };
+    // Older than its rules allow: stored without the mark the rules select by, for one.
+    await chainsOfBoth(20);
+    await monitoring().check();
+    expect(mismatchesOf(await roundAfter(HOUR))).toEqual([]);
+    expect(mismatchesOf(await roundAfter(2 * DAY))).toEqual([expect.objectContaining(FOLDER)]);
+    expect(retention().status().problems).toEqual([expect.objectContaining({ kind: "kept-past", folder: FOLDER })]);
+  });
+
+  it("is what Pitrus deletes by, a day after it is set, the other database kept", async () => {
+    await configure("pitrus_deletes", 30);
+    // Long after the choice, whose own day of waiting is past.
+    clock.advance(2 * DAY);
+    const { long, short } = await chainsOfBoth(3);
+    await monitoring().check();
+    retention().setOwn(ACTOR, { databaseId: SHORT, keepDays: 1 }, true);
+
+    await roundAfter(RETENTION_GRACE - HOUR);
+    expect(await present(short)).toEqual(short);
+    await roundAfter(HOUR);
+    expect(await present(short)).toEqual([]);
+    expect(await present(long)).toEqual(long);
+  });
+
+  it("tells that the versions Pitrus's deletions leave stay, without a rule that deletes them", async () => {
+    await configure("pitrus_deletes", 30);
+    found = { deletes: true, erases: false, versioning: "enabled", lifecycle: [] };
+    await chainsOfBoth(2);
+    await monitoring().check();
+    expect(retention().status().problems).toBeUndefined();
+    expect((await setOwn(13)).status).toBe(204);
+    expect(retention().status().problems).toEqual([{ kind: "versions-kept", folder: FOLDER }]);
+    expect(shown()).toMatchObject({ erasedAfterDays: null, margins: null });
+
+    found = { ...found, lifecycle: retention().guide() };
+    await retention().inspect();
+    expect(retention().status().problems).toBeUndefined();
+    expect(shown()).toMatchObject({ erasedAfterDays: 30 });
+  });
+
+  it("shows what a shorter one would lose, and asks for the name of the database when Pitrus deletes", async () => {
+    await configure("pitrus_deletes", 30);
+    await chainsOfBoth(3);
+    await monitoring().check();
+    const preview = await admin.browser.post(`/api/retention/databases/${SHORT}/preview`, { keepDays: 1 });
+    expect(await preview.json()).toMatchObject({
+      confirmation: ["clients"],
+      known: true,
+      databases: [{ agent: AGENT, database: SHORT, chains: 1 }],
+    });
+    for (const typed of [undefined, ["orders"], ["Clients"], []]) {
+      const refused = await setOwn(1, typed);
+      expect(refused.status).toBe(409);
+      expect(await code(refused)).toBe("retention_confirmation_required");
+    }
+    expect((await setOwn(1, [" clients "])).status).toBe(204);
+    const [entry] = app.get(AuditLogService).list({ before: undefined, limit: 1 });
+    expect(entry).toMatchObject({
+      action: "database_retention_changed",
+      details: { databaseId: SHORT, keepDays: 1, namesConfirmed: true },
+    });
+    // Back to the general duration: nothing more goes, and nothing is asked.
+    expect((await setOwn(null)).status).toBe(204);
+  });
+
+  it("shows what a shorter one would lose without a name to type when the bucket deletes", async () => {
+    await configure("lifecycle_rules", 30);
+    await chainsOfBoth(20);
+    await monitoring().check();
+    const preview = await admin.browser.post(`/api/retention/databases/${SHORT}/preview`, { keepDays: 1 });
+    const lost = (await preview.json()) as { confirmation: string[]; databases: { lostWindow: unknown[] }[] };
+    expect(lost).toMatchObject({ confirmation: [], databases: [{ database: SHORT }] });
+    expect(lost.databases[0]?.lostWindow.length).toBeGreaterThan(0);
+    expect((await setOwn(1)).status).toBe(204);
+  });
+
+  it("is refused when it is not shorter than the general one, when nothing is deleted, or without a confirmation", async () => {
+    expect(await code(await setOwn(5))).toBe("storage_missing");
+    await configure("lifecycle_rules", 30);
+    for (const keepDays of [30, 31]) expect(await code(await setOwn(keepDays))).toBe("own_retention_not_shorter");
+    expect((await setOwn(0)).status).toBe(400);
+    const path = `/api/retention/databases/${SHORT}`;
+    expect(await code(await admin.browser.put(path, { keepDays: 5 }))).toBe("confirmation_required");
+    const unknown = await admin.browser.put("/api/retention/databases/nobody", { keepDays: 5 }, await confirmed(admin));
+    expect(await code(unknown)).toBe("database_not_found");
+    await configure("keep_everything", 30);
+    expect(await code(await setOwn(5))).toBe("own_retention_unused");
+    expect(retention().status().databases).toMatchObject([{ ownKeepDays: null }, { ownKeepDays: null }]);
+  });
+
+  it("gives way to a general duration that becomes shorter, and comes back with it", async () => {
+    await configure("lifecycle_rules", 30);
+    expect((await setOwn(13)).status).toBe(204);
+    await configure("lifecycle_rules", 7);
+    expect(shown()).toMatchObject({ ownKeepDays: 13, keepDays: 7 });
+    expect(
+      retention()
+        .guide()
+        .every((rule) => !rule.prefix.includes(SHORT)),
+    ).toBe(true);
+    await configure("lifecycle_rules", 30);
+    expect(shown()).toMatchObject({ ownKeepDays: 13, keepDays: 13 });
+  });
+
+  it("keeps its rules after a deactivation until its backups are gone", async () => {
+    await configure("lifecycle_rules", 30);
+    expect((await setOwn(6)).status).toBe(204);
+    const { short } = await chainsOfBoth(20);
+    app
+      .get<Database>(TOOL_DATA)
+      .update(protectedDatabases)
+      .set({ state: "abandoned" })
+      .where(eq(protectedDatabases.id, SHORT))
+      .run();
+    const named = () =>
+      retention()
+        .guide()
+        .some((rule) => rule.prefix.includes(SHORT));
+    await monitoring().check();
+    expect(named()).toBe(true);
+    for (const key of [...short, ...(await present(await keysOf(SHORT)))]) {
+      if (!key.includes("/index")) await storage.current.delete(key);
+    }
+    await roundAfter(HOUR);
+    expect(named()).toBe(false);
+  });
+});
+
+async function keysOf(database: DatabaseId): Promise<string[]> {
+  const keys: string[] = [];
+  for await (const key of storage.current.list(`${AGENT}/${database}/`)) keys.push(key);
+  return keys;
+}
 
 describe("the routes of the retention", () => {
   it("give the status and the documents to set at the provider, never a secret", async () => {

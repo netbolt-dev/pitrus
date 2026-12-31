@@ -60,6 +60,8 @@ export interface MonitoringRoundInput {
   readonly fullBackupEvery?: WatchOptions["fullBackupEvery"];
   /** The last check of each protected database on the platform. */
   readonly readiness?: readonly Readiness[];
+  /** The databases whose backups the storage has not kept as set for too long (docs/adr/0063). */
+  readonly mismatched?: readonly { readonly agent: AgentId; readonly database: DatabaseId }[];
   /** When each alert was last sent, by `alertKey`, as the previous round left it. */
   readonly sent?: Readonly<Record<string, string>>;
   /** How long an agent's state may stay unchanged before the agent is silent. */
@@ -123,7 +125,13 @@ export function monitoringRound(input: MonitoringRoundInput): MonitoringRound {
       ...(entry.databaseName === undefined ? {} : { databaseName: entry.databaseName }),
       time: input.now,
     }));
-  const failing = [...watch.alerts, ...refusals];
+  const mismatches: Alert[] = (input.mismatched ?? []).map(({ agent, database }) => ({
+    kind: "retention-mismatch",
+    agent,
+    database,
+    time: input.now,
+  }));
+  const failing = [...watch.alerts, ...refusals, ...mismatches];
   const { due, sent } = alertsDue(failing, input.sent ?? {}, input.now);
   return {
     watch,

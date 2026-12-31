@@ -3,6 +3,7 @@
 - Status: accepted
 - Date: 2026-12-19
 - Amended: 2026-12-20, the chains of a database abandoned, and a deletion cut short (see "Amendment" below)
+- Amended: 2026-12-31, a database may have a kept duration of its own, shorter (ADR 0063)
 
 ## Context
 
@@ -244,3 +245,10 @@ step S19:
   the first one goes, finishes the chains it began before any other, and explains every absence of a chain it
   recorded. A chain recorded whose full backup is still there lost nothing, and goes back to the retention of the
   settings of the moment.
+
+## Amendment of 2026-12-31: a kept duration of a database's own
+
+[ADR 0063](0063-keep-a-database-for-less-than-the-others.md) lets a database be kept for less than the others. The kept
+duration of this record is then the general one, and what it says of the window, of the chains deleted and of the rules
+holds for each database with the duration that applies to it. A rule of the bucket counts for the objects under its
+prefix alone.

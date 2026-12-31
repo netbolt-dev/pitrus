@@ -43,6 +43,8 @@ export const INTERFACE_ALERT_KINDS = [
   "restore-refused",
   /** The backups of the tool data keep failing (docs/adr/0032). */
   "tool-backup-failing",
+  /** The storage does not keep a database's backups for the duration set for it, longer or shorter (docs/adr/0063). */
+  "retention-mismatch",
 ] as const;
 
 export type AgentAlertKind = (typeof AGENT_ALERT_KINDS)[number];
@@ -65,6 +67,8 @@ const DESCRIPTIONS: Readonly<Record<AlertKind, string>> = {
   "restore-refused": "The way the platform starts or runs the database would make a restore of it refuse.",
   "tool-backup-failing":
     "The backups of the interface's own data keep failing: it could not be set up again from them.",
+  "retention-mismatch":
+    "The storage does not keep the database's backups for the duration set for it: its rules, or a deletion, need attention.",
 };
 
 /** The neutral sentence of a kind of failure. */

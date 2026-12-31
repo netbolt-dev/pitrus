@@ -3,7 +3,7 @@ import { expect, it } from "vitest";
 import { startOnArrival, takePlanned } from "./planned.js";
 
 it("starts a procedure once, on the page that follows its confirmation, and no other", () => {
-  const next = { name: "orders", ref: "database-orders", version: "18", restoreRiskAccepted: false };
+  const next = { name: "orders", ref: "database-orders", version: "18", restoreRiskAccepted: false, keepDays: null };
   startOnArrival("one", { next });
   startOnArrival("two");
   expect(takePlanned("three")).toBeUndefined();

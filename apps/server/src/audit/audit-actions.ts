@@ -68,6 +68,15 @@ export interface AuditDetailsByAction {
     readonly prefix: string;
     readonly accessKeyId: string;
   };
+  /** A database got a kept duration of its own, in days, or follows the general one again (docs/adr/0063). */
+  database_retention_changed: {
+    readonly databaseId: string;
+    /** The name of the database as at that time. */
+    readonly name: string;
+    readonly keepDays: number | null;
+    /** That its name was typed to confirm, as Pitrus deletes and it would lose backups (docs/adr/0035). */
+    readonly namesConfirmed?: true;
+  };
   alert_channel_changed: { readonly format: AlertFormat };
   /** How often Pitrus asks for the keys, and for how long a browser remembers them (docs/adr/0054). */
   key_opening_changed:
@@ -196,6 +205,7 @@ export const AUDIT_ACTIONS = [
   "platform_key_handed_over",
   "platform_key_released",
   "storage_changed",
+  "database_retention_changed",
   "alert_channel_changed",
   "key_opening_changed",
   "tool_backup_certified",
@@ -279,6 +289,7 @@ export const AUDIT_KIND_OF = {
   database_renamed: "procedures",
   platform_access_changed: "settings",
   storage_changed: "settings",
+  database_retention_changed: "settings",
   alert_channel_changed: "settings",
   key_opening_changed: "settings",
   tool_restored: "settings",

@@ -158,6 +158,8 @@ Keep that setting as the template writes it.
   rules Pitrus gives, longer with object lock. With Pitrus deleting, its key can delete, and every page warns that the
   history is not protected. Turn versioning on in the bucket: without it, a key that can only write erases a backup by
   writing over it. **Protection of the history**, in **Settings**, shows what the storage key can do.
+- **How long deleted data stays in the backups.** Longer than the kept duration: Pitrus shows the delay beside it. See
+  [after how long deleted data is really gone](protect.md#after-how-long-deleted-data-is-really-gone).
 - **The way you sign in**: see [above](#the-way-you-sign-in). Prefer a passkey.
 - **How often Pitrus asks for your sign-in**: see [simple or strict](#simple-or-strict).
 - **Who keeps the master key.** If Pitrus keeps it sealed, a restore needs no file. If it does not, nothing on

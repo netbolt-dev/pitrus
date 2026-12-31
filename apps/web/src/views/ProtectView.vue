@@ -26,8 +26,10 @@ import {
 } from "../api.js";
 import type { MessageKey } from "../i18n/messages.js";
 import ErrorMessage from "../components/ErrorMessage.vue";
+import ErasureDelay from "../components/ErasureDelay.vue";
 import type { MasterKeyInputApi } from "../components/exposed.js";
 import MasterKeyInput from "../components/MasterKeyInput.vue";
+import { daysText } from "../components/retention.js";
 import { useTexts } from "../i18n/index.js";
 import {
   type FieldApi,
@@ -41,6 +43,7 @@ import {
   UiDisclosure,
   UiEmptyState,
   UiIcon,
+  UiNumberField,
   UiPageHeader,
   UiProperties,
   UiProperty,
@@ -81,6 +84,8 @@ const loaded = ref(false);
 const error = ref<ErrorCode>();
 const version = ref("");
 const riskAccepted = ref(false);
+/** Its own kept duration, or none for the general one: it starts from the last one it had (docs/adr/0063). */
+const keepDays = ref<number>();
 const busy = ref(false);
 const heartbeat = useTemplateRef<FieldApi>("heartbeat");
 const masterKey = useTemplateRef<MasterKeyInputApi>("masterKey");
@@ -172,6 +177,7 @@ async function checkManual(details: ManualDetails): Promise<void> {
   manualDraft.value = details;
   check.value = checked;
   version.value = checked.versionHint ?? "";
+  keepDays.value = checked.retention.ownKeepDays ?? undefined;
 }
 
 /** The fields the check needs: the others may stay empty. */
@@ -243,6 +249,7 @@ onMounted(async () => {
       const checked = await withKeys(() => api.checkDatabase(ref_));
       check.value = checked;
       version.value = checked.versionHint ?? "";
+      keepDays.value = checked.retention.ownKeepDays ?? undefined;
     } else if (manualDraft.value !== undefined) {
       await checkManual(manualDraft.value);
     }
@@ -303,7 +310,22 @@ const asked = computed(() => ({
   ref: check.value?.ref ?? "",
   version: version.value.trim(),
   restoreRiskAccepted: riskAccepted.value,
+  keepDays: keepDays.value ?? null,
 }));
+/** The general kept duration, when a database may be kept for less: null when nothing is deleted, or for a day. */
+const generalDays = computed(() => {
+  const offered = check.value?.retention;
+  return offered === undefined ||
+    offered.mode === "keep_everything" ||
+    offered.keepDays === null ||
+    offered.keepDays < 2
+    ? null
+    : offered.keepDays;
+});
+/** The duration that will apply, for its delay: the shorter of the two. */
+const keptDays = computed(() =>
+  generalDays.value === null ? undefined : Math.min(keepDays.value ?? generalDays.value, generalDays.value),
+);
 const confirmTitle = computed(() =>
   confirming.value === "install" ? t("protect.masterKeyTitle") : t("protect.title", { name: asked.value.name }),
 );
@@ -316,6 +338,9 @@ const consequences = computed(() => [
   ...(installed.value ? [] : [{ text: t("protect.confirmAgent") }]),
   { text: t("protect.confirmRestart") },
   { text: t("procedure.noticeConnectionStrings") },
+  ...(check.value?.retention.mode === "lifecycle_rules" && keepDays.value !== undefined
+    ? [{ text: t("ownRetention.protectRules") }]
+    : []),
 ]);
 /** The master key certifies the agent's: asked for in the dialog when Pitrus does not keep it. */
 const masterKeyAsked = computed(() => !installed.value && !masterKept.value);
@@ -635,6 +660,17 @@ function confirm(): void {
           <div class="protect__version">
             <UiTextField v-model="version" :label="t('protect.version')" :hint="t('protect.versionHint')" mono />
           </div>
+          <template v-if="generalDays !== null">
+            <UiNumberField
+              v-model="keepDays"
+              :label="t('ownRetention.protectLabel')"
+              :unit="t('settings.keepDaysUnit')"
+              :hint="t('ownRetention.protectHint', { days: daysText(generalDays, t) })"
+              :min="1"
+              :max="Math.max(generalDays - 1, check.retention.ownKeepDays ?? 1)"
+            />
+            <ErasureDelay class="protect__delay" :keep-days="keptDays" :margins="check.retention.margins" />
+          </template>
           <UiSecretField
             v-if="manual"
             ref="mainPassword"
@@ -737,6 +773,10 @@ function confirm(): void {
 
 .protect__version :deep(.ui-input) {
   max-width: 200px;
+}
+
+.protect__delay {
+  padding-bottom: 8px;
 }
 
 .protect__form {

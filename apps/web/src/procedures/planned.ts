@@ -8,6 +8,8 @@ export interface NextProtection {
   readonly ref: string;
   readonly version: string;
   readonly restoreRiskAccepted: boolean;
+  /** Its own kept duration, in days; null for the general one. */
+  readonly keepDays: number | null;
 }
 
 export interface Planned {

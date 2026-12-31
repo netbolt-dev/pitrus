@@ -1,5 +1,5 @@
 ---
-sourceHash: f2583ae668259866
+sourceHash: f364eb584e3566cb
 ---
 
 # Répondre à une alerte {#respond-to-an-alert}
@@ -31,6 +31,7 @@ Dokploy fait tourner les bases protégées, et sur ses propres sauvegardes de l'
 | [`repository-damaged`](#repository-damaged)     | La vérification du bucket a trouvé des objets refusés, manquants ou revenus en arrière.     | Vérifiez les règles du bucket, et qui peut y écrire.                     |
 | [`restore-refused`](#restore-refused)           | Une restauration de la base serait refusée, telle que Dokploy la fait tourner.              | Annulez le changement de son image, de son démarrage ou de son réseau.   |
 | [`tool-backup-failing`](#tool-backup-failing)   | Les sauvegardes des données propres à Pitrus échouent à répétition.                         | Ouvrez **Sauvegardes de l'outil** dans la **Vue d'ensemble**.            |
+| [`retention-mismatch`](#retention-mismatch)     | Le bucket ne garde pas une base pendant la durée réglée pour elle.                          | Posez les règles que donne Pitrus, ou lisez pourquoi il s'est arrêté.    |
 | [Signe de vie](#the-heartbeat)                  | L'agent a cessé d'appeler votre adresse de signe de vie.                                    | Vérifiez le serveur, dans Dokploy ou chez votre hébergeur.               |
 
 ## Lire une alerte {#read-an-alert}
@@ -262,6 +263,22 @@ L'alerte ne nomme aucune base : elle est « On the interface » (sur l'interf
   joint, le stockage a refusé la sauvegarde (vérifiez les droits de la clé d'accès), ou l'installation n'est pas
   certifiée (**Certifier avec la clé maîtresse**). **Sauvegarder maintenant** réessaie tout de suite.
 - **Fin** : quand une sauvegarde de l'outil réussit.
+
+### `retention-mismatch` {#retention-mismatch}
+
+« The storage does not keep the database's backups for the duration set for it: its rules, or a deletion, need
+attention. » (Le stockage ne garde pas les copies de la base pendant la durée réglée pour elle : ses règles, ou une
+suppression, demandent votre attention.) Elle ne concerne qu'une base qui a
+[une durée gardée à elle](protect.md#keep-a-database-for-less), 24 heures après le début de l'écart.
+
+- **En attendant** : les copies continuent. Mais une donnée effacée de la base peut rester dans ses sauvegardes plus
+  longtemps que Pitrus ne le dit ou, avec des règles trop courtes, moins de minutes sont restaurables.
+- **À vérifier** : **Réglages**, **Protection de l'historique** dit ce qui ne va pas. Des règles absentes, trop longues
+  ou trop courtes : ouvrez **Règles d'expiration à poser dans le bucket**, et posez-les toutes de nouveau chez le
+  fournisseur. Des copies plus vieilles que les règles ne le permettent : regardez leur étiquette `pitrus-place` dans le
+  bucket, car une règle par étiquette ne supprime jamais un objet qui ne l'a pas. Une suppression par Pitrus qui s'est
+  arrêtée : la même section dit pourquoi.
+- **Fin** : Pitrus relit les règles dans l'heure, ou tout de suite avec **Contrôler maintenant**.
 
 ## Le signe de vie {#the-heartbeat}
 

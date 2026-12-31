@@ -305,6 +305,8 @@ export class MonitoringService implements OnApplicationBootstrap, OnApplicationS
     const previous = this.#read("alerts_sent", sentSchema, {});
     // What the retention explains of the absences, from the chains the previous round verified (docs/adr/0035).
     const { explained, deleted } = this.retention.explain(report);
+    const refused = new Set(report.issues.map((issue) => issue.key));
+    const mismatched = this.retention.mismatched(report, refused);
     const round = monitoringRound({
       report,
       now,
@@ -312,6 +314,7 @@ export class MonitoringService implements OnApplicationBootstrap, OnApplicationS
       retired,
       explained,
       deleted,
+      mismatched,
       fullBackupEvery: this.#scheduleOf(),
       readiness: Object.values(readiness).map((entry) => ({
         agent: agentId(entry.agent),
@@ -345,7 +348,7 @@ export class MonitoringService implements OnApplicationBootstrap, OnApplicationS
     await this.#alert(round.due, previous, round.sent);
     // Then what the retention lets go, from this round's chains: never from an object it refused.
     try {
-      await this.retention.afterRound(report, new Set(report.issues.map((issue) => issue.key)), storage);
+      await this.retention.afterRound(report, refused, storage);
     } catch (error) {
       this.#log.warn(`The retention did not run (${error instanceof Error ? error.name : "error"}).`);
     }

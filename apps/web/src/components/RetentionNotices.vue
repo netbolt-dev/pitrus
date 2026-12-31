@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // What the overview says of the protection of the history, as banners under its title (docs/adr/0035): an old chain
-// left open that stops the deletions, a deletion run that stopped, the bucket's rules that need attention, and a check
-// of the key that failed, each with the way to the settings of the protection. The history left unprotected has its
+// left open that stops the deletions, a deletion run that stopped, the bucket's rules that need attention, with the
+// databases they do not keep as set, and a check of the key that failed, each with the way to the settings of the protection. The history left unprotected has its
 // banner on every page, in the frame. Nothing when all is well.
 import { computed, onMounted, ref } from "vue";
 
@@ -9,6 +9,7 @@ import { api, type Retention } from "../api.js";
 import { useTexts } from "../i18n/index.js";
 import type { MessageKey } from "../i18n/messages.js";
 import { UiBanner, UiIcon } from "../kit/index.js";
+import { folderNames } from "./retention.js";
 
 const { t, dateTime } = useTexts();
 const retention = ref<Retention>();
@@ -27,7 +28,19 @@ const notices = computed(() => {
       values: { database: block.database },
     });
   }
-  if ((value.problems?.length ?? 0) > 0) shown.push({ id: "problems", tone: "warn", key: "retention.problemsNotice" });
+  const problems = value.problems ?? [];
+  const nameOf = folderNames(value);
+  // A database with a kept duration of its own is named: what was promised of it does not hold (docs/adr/0063).
+  const names = problems.flatMap((problem) => ("folder" in problem ? [nameOf(problem.folder)] : []));
+  if (problems.length > names.length) shown.push({ id: "problems", tone: "warn", key: "retention.problemsNotice" });
+  if (names.length > 0) {
+    shown.push({
+      id: "own-problems",
+      tone: "warn",
+      key: "retention.ownProblemsNotice",
+      values: { databases: [...new Set(names)].join(", ") },
+    });
+  }
   if (value.inspection?.failed) {
     shown.push({
       id: "inspection",

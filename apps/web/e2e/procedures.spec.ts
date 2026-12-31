@@ -198,11 +198,22 @@ test("protects a database: first the agent of its server, its key made in the br
   await expect(page.getByRole("heading", { name: format(m.protect.title, { name: "orders" }) })).toBeVisible();
   await expect(page.getByText(m.protect.agentWithProtection)).toBeVisible();
   await expect(page.getByLabel(m.protect.version)).toHaveValue("1");
+  // Kept for less than the others: the delay beside it is that of the duration typed.
+  const delay = page.getByTestId("erasure-delay");
+  await expect(delay).toContainText(format(m.retention.days, { days: "48" }));
+  await page.getByLabel(m.ownRetention.protectLabel).fill("13");
+  await page.getByLabel(m.ownRetention.protectLabel).press("Tab");
+  await expect(delay).toContainText(format(m.retention.days, { days: "31" }));
   await expectAccessible(page);
   // One confirmation says all that happens: the agent, and the restart of the database.
   await page.getByRole("button", { name: m.protect.submit }).click();
   const dialog = page.getByRole("dialog");
-  for (const text of [m.protect.confirmAgent, m.protect.confirmRestart, m.procedure.noticeConnectionStrings]) {
+  for (const text of [
+    m.protect.confirmAgent,
+    m.protect.confirmRestart,
+    m.procedure.noticeConnectionStrings,
+    m.ownRetention.protectRules,
+  ]) {
     await expect(dialog.getByText(text)).toBeVisible();
   }
   await expectAccessible(page);
@@ -256,6 +267,46 @@ test("goes on to the protection it was asked with, its restart agreed to once", 
   await expect(row).toHaveCount(1);
   await expect(row.getByText(m.databases.stateProtected)).toBeVisible();
   await expect(row).toContainText(m.app.platformServer);
+});
+
+test("keeps the database for less than the others, from its menu, and gives the rules this takes", async () => {
+  // Asked with the protection, before its agent was there.
+  const kept = page.getByTestId("databases").getByTestId("kept");
+  await expect(kept).toContainText(format(m.retention.days, { days: "13" }));
+  await chooseInRowMenu(page, m, "databases", "orders", m.databases.changeKept);
+  const dialog = page.getByRole("dialog", { name: format(m.ownRetention.title, { name: "orders" }) });
+  await expect(dialog.getByLabel(m.ownRetention.shorter)).toBeChecked();
+  const days = dialog.getByLabel(m.settings.keepDays, { exact: true }).last();
+  await expect(days).toHaveValue("13");
+  await expect(dialog.getByTestId("erasure-delay")).toContainText(format(m.retention.days, { days: "31" }));
+  // Nothing to save until it changes.
+  await expect(dialog.getByTestId("next-retention")).toBeDisabled();
+  await days.fill("12");
+  await days.press("Tab");
+  await expect(dialog.getByTestId("erasure-delay")).toContainText(format(m.retention.days, { days: "30" }));
+  await expectAccessible(page);
+  await dialog.getByTestId("next-retention").click();
+  // The fake agent's chains are an hour old: nothing is lost, and the rules are left to set.
+  await expect(dialog.getByTestId("rules-to-set")).toBeVisible();
+  await expectAccessible(page);
+  await dialog.getByRole("link", { name: m.ownRetention.seeRules }).click();
+
+  await expect(page.getByTestId("kept-for-less")).toContainText("orders");
+  await expect(page.getByTestId("kept-for-less")).toContainText(format(m.retention.days, { days: "12" }));
+  const retention = page.getByTestId("retention");
+  await retention.getByRole("button", { name: m.retention.rulesTitle, exact: true }).click();
+  const database = /"Prefix": "(pitrus[^"]*\/db-[a-z2-7]{12}\/)"/u;
+  await expect.poll(async () => database.test((await retention.textContent()) ?? "")).toBe(true);
+
+  // Back to the general duration: it needs no loss to be shown.
+  await page.getByRole("navigation", { name: m.nav.label }).getByRole("link", { name: m.nav.databases }).click();
+  await chooseInRowMenu(page, m, "databases", "orders", m.databases.changeKept);
+  await dialog.getByLabel(m.ownRetention.general).check();
+  await dialog.getByTestId("next-retention").click();
+  await expect(dialog.getByTestId("rules-to-set")).toBeVisible();
+  await dialog.getByRole("button", { name: m.kit.close, exact: true }).last().click();
+  await expect(dialog).toHaveCount(0);
+  await expect(kept).toContainText(format(m.retention.days, { days: "30" }));
 });
 
 /** Types a local day and time, part by part, into the restore screen's picker. */

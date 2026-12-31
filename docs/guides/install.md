@@ -174,15 +174,22 @@ with **Nothing is deleted**):
   `put-bucket-lifecycle-configuration`, and the access policy of the key; it cannot set them itself. One of them,
   `pitrus-state`, expires the states of the agents that later ones replaced: if you set the rules with an earlier
   version of Pitrus, add it, since **What the rules of the bucket break** lists the agents' states among the places
-  kept for ever until it is there.
+  kept for ever until it is there. The rules are folded under **Lifecycle rules to set in the bucket**: click it to
+  read and copy them.
 - **Pitrus deletes them**: Pitrus needs a key that can delete, and whoever steals it can erase the history. Every page
-  warns of it.
+  warns of it. When the bucket keeps versions, what Pitrus deletes stays there as an old version until a rule deletes
+  it: the same place then gives that rule.
 - **Nothing is deleted**: the bucket grows without end.
 
 Click **Save this choice**. When **Pitrus deletes them** would delete backups the saved choice keeps, Pitrus first shows
 what it would delete, database by database, and asks you to type the name of each database that would lose backups;
 before it has read the bucket, it asks for the path of the installation in the bucket (`<bucket>/<prefix>`) instead.
 Nothing is deleted in the 24 hours after a change.
+
+Under the **Kept duration**, Pitrus shows after how many days at most what is deleted from a database has left its
+backups: longer than the kept duration, 48 days for 30 days kept on PostgreSQL 17 and later, 54 days on 15 and 16. See
+[after how long deleted data is really gone](protect.md#after-how-long-deleted-data-is-really-gone). One database can
+also be [kept for less than the others](protect.md#keep-a-database-for-less).
 
 **Protection of the history** then shows what the storage key may do, as Pitrus checks it: whether it deletes,
 whether it can erase versions, the bucket's versioning, object lock and lifecycle rules, and what to fix. Turn

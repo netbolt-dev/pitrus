@@ -26,6 +26,7 @@ server is down, Pitrus with it.
 | [`repository-damaged`](#repository-damaged)     | The check of the bucket found objects refused, missing or rolled back. | Check the rules of the bucket, and who can write in it. |
 | [`restore-refused`](#restore-refused)           | A restore of the database would be refused, as Dokploy runs it now.    | Undo the change of its image, start-up or network.      |
 | [`tool-backup-failing`](#tool-backup-failing)   | The backups of Pitrus's own data keep failing.                         | Open **Tool backups** on the **Overview**.              |
+| [`retention-mismatch`](#retention-mismatch)     | The bucket does not keep a database for the duration set for it.       | Set the rules Pitrus gives, or read why it stopped.     |
 | [Heartbeat](#the-heartbeat)                     | The agent stopped calling your heartbeat address.                      | Check the server, in Dokploy or at your host.           |
 
 ## Read an alert
@@ -235,6 +236,20 @@ failed for 15 minutes, or this installation is not certified by the master key. 
   backup (check the rights of the access key), or the installation is not certified (**Certify with the master
   key**). **Back up now** tries again at once.
 - **Ends**: when a tool backup succeeds.
+
+### `retention-mismatch`
+
+"The storage does not keep the database's backups for the duration set for it: its rules, or a deletion, need
+attention." It concerns only a database with [a kept duration of its own](protect.md#keep-a-database-for-less), 24 hours
+after the gap began.
+
+- **Meanwhile**: the backups go on. But what is deleted from the database may stay in its backups longer than Pitrus
+  says, or, with rules too short, fewer minutes can be restored.
+- **Check**: **Settings**, **Protection of the history** says what is wrong. Rules missing, too long or too short: open
+  **Lifecycle rules to set in the bucket**, and set them all again at the provider. Backups older than the rules allow:
+  look at their tag `pitrus-place` in the bucket, since a rule by tag never deletes an object without it. A deletion by
+  Pitrus that stopped: the same section says why.
+- **Ends**: Pitrus reads the rules again within the hour, or at once with **Check now**.
 
 ## The heartbeat
 

@@ -6,6 +6,7 @@
   after each run, and the server's calls follow ADR 0028 (see "Amendment" below)
 - Amended: 2026-12-20, its delays are settings at these values by default, within bounds (ADR 0031)
 - Amended: 2026-12-24, the alerts of the interface say where the database is on the platform (ADR 0055)
+- Amended: 2026-12-31, the interface alerts when a bucket does not keep a database as set (ADR 0063)
 
 ## Context
 
@@ -238,3 +239,8 @@ Considered and left out:
   indexes list them for ever: it would take a request for each, at every round. An object is stored before the part that
   lists it, and only a backup is listed before its index: a false `missing-object` takes a backup, and the part that
   lists it, both stored between the two pages of the listing where the one ends and the other begins.
+
+## Amendment of 2026-12-31: a database not kept as set
+
+The interface alerts a new kind, `retention-mismatch`, for a database with a kept duration of its own that the bucket has
+not kept as set for 24 hours ([ADR 0063](0063-keep-a-database-for-less-than-the-others.md)). Adding a kind is compatible.

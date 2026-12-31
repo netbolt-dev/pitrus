@@ -140,6 +140,8 @@ test("the settings, after the visit then changed, with the platform key handed o
   await access.getByRole("button", { name: m.settings.unlockAndHandOver }).click();
   await expect(page.getByTestId("platform-key-held")).not.toHaveText(m.settings.notHeld);
   await expectComplete(page, m, "the settings, filled");
+  await page.getByTestId("retention").getByRole("button", { name: m.retention.rulesTitle, exact: true }).click();
+  await expectComplete(page, m, "the rules to set in the bucket, unfolded");
 });
 
 test("the databases, protected: the agent installed, then the protection", async () => {
@@ -245,6 +247,34 @@ test("the restore of a database to a minute, and the restored database", async (
   await expectComplete(page, m, "the discard of a restored database");
   await page.keyboard.press("Escape");
   await expect(discard).toHaveCount(0);
+
+  // The kept duration of a database's own, and what a shorter one would lose, changed on its way to the screen: the
+  // fake agent's chains are too young to lose anything.
+  await chooseInRowMenu(page, m, "databases", "orders", m.databases.changeKept);
+  const keeping = page.getByRole("dialog");
+  await keeping.getByLabel(m.ownRetention.shorter).check();
+  const days = keeping.getByLabel(m.settings.keepDays, { exact: true }).last();
+  await days.fill("12");
+  await days.press("Tab");
+  await expect(keeping.getByTestId("erasure-delay")).toBeVisible();
+  await expectComplete(page, m, "the kept duration of a database");
+  const preview = "**/api/retention/databases/*/preview";
+  await page.route(preview, async (route) => {
+    const lostWindow = [{ start: "2026-12-01T03:02:00.000Z", end: "2026-12-14T03:02:00.000Z" }];
+    const lost = { agent: "agent", database: "db", databaseName: "orders", databasePlace: ["shop"], databaseHost: "o" };
+    await route.fulfill({
+      json: { confirmation: [], known: false, databases: [{ ...lost, chains: 0, lostWindow }] },
+    });
+  });
+  await keeping.getByTestId("next-retention").click();
+  await expect(keeping.getByTestId("retention-preview")).toBeVisible();
+  await expectComplete(page, m, "what a shorter kept duration would lose");
+  await page.unroute(preview);
+  await keeping.getByTestId("save-retention").click();
+  await expect(keeping.getByTestId("rules-to-set")).toBeVisible();
+  await expectComplete(page, m, "the rules a kept duration needs");
+  await page.keyboard.press("Escape");
+  await expect(keeping).toHaveCount(0);
 
   await chooseInRowMenu(page, m, "databases", "orders", m.databases.deactivate);
   await expect(

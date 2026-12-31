@@ -223,9 +223,29 @@ test("lists the next steps, and saves the storage and the alert channel without 
   await expect(page.locator("#alerts").getByText(m.settings.urlSet)).toBeVisible();
   // The protection of the history: the kept duration, the rules to set in the bucket and the key's policy, and a check
   // of the key, which cannot reach the storage of these tests.
-  await expect(page.getByLabel(m.settings.keepDays)).toHaveValue("30");
+  const duration = page.getByLabel(m.settings.keepDays);
+  await expect(duration).toHaveValue("30");
+  // The delay follows the duration as it is typed, from the margins the server gives: two days fewer, two days less.
+  const delay = page.locator("#old-copies").getByTestId("erasure-delay");
+  await expect(delay).toBeVisible();
+  const days = async () => Number(/\d+/u.exec((await delay.textContent()) ?? "")?.[0]);
+  const before = await days();
+  expect(before).toBeGreaterThan(30);
+  await duration.press("ArrowDown");
+  await duration.press("ArrowDown");
+  await expect.poll(days).toBe(before - 2);
+  await duration.press("ArrowUp");
+  await duration.press("ArrowUp");
+  await expect.poll(days).toBe(before);
+  // The rules to set are long: folded until the person opens them.
   const protection = page.getByTestId("retention");
-  await expect(protection.getByText(m.retention.rulesTitle)).toBeVisible();
+  const rules = protection.getByRole("button", { name: m.retention.rulesTitle, exact: true });
+  await expect(rules).toHaveAttribute("aria-expanded", "false");
+  await expect(protection.getByText("NoncurrentVersionExpiration")).toHaveCount(0);
+  await rules.click();
+  await expect(protection.getByText("NoncurrentVersionExpiration").first()).toBeVisible();
+  await rules.click();
+  await expect(protection.getByText("NoncurrentVersionExpiration")).toHaveCount(0);
   await expect(protection.getByText(m.retention.policyTitle)).toBeVisible();
   await protection.getByTestId("check-key").click();
   // The storage is asked five times, 3 s of waits between the attempts, before the check says it failed: more than

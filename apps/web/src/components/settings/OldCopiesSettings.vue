@@ -1,16 +1,35 @@
 <script setup lang="ts">
 // Who deletes the backups older than the kept duration (architecture, section 6), saved alone once the storage
 // exists; before, the storage's first save takes this choice. A change that lets Pitrus delete more than the settings
-// saved is shown first, then confirmed by typing the bucket's name (docs/adr/0035).
-import { computed, ref } from "vue";
+// saved is shown first, then confirmed by typing the bucket's name (docs/adr/0035). Under the duration, the delay before
+// what is deleted from a database has left its backups, then the databases kept for less, which their page sets
+// (docs/adr/0063).
+import { computed, onMounted, ref, watch } from "vue";
 
-import { api, type ErrorCode, type RetentionMode, type RetentionPreview, type Settings } from "../../api.js";
+import {
+  api,
+  type ErrorCode,
+  type Retention,
+  type RetentionMode,
+  type RetentionPreview,
+  type Settings,
+} from "../../api.js";
 import { useTexts } from "../../i18n/index.js";
-import { type RadioOption, UiButton, UiNumberField, UiRadioGroup, UiSection } from "../../kit/index.js";
+import {
+  type RadioOption,
+  UiButton,
+  UiNumberField,
+  UiProperties,
+  UiProperty,
+  UiRadioGroup,
+  UiSection,
+} from "../../kit/index.js";
 import { confirmation } from "../../keys/unlock.js";
 import { errorCode } from "../../passkeys.js";
 import { refresh } from "../../session.js";
+import ErasureDelay from "../ErasureDelay.vue";
 import ErrorMessage from "../ErrorMessage.vue";
+import { daysText, erasedText, folderNames } from "../retention.js";
 import RetentionConfirmDialog from "./RetentionConfirmDialog.vue";
 
 const props = defineProps<{ settings: Settings }>();
@@ -43,6 +62,29 @@ const retentions = computed<RadioOption<RetentionMode>[]>(() =>
     ...(value === "lifecycle_rules" ? { note: t("settings.retentionAdvised") } : {}),
   })),
 );
+
+const status = ref<Retention>();
+const margins = computed(() => (choice.value === "keep_everything" ? undefined : status.value?.margins[choice.value]));
+/** The databases with a kept duration of their own, as saved. */
+const keptForLess = computed(() => {
+  const read = status.value;
+  if (read === undefined) return [];
+  const nameOf = folderNames(read);
+  return read.databases.flatMap((database) => {
+    const { ownKeepDays, keepDays, erasedAfterDays } = database;
+    if (ownKeepDays === null) return [];
+    const kept = daysText(keepDays ?? ownKeepDays, t);
+    const text = keepDays === null ? kept : `${kept}, ${erasedText(erasedAfterDays, t)}`;
+    return [{ key: database.database, name: nameOf(database), text }];
+  });
+});
+
+/** The delay and the list only add to the section: without them, the choice is made as before. */
+async function loadRetention(): Promise<void> {
+  status.value = await api.retention().catch(() => status.value);
+}
+onMounted(loadRetention);
+watch(() => JSON.stringify(props.settings.storage), loadRetention);
 
 async function save(deletionConfirmation?: string[]): Promise<void> {
   busy.value = true;
@@ -96,6 +138,19 @@ async function save(deletionConfirmation?: string[]): Promise<void> {
         :min="1"
         :max="3650"
       />
+      <ErasureDelay v-if="choice !== 'keep_everything'" :keep-days="days" :margins="margins" />
+      <div v-if="keptForLess.length > 0" class="stack-sm" data-testid="kept-for-less">
+        <strong class="small">{{ t("settings.keptForLess") }}</strong>
+        <UiProperties>
+          <UiProperty v-for="database in keptForLess" :key="database.key" :label="database.name">
+            {{ database.text }}
+          </UiProperty>
+        </UiProperties>
+        <p class="subtle small">
+          <template v-if="choice === 'keep_everything'">{{ t("settings.keptForLessWaits") }}</template>
+          <template v-else>{{ t("settings.keptForLessHint") }}</template>
+        </p>
+      </div>
       <ErrorMessage :code="error" :fields="{ keepDays: t('settings.keepDays') }" />
       <div v-if="props.settings.storage" class="actions">
         <UiButton type="submit" :loading="busy && !confirming">{{ t("settings.saveRetention") }}</UiButton>

@@ -168,6 +168,18 @@ export function describeEntry(
               : "audit.actions.storageChangedLifecycleRules",
         values: {},
       };
+    case "database_retention_changed": {
+      const name = typeof details.name === "string" ? details.name : "";
+      return typeof details.keepDays === "number"
+        ? {
+            key:
+              details.keepDays === 1
+                ? "audit.actions.databaseRetentionOneDay"
+                : "audit.actions.databaseRetentionChanged",
+            values: { name, days: details.keepDays },
+          }
+        : { key: "audit.actions.databaseRetentionGeneral", values: { name } };
+    }
     case "key_opening_changed":
       return {
         key: details.level === "simple" ? "audit.actions.keyOpeningSimple" : "audit.actions.keyOpeningStrict",
