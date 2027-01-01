@@ -1,5 +1,5 @@
 ---
-sourceHash: f2583ae668259866
+sourceHash: f364eb584e3566cb
 ---
 
 # Responder a una alerta {#respond-to-an-alert}
@@ -31,6 +31,7 @@ datos protegidas, y sobre sus propias copias de seguridad de la herramienta. Una
 | [`repository-damaged`](#repository-damaged)     | La comprobación del bucket encontró objetos rechazados, ausentes o revertidos.         | Compruebe las reglas del bucket y quién puede escribir en él.           |
 | [`restore-refused`](#restore-refused)           | Una restauración de la base de datos se rechazaría, tal como Dokploy la ejecuta ahora. | Deshaga el cambio de su imagen, de su arranque o de su red.             |
 | [`tool-backup-failing`](#tool-backup-failing)   | Las copias de seguridad de los datos propios de Pitrus siguen fallando.                | Abra **Copias de seguridad de la herramienta** en la **Vista general**. |
+| [`retention-mismatch`](#retention-mismatch)     | El bucket no conserva una base de datos durante la duración configurada para ella.     | Configure las reglas que da Pitrus, o lea por qué se detuvo.            |
 | [Señal de vida](#the-heartbeat)                 | El agente dejó de llamar a su dirección de señal de vida.                              | Compruebe el servidor, en Dokploy o en su proveedor de alojamiento.     |
 
 ## Leer una alerta {#read-an-alert}
@@ -263,6 +264,22 @@ maestra. La alerta no nombra ninguna base de datos: indica «On the interface» 
   instalación no está certificada (**Certificar con la clave maestra**). **Hacer una copia ahora** lo vuelve a
   intentar de inmediato.
 - **Termina**: cuando una copia de seguridad de la herramienta tiene éxito.
+
+### `retention-mismatch` {#retention-mismatch}
+
+«The storage does not keep the database's backups for the duration set for it: its rules, or a deletion, need
+attention.» (El almacenamiento no conserva las copias de la base de datos durante la duración configurada para ella: sus
+reglas, o una eliminación, requieren su atención.) Solo afecta a una base de datos con
+[una duración conservada propia](protect.md#keep-a-database-for-less), 24 horas después de que empiece la diferencia.
+
+- **Mientras tanto**: las copias continúan. Pero lo que se borra de la base de datos puede seguir en sus copias de
+  seguridad más tiempo del que dice Pitrus o, con reglas demasiado cortas, se pueden restaurar menos minutos.
+- **Compruebe**: **Ajustes**, **Protección del historial** dice qué ocurre. Reglas ausentes, demasiado largas o demasiado
+  cortas: abra **Reglas de ciclo de vida que configurar en el bucket** y vuelva a configurarlas todas en el proveedor.
+  Copias más antiguas de lo que permiten las reglas: mire su etiqueta `pitrus-place` en el bucket, ya que una regla por
+  etiqueta nunca elimina un objeto que no la tiene. Una eliminación de Pitrus que se detuvo: la misma sección dice por
+  qué.
+- **Termina**: Pitrus vuelve a leer las reglas en la hora siguiente, o de inmediato con **Comprobar ahora**.
 
 ## La señal de vida {#the-heartbeat}
 

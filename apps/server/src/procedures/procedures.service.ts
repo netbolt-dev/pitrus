@@ -122,6 +122,8 @@ import { configuredArguments, configuredStartup } from "./manual-startup.js";
 import { copyBackDatabases, fullBackupSeconds, keptOffFacts, repointDatabases } from "./switchover.js";
 import { engineDisplayName } from "../registry/engine-names.js";
 import { followLabels } from "../registry/labels.js";
+import { ownRetentions, writeOwnRetention } from "../retention/own-retention.js";
+import { type OfferedRetention, RetentionService } from "../retention/retention.service.js";
 
 type ProcedureRow = typeof procedures.$inferSelect;
 type AgentRow = typeof agents.$inferSelect;
@@ -602,6 +604,8 @@ export interface DatabaseCheck extends PlatformDatabase {
   readonly restoreRisk: "unreadable-image" | "unreadable-startup" | null;
   readonly detached: boolean;
   readonly mainPasswordKnown: boolean;
+  /** What its kept duration is chosen from (docs/adr/0063). */
+  readonly retention: OfferedRetention;
 }
 
 /** The code of the interface for a refusal of the core, or `procedure_refused` for one it does not name. */
@@ -662,6 +666,7 @@ export class ProceduresService implements OnModuleInit, OnModuleDestroy {
     @Inject(PROCEDURE_PORTS) private readonly ports: ProcedurePorts,
     @Inject(MonitoringService) private readonly monitoring: MonitoringService,
     @Inject(KeysService) private readonly keys: KeysService,
+    @Inject(RetentionService) private readonly retention: RetentionService,
   ) {}
 
   onModuleInit(): void {
@@ -875,6 +880,7 @@ export class ProceduresService implements OnModuleInit, OnModuleDestroy {
       restoreRisk,
       detached: details.onPlatformNetwork === false,
       mainPasswordKnown: details.mainPassword !== undefined,
+      retention: this.retention.offered(details.ref, engine.name, versionHint),
     };
   }
 
@@ -1088,6 +1094,8 @@ export class ProceduresService implements OnModuleInit, OnModuleDestroy {
       readonly ref: string;
       readonly version: string;
       readonly restoreRiskAccepted: boolean;
+      /** Its own kept duration, in days; `null` for the general one (docs/adr/0063). */
+      readonly keepDays: number | null;
       /** In manual mode, what the person read on the platform, and the main password, held for the session. */
       readonly manual?: { readonly details: ManualDetails; readonly mainPassword: string };
     },
@@ -1111,6 +1119,10 @@ export class ProceduresService implements OnModuleInit, OnModuleDestroy {
     if (check.restoreRisk !== null && !input.restoreRiskAccepted) throw new ApiError("restore_risk_not_accepted");
     if (check.agent?.state !== "installed") throw new ApiError("agent_not_installed");
     if (check.protection !== null) throw new ApiError("database_protected");
+    // The one it had is taken as it was: it gives way to a shorter general one, and waits while nothing is deleted.
+    if (input.keepDays !== null && input.keepDays !== check.retention.ownKeepDays) {
+      this.retention.checkOwn(input.keepDays);
+    }
     const now = this.clock.now().toISOString();
     const id = procedureId(`a${newIdentifier(15)}`);
     const database = readDatabaseId(`db-${newIdentifier(12)}`);
@@ -1134,6 +1146,11 @@ export class ProceduresService implements OnModuleInit, OnModuleDestroy {
           updatedAt: now,
         })
         .run();
+      // Kept too when it is given up while an earlier protection had one, so that the next starts from the last choice.
+      if (input.keepDays !== null || check.retention.ownKeepDays !== null) {
+        const { ref: platformRef, name } = details;
+        this.ownRetention(tx, actor, { agentId: agent, id: database, platformRef, name }, input.keepDays);
+      }
       this.insertProcedure(tx, actor, id, "activate", agent, database, {
         version: input.version,
         restoreRiskAccepted: input.restoreRiskAccepted,
@@ -1156,6 +1173,18 @@ export class ProceduresService implements OnModuleInit, OnModuleDestroy {
       );
     }
     return { procedureId: id, databaseId: database };
+  }
+
+  /** Gives a database about to be protected the kept duration of its own it takes, or none (docs/adr/0063). */
+  private ownRetention(
+    tx: Parameters<Parameters<Database["transaction"]>[0]>[0],
+    actor: Actor,
+    row: { readonly agentId: string; readonly id: string; readonly platformRef: string; readonly name: string },
+    keepDays: number | null,
+  ): void {
+    const { agentId, id, platformRef, name } = row;
+    writeOwnRetention(tx, { agentId, databaseId: id, platformRef, keepDays }, this.clock.now());
+    this.audit.record("database_retention_changed", actor, { databaseId: id, name, keepDays });
   }
 
   /** In manual mode, holds a database's main password for the session again, for the procedures that need it. */
@@ -1547,6 +1576,12 @@ export class ProceduresService implements OnModuleInit, OnModuleDestroy {
           updatedAt: now,
         })
         .run();
+      // The copy holds the same data, in a folder of its own: the duration set for the original goes with it.
+      const own = ownRetentions(tx).get(`${database.agentId}/${database.id}`)?.keepDays;
+      if (own !== undefined) {
+        const platformRef = restored.platformRef ?? "";
+        this.ownRetention(tx, actor, { agentId: database.agentId, id: copyId, platformRef, name: restored.name }, own);
+      }
       this.insertProcedure(tx, actor, id, "repoint", database.agentId, database.id, repointInput);
       tx.update(protectedDatabases)
         .set({ state: "deactivating", updatedAt: now })

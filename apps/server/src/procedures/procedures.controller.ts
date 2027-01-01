@@ -5,6 +5,7 @@ import type { Actor } from "../keys/keys.service.js";
 import { Confirmed, WithoutConfirmation } from "../keys/confirmations.js";
 import { rescueCopy } from "../keys/sealed-forms.js";
 import { agentIdParameter, heartbeatAddress } from "../registry/registry.controller.js";
+import { ownKeepDays } from "../retention/retention.controller.js";
 import type { SignedInRequest } from "../security/request.js";
 import { SignedInGuard } from "../security/signed-in.guard.js";
 import { parse } from "../security/validation.js";
@@ -181,6 +182,8 @@ export class ProceduresController {
         ref: platformRef,
         version,
         restoreRiskAccepted: z.boolean(),
+        /** Its own kept duration, in days; `null`, or left out, for the general one (docs/adr/0063). */
+        keepDays: ownKeepDays.default(null),
         manual: z.strictObject({ details: manualDetails, mainPassword }).optional(),
       }),
       body,

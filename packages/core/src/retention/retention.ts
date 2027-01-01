@@ -35,6 +35,13 @@ export type ObjectPlace = "index" | "sealed-key" | "backup" | "basis" | "segment
 export interface LifecycleRule {
   readonly places: readonly ObjectPlace[];
   readonly age: number;
+  /**
+   * The beginning of the keys it selects, relative to the repository: the folder of one database, for a rule of its own
+   * (docs/adr/0063). Every key without one.
+   */
+  readonly prefix?: string;
+  /** Until when it was in force, for a rule the bucket no longer holds: it deleted nothing after (`followRules`). */
+  readonly until?: Date;
 }
 
 /**
@@ -345,9 +352,13 @@ function expired(
 ): ReadonlySet<string> {
   const keys = new Set<string>();
   const time = at.getTime();
+  const selects = (rule: LifecycleRule, object: { key: string; place: ObjectPlace; created: number }) =>
+    rule.places.includes(object.place) &&
+    object.key.startsWith(rule.prefix ?? "") &&
+    object.created + rule.age <= Math.min(time, rule.until?.getTime() ?? time);
   for (const index of chains) {
     for (const object of placedObjects(index, bound)) {
-      if (rules.some((rule) => rule.places.includes(object.place) && object.created + rule.age <= time)) {
+      if (rules.some((rule) => selects(rule, object))) {
         keys.add(object.key);
       }
     }
@@ -366,6 +377,77 @@ export function expiredObjects(
   at: Date,
 ): ReadonlySet<string> {
   return expired(chains, rules, at, "earliest");
+}
+
+/**
+ * The backups and the log of the chains that should have left the bucket by now, and are still there: older than an
+ * age by the latest time they may have been created, and not among the keys gone. What no rule selects shows here, such
+ * as an object stored before the agent marked them (docs/adr/0063).
+ */
+export function keptPastAge(
+  chains: readonly ChainIndex[],
+  age: number,
+  options: { readonly now: Date; readonly gone: ReadonlySet<string> },
+): readonly string[] {
+  const latest = options.now.getTime() - age;
+  return chains.flatMap((index) =>
+    placedObjects(index, "latest")
+      .filter(({ place, created }) => place !== "index" && place !== "sealed-key" && created <= latest)
+      .map(({ key }) => key)
+      .filter((key) => !options.gone.has(key)),
+  );
+}
+
+/** Whether some backup or log of the chains is still in the bucket: an index stays there once all it lists is gone. */
+export function holdsBackups(chains: readonly ChainIndex[], gone: ReadonlySet<string>): boolean {
+  return chains.some((index) =>
+    listedObjects(index).some((object) => object !== index.sealedKeyObject && !gone.has(object.key)),
+  );
+}
+
+/** The rules a bucket holds, and those it held before that still explain an absence. */
+export interface RulesHistory {
+  readonly current: readonly LifecycleRule[];
+  readonly past: readonly LifecycleRule[];
+}
+
+function sameRule(one: LifecycleRule, other: LifecycleRule): boolean {
+  return (
+    one.age === other.age &&
+    (one.prefix ?? "") === (other.prefix ?? "") &&
+    one.places.length === other.places.length &&
+    one.places.every((place) => other.places.includes(place))
+  );
+}
+
+/**
+ * Follows the rules of the bucket from one look to the next (docs/adr/0063): a rule replaced by a longer one deleted
+ * objects that the new one does not explain, so it is kept, in force until this look, for as long as it explains an
+ * absence that no rule in force does. Without it, a kept duration made longer would read as damage to the repository.
+ */
+export function followRules(
+  history: RulesHistory | undefined,
+  rules: readonly LifecycleRule[],
+  now: Date,
+): RulesHistory {
+  const replaced = (history?.current ?? [])
+    .filter((rule) => !rules.some((given) => sameRule(rule, given)))
+    .map((rule) => ({ ...rule, until: now }));
+  const all: readonly LifecycleRule[] = [...rules, ...replaced, ...(history?.past ?? [])];
+  // Up to when each rule explains: the objects created before.
+  const reach = (rule: LifecycleRule) => (rule.until ?? now).getTime() - rule.age;
+  const past = all.slice(rules.length).filter((rule, index) =>
+    all.every(
+      (other, position) =>
+        position === rules.length + index ||
+        !(rule.prefix ?? "").startsWith(other.prefix ?? "") ||
+        !rule.places.every((place) => other.places.includes(place)) ||
+        reach(other) < reach(rule) ||
+        // Of two that explain as much, the first is kept.
+        (reach(other) === reach(rule) && position > rules.length + index),
+    ),
+  );
+  return { current: rules, past };
 }
 
 /** The chains whose index or sealed key is gone among the keys given. */

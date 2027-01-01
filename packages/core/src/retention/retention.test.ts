@@ -8,6 +8,9 @@ import {
   blockingChains,
   chainsToDelete,
   expiredObjects,
+  followRules,
+  holdsBackups,
+  keptPastAge,
   type LifecycleRule,
   remainingWindow,
   removedByRetention,
@@ -336,5 +339,83 @@ describe("removedByRetention", () => {
     const policy: RetentionPolicy = { kind: "pitrus", keep: minutes(100) };
     const keys = [...a.segments, ...b.segments].map((segment) => segment.object.key);
     expect(removedByRetention(keys, chains, policy, options).size).toBe(new Set(keys).size);
+  });
+});
+
+describe("a rule limited to a folder", () => {
+  const folder = (index: ChainIndex) => `${index.agent}/${index.database}/`;
+  const policy = (prefix: string): RetentionPolicy => ({
+    kind: "lifecycle-rules",
+    rules: [{ places: ["backup"], age: minutes(120), prefix }],
+  });
+
+  it("takes from the window of the databases it reaches, and from no other", () => {
+    const whole = remainingWindow(chains, { kind: "none" }, options).ranges;
+    expect(remainingWindow(chains, policy("another-agent/another-database/"), options).ranges).toEqual(whole);
+    expect(remainingWindow(chains, policy(folder(a)), options).ranges).not.toEqual(whole);
+  });
+});
+
+describe("keptPastAge", () => {
+  const rules: LifecycleRule[] = [{ places: ["backup", "basis", "segment", "current-segment"], age: minutes(100) }];
+  const now = minute(NOW + 100);
+
+  it("finds the backups and the log still there although they should be gone, never an index or a sealed key", () => {
+    const late = keptPastAge(chains, minutes(100), { now, gone: new Set() });
+    expect(late).toContain(a.backups[0]?.object.key);
+    expect(late).not.toContain(a.sealedKeyObject.key);
+    expect(late).not.toContain(indexPartKey(a.agent, a.database, a.chain, 0));
+  });
+
+  it("finds nothing once the bucket let them go, nor anything too young", () => {
+    const gone = expiredObjects(chains, rules, now);
+    expect(keptPastAge(chains, minutes(100), { now, gone })).toEqual([]);
+    expect(keptPastAge(chains, minutes(10_000), { now, gone: new Set() })).toEqual([]);
+  });
+});
+
+describe("holdsBackups", () => {
+  it("says whether anything is left of a database but the indexes and the sealed keys", () => {
+    const all = new Set(keptPastAge([a], 0, { now: minute(100_000), gone: new Set() }));
+    expect(holdsBackups([a], new Set())).toBe(true);
+    expect(holdsBackups([a], new Set([...all].slice(1)))).toBe(true);
+    expect(holdsBackups([a], all)).toBe(false);
+    expect(holdsBackups([], new Set())).toBe(false);
+  });
+});
+
+describe("followRules", () => {
+  const rule = (age: number, prefix?: string): LifecycleRule => ({
+    places: ["backup"],
+    age: minutes(age),
+    ...(prefix === undefined ? {} : { prefix }),
+  });
+
+  it("starts from the rules of the first look, and keeps nothing while they stay", () => {
+    const first = followRules(undefined, [rule(100)], minute(0));
+    expect(first).toEqual({ current: [rule(100)], past: [] });
+    expect(followRules(first, [rule(100)], minute(10))).toEqual(first);
+  });
+
+  it("keeps a rule replaced by a longer one until the longer one explains as much", () => {
+    const first = followRules(undefined, [rule(100)], minute(0));
+    const longer = followRules(first, [rule(300)], minute(50));
+    expect(longer.past).toEqual([{ ...rule(100), until: minute(50) }]);
+    // The rule of 100 minutes explains what was created before minute -50, the one of 300 as much from minute 250.
+    expect(followRules(longer, [rule(300)], minute(249)).past).toHaveLength(1);
+    expect(followRules(longer, [rule(300)], minute(250)).past).toEqual([]);
+  });
+
+  it("forgets at once a rule replaced by a shorter one that selects as much", () => {
+    const first = followRules(undefined, [rule(100, "agent/database/")], minute(0));
+    expect(followRules(first, [rule(50)], minute(10)).past).toEqual([]);
+    expect(followRules(first, [rule(50, "agent/other/")], minute(10)).past).toHaveLength(1);
+  });
+
+  it("keeps the rules of a bucket once Pitrus deletes itself, or once they are gone", () => {
+    const first = followRules(undefined, [rule(100)], minute(0));
+    const gone = followRules(first, [], minute(50));
+    expect(gone).toEqual({ current: [], past: [{ ...rule(100), until: minute(50) }] });
+    expect(followRules(gone, [], minute(5000)).past).toHaveLength(1);
   });
 });

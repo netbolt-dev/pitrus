@@ -1,5 +1,5 @@
 ---
-sourceHash: 8c7175844b05f571
+sourceHash: 850cf07179dbddc3
 ---
 
 # Modèle de sécurité {#security-model}
@@ -173,6 +173,9 @@ enregistré sous sa propre adresse. Gardez ce réglage tel que le modèle l'écr
   d'objets. Si c'est Pitrus qui supprime, sa clé peut supprimer, et chaque page prévient que l'historique n'est pas
   protégé. Activez le versioning dans le bucket : sans lui, une clé qui ne peut qu'écrire efface une copie en écrivant
   par-dessus. **Protection de l'historique**, dans **Réglages**, montre ce que peut faire la clé du stockage.
+- **Combien de temps une donnée effacée reste dans les sauvegardes.** Plus longtemps que la durée gardée : Pitrus indique
+  le délai à côté. Voir
+  [au bout de combien de temps une donnée effacée disparaît vraiment](protect.md#after-how-long-deleted-data-is-really-gone).
 - **Votre façon de vous connecter** : voir [plus haut](#the-way-you-sign-in). Préférez une passkey.
 - **À quelle fréquence Pitrus redemande votre connexion** : voir [simple ou strict](#simple-or-strict).
 - **Qui garde la clé maîtresse.** Si Pitrus la garde scellée, une restauration ne demande aucun fichier. S'il ne la

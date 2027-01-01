@@ -79,6 +79,28 @@ for (const theme of ["dark", "light"] as const) {
   }
 }
 
+// Early in a month, the month shown also holds days of the one before that can be picked. The page follows today's date:
+// the clock of its browser is set, so that the check does not depend on the day it runs.
+test("the days of the month before that can be picked stay readable, in both themes", async ({ browser }) => {
+  // A context of its own: a second page in the shared one would take the focus from the tests that follow.
+  const apart = await browser.newContext({ baseURL: origin, locale: languageOf(test.info().project.name).locale });
+  const early = await apart.newPage();
+  await early.clock.setFixedTime("2027-01-02T12:00:00.000Z");
+  for (const theme of ["dark", "light"] as const) {
+    await early.goto("/gallery/dateTimePicker");
+    await early.evaluate((chosen) => {
+      localStorage.setItem("pitrus.theme", chosen);
+    }, theme);
+    await early.reload();
+    await expect(early.locator("html")).toHaveAttribute("data-theme", theme);
+    await expect(
+      early.locator("[data-outside-view]:not([data-disabled]):not([data-unavailable])").first(),
+    ).toBeVisible();
+    await expectAccessible(early, `dateTimePicker early in a month, ${theme}`);
+  }
+  await apart.close();
+});
+
 test("a dialog takes the focus, keeps it, closes with Escape and gives it back", async () => {
   await page.goto("/gallery/dialog");
   const trigger = page.getByRole("button", { name: g.demo.openDialog });
@@ -430,7 +452,11 @@ test("the date and time picker shows an instant the screen sets, and empties wit
   expect(latest.getSeconds()).toBe(0);
   expect(Date.now() - latest.getTime()).toBeLessThan(2 * 60_000);
   const field = page.getByRole("group", { name: g.demo.day });
-  await expect(field.locator('[data-reka-date-field-segment="day"]')).toHaveText(String(latest.getDate()));
+  // Its value, not its text: French writes the first days of a month in two digits.
+  await expect(field.locator('[data-reka-date-field-segment="day"]')).toHaveAttribute(
+    "aria-valuenow",
+    String(latest.getDate()),
+  );
   await expect(page.getByRole("status").filter({ hasText: "UTC" })).toBeVisible();
 
   await page.getByRole("button", { name: g.demo.clearPoint }).click();

@@ -190,7 +190,10 @@ describe("installing an agent, protecting a database and deactivating it", () =>
     expect(agents.agents).toMatchObject([{ id: agent, state: "installed" }]);
 
     // Protect the database: the restart is asked for once the check finds the settings not in effect.
-    const protect = { ref: orders.ref, version: "1", restoreRiskAccepted: false };
+    // With a kept duration of its own, shorter than the general one.
+    const protect = { ref: orders.ref, version: "1", restoreRiskAccepted: false, keepDays: 13 };
+    const tooLong = await ada.browser.post("/api/protections", { ...protect, keepDays: 30 }, await confirmed(ada));
+    expect(await code(tooLong)).toBe("own_retention_not_shorter");
     const protection = await ada.browser.post("/api/protections", protect, await confirmed(ada));
     expect(protection.status).toBe(201);
     const { procedureId: activateId, databaseId: protectedId } = (await protection.json()) as {
@@ -268,6 +271,9 @@ describe("installing an agent, protecting a database and deactivating it", () =>
     expect(written("PITRUS_S3_SECRET_KEY")).toBe(AGENT_STORAGE_SECRET);
     const after = (await (await ada.browser.get("/api/databases")).json()) as { databases: { state: string }[] };
     expect(after.databases).toMatchObject([{ state: "abandoned" }]);
+    // Its backups keep the duration of their own, and protecting it again starts from it.
+    const again = (await (await ada.browser.get(`/api/platform/databases/${orders.ref}`)).json()) as object;
+    expect(again).toMatchObject({ retention: { mode: "lifecycle_rules", keepDays: 30, ownKeepDays: 13 } });
 
     // The storage's secret key is a setting the tool data keeps (docs/adr/0012); the others never reach it.
     // Every step a procedure went through is one it shows, the removal of a job aside.

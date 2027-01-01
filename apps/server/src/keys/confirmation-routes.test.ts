@@ -74,6 +74,7 @@ const EXEMPT: Record<string, string> = {
   "POST /api/monitoring/check": "reads the repository now: it changes no setting and no key",
   "POST /api/retention/check": "checks what the storage's key may do, by deleting a key that holds no object",
   "POST /api/retention/preview": "computes what a change would delete: it changes nothing",
+  "POST /api/retention/databases/:id/preview": "computes what a change would delete: it changes nothing",
   "POST /api/tool-backup/run": "makes a tool backup now: it changes no setting and no key",
   "POST /api/update/check": "reads which version is the newest: it changes no setting and no key",
   "POST /api/tool-backup/certificate":

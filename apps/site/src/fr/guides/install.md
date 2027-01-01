@@ -1,5 +1,5 @@
 ---
-sourceHash: 9334f455bbb398a6
+sourceHash: ee8a613e2c8cb1b6
 ---
 
 # Installer Pitrus {#install-pitrus}
@@ -191,15 +191,23 @@ au-delà de la **Durée gardée** (le champ disparaît avec **Rien n'est supprim
   clé ; il ne peut pas les poser lui-même. L'une d'elles, `pitrus-state`, fait expirer les états des agents que des
   états plus récents ont remplacés : si vous avez posé les règles avec une version antérieure de Pitrus, ajoutez-la,
   car **Ce que les règles du bucket cassent** compte les états des agents parmi les places gardées pour toujours tant
-  qu'elle manque.
+  qu'elle manque. Les règles sont repliées sous **Règles d'expiration à poser dans le bucket** : cliquez dessus pour
+  les lire et les copier.
 - **Pitrus les supprime** : Pitrus a besoin d'une clé qui peut supprimer, et qui la vole peut effacer l'historique.
-  Chaque page le rappelle.
+  Chaque page le rappelle. Quand le bucket garde des versions, ce que Pitrus supprime y reste en ancienne version
+  jusqu'à ce qu'une règle la supprime : le même endroit donne alors cette règle.
 - **Rien n'est supprimé** : le bucket grandit sans fin.
 
 Cliquez sur **Enregistrer ce choix**. Quand **Pitrus les supprime** supprimerait des copies que le choix enregistré
 garde, Pitrus montre d'abord ce qu'il supprimerait, base par base, et vous demande de taper le nom de chaque base qui
 perdrait des copies ; avant d'avoir lu le bucket, il demande à la place le chemin de l'installation dans le bucket
 (`<bucket>/<prefix>`). Rien n'est supprimé dans les 24 heures qui suivent un changement.
+
+Sous la **Durée gardée**, Pitrus indique après combien de jours au plus une donnée effacée d'une base a quitté ses
+sauvegardes : plus que la durée gardée, 48 jours pour 30 jours gardés sur PostgreSQL 17 et suivants, 54 jours sur
+PostgreSQL 15 et 16. Voir
+[au bout de combien de temps une donnée effacée disparaît vraiment](protect.md#after-how-long-deleted-data-is-really-gone).
+Une base peut aussi être [gardée moins longtemps que les autres](protect.md#keep-a-database-for-less).
 
 **Protection de l'historique** montre ensuite ce que peut faire la clé du stockage, tel que Pitrus le vérifie : si
 elle supprime, si elle peut effacer des versions, le versioning du bucket, le verrouillage d'objets et les règles

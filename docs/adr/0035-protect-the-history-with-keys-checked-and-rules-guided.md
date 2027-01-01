@@ -4,6 +4,7 @@
 - Date: 2026-12-20
 - Amended: 2026-12-21, a change that lets Pitrus delete more is confirmed by the name of each database that would lose
   backups, no longer by the bucket's (see "Amendment" below)
+- Amended: 2026-12-31, rules and deletions per database, and the rules held before explain too (ADR 0063)
 - Amends: ADR 0010 (the newest chain of a database abandoned; a deletion cut short), ADR 0032 (what starts the 24
   hours before Pitrus deletes)
 
@@ -250,3 +251,15 @@ than a minute old, so a rule on the states takes only the keys superseded, or th
 as its backups are kept. The guide adds `pitrus-state`, on the place tag `state`, with the days and the versions of the
 other rules. The review no longer refuses a rule on the states, reports them among the places no rule expires when none
 does, and counts as the agents' documents only their certificates.
+
+## Amendment of 2026-12-31: a kept duration of a database's own
+
+[ADR 0063](0063-keep-a-database-for-less-than-the-others.md) changes four points:
+
+- The guide adds rules limited to the folder of each database kept for less, and the review says, by database, those
+  missing, too long or too short. With Pitrus deleting in a bucket that keeps versions, the guide gives the rule that
+  deletes the versions left.
+- An absence is explained by the rules the bucket held before too, not only by those it holds now.
+- The bucket is read once an hour, not once a day, while it does not keep such a database as set.
+- Pitrus deletes nothing of a database in the 24 hours after its own duration changed, and a shorter one that would make
+  it lose backups is confirmed by typing its name.

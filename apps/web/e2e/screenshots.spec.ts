@@ -70,7 +70,7 @@ const FRAME_HEIGHT = 740;
  * restore's carousel share a size, each cropped down the column to what it shows (`cropAt`).
  */
 const AREAS = {
-  protect: column(600),
+  protect: column(718),
   restore: column(FRAME_HEIGHT),
   procedure: column(470),
   restored: column(FRAME_HEIGHT),

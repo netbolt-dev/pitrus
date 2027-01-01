@@ -49,6 +49,8 @@ export type ErrorCode =
   | "platform_key_not_used"
   | "storage_secret_missing"
   | "retention_confirmation_required"
+  | "own_retention_not_shorter"
+  | "own_retention_unused"
   | "storage_unreachable"
   | "storage_address_refused"
   | "storage_region_refused"
@@ -187,6 +189,8 @@ const STATUS: Record<ErrorCode, HttpStatus> = {
   platform_key_not_used: HttpStatus.CONFLICT,
   storage_secret_missing: HttpStatus.BAD_REQUEST,
   retention_confirmation_required: HttpStatus.CONFLICT,
+  own_retention_not_shorter: HttpStatus.CONFLICT,
+  own_retention_unused: HttpStatus.CONFLICT,
   storage_unreachable: HttpStatus.BAD_GATEWAY,
   storage_address_refused: HttpStatus.UNPROCESSABLE_ENTITY,
   storage_region_refused: HttpStatus.UNPROCESSABLE_ENTITY,

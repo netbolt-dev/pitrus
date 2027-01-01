@@ -126,7 +126,7 @@ export const storage = storageInput.required({ secretAccessKey: true });
  * each database that would lose backups, or the path of the installation in the bucket when Pitrus cannot tell which
  * (docs/adr/0035, amended on 21/12/2026). Never kept.
  */
-const deletionConfirmation = z.array(z.string().max(500)).max(1000).optional();
+export const deletionConfirmation = z.array(z.string().max(500)).max(1000).optional();
 
 /** The storage as the API takes it, with the typed confirmation of a change of the retention. */
 export const storageChange = storageInput.extend({ deletionConfirmation });

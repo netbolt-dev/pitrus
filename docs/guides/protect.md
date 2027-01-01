@@ -72,9 +72,11 @@ to the master key, so that the rescue file gives it back: the server never sees 
 ## 4. Protect the database
 
 1. **Engine version**: read from the image's tag when it gives one. Correct it if needed: the first job checks it.
-2. Click **Protect the database**. While the box above is not ticked, when the page asks for it, the button stays
+2. **Kept duration of this database**: leave it empty to keep this database as long as the others. See
+   [Keep a database for less](#keep-a-database-for-less).
+3. Click **Protect the database**. While the box above is not ticked, when the page asks for it, the button stays
    unavailable, with the reason beside it.
-3. The confirmation says all that happens: the agent installed first if there is none, and **the database restarts
+4. The confirmation says all that happens: the agent installed first if there is none, and **the database restarts
    once**: its connections drop for a moment. Choose your moment, then click **Protect**. If Pitrus does not keep the
    master key, provide the rescue file there: it certifies the agent's key.
 
@@ -129,6 +131,60 @@ where it is while the lag under **Uploads** stays near zero. That is expected.
 When the protection's procedure is **Finished**, **Back to the databases** returns to **Databases**; the window is on
 the **Overview**.
 
+## Keep a database for less
+
+A database can be kept for less than the general duration of the settings, for instance when you promised that what is
+deleted from it leaves the backups within 30 days. The others keep theirs. It can only be shorter.
+
+1. In **Databases**, open the menu **More actions** (the three dots) on its row, and choose **Change the kept
+   duration**. A database deactivated has it too: its backups stay for as long as its duration says.
+2. Choose **A shorter duration** and type the days. Under the field, Pitrus says after how many days at most what is
+   deleted from the database has left its backups. That is the figure to compare with your promise, not the kept
+   duration: see [how it adds up](#after-how-long-deleted-data-is-really-gone).
+3. Click **See what will be lost**: Pitrus shows the minutes that will no longer be restorable, if there are any. When
+   Pitrus deletes the old backups itself, you type the name of the database to confirm, and nothing is deleted in the
+   24 hours that follow.
+4. With **Lifecycle rules of the bucket**, set the new rules in the bucket: **See the rules to set** leads to them, in
+   **Settings**, **Protection of the history**. Until then, the bucket keeps the database as before. The rules replace
+   the whole document: copy all of it, not only the rules of the database.
+
+With the default schedule and a bucket that keeps versions, 12 days kept hold a promise of 30 days on PostgreSQL 17 and
+later, and 6 days on PostgreSQL 15 and 16.
+
+The column **Kept duration** of **Databases** shows, for each database, its duration and the delay the rules of the
+bucket really make. When they do not match the duration set, **Protection of the history** and the **Overview** say it,
+and Pitrus [alerts](alerts.md#retention-mismatch) after 24 hours.
+
+If you protect the database again later, or point the applications at a restored copy of it, its duration follows it.
+
+### After how long deleted data is really gone
+
+Under the **Kept duration**, Pitrus shows after how many days at most what is deleted from a database has left its
+backups. It is longer than the kept duration, because a restore to the oldest minute needs a full backup older than that
+minute, and because the bucket takes its time. For 30 days kept, with the rules Pitrus gives and a bucket that keeps
+versions:
+
+| What adds up                                                      | PostgreSQL 17 and later | PostgreSQL 15 and 16 |
+| ----------------------------------------------------------------- | ----------------------- | -------------------- |
+| The log not yet stored, until the next backup on a quiet database | 1 day                   | 7 days               |
+| The kept duration                                                 | 30 days                 | 30 days              |
+| The full backup before it, with a day of margin                   | 8 days                  | 8 days               |
+| The old version the bucket keeps                                  | 7 days                  | 7 days               |
+| The bucket, which acts once a day, twice                          | 2 days                  | 2 days               |
+| **At most**                                                       | **48 days**             | **54 days**          |
+
+Pitrus computes this delay from the rules, and follows the value as you type it.
+
+The delay does not cover:
+
+- an agent stopped or late, or a provider that deletes late;
+- a database you restored next to the original: it keeps its data until you discard it;
+- the other backups of the database, such as those Dokploy makes itself: they keep what was deleted for as long as
+  their own settings say;
+- what PostgreSQL leaves of a deleted row in its own files, which the next full backups copy. No restore shows it. If
+  every trace must go, run `VACUUM FULL` on the table after the deletion: it locks the table while it runs;
+- the indexes and the sealed keys of the backups, which stay: dates, sizes and names, never the content of a database.
+
 ## Rename a database
 
 Dokploy offers the same name, `database`, to each new database. To give one a name of its own, open the menu **More
@@ -154,5 +210,5 @@ new protection. Click **Deactivate the database** to confirm.
 
 ## On a phone
 
-Protecting a database installs an agent and asks for keys: on a phone, the page says it is done on a computer. So is
-renaming one. The list of databases stays readable there.
+Protecting a database installs an agent and asks for keys: on a phone, the page says it is done on a computer. So are
+renaming one and changing its kept duration. The list of databases stays readable there.

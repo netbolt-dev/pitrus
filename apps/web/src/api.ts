@@ -350,6 +350,15 @@ export interface DatabaseCheck extends PlatformDatabase {
   readonly restoreRisk: "unreadable-image" | "unreadable-startup" | null;
   readonly detached: boolean;
   readonly mainPasswordKnown: boolean;
+  /** What its kept duration is chosen from (docs/adr/0063). */
+  readonly retention: {
+    readonly mode: RetentionMode;
+    /** The general duration; null before the storage is set. */
+    readonly keepDays: number | null;
+    /** The duration of its own it had when it was last protected, if it had one. */
+    readonly ownKeepDays: number | null;
+    readonly margins: ErasureMargins | null;
+  };
 }
 
 export type ProcedureState =
@@ -965,12 +974,59 @@ export interface StorageSettings {
   readonly keepDays: number;
 }
 
-/** What a rule of the bucket does wrong to the installation (docs/adr/0035). */
-export type LifecycleProblem =
+/**
+ * What makes the delay before what a database deletes has left its backups, from a kept duration (docs/adr/0063):
+ * `keepDays + extraDays`, and never less than `atLeastDays`. The server computes them from the rules it gives.
+ */
+export interface ErasureMargins {
+  readonly extraDays: number;
+  readonly atLeastDays: number;
+}
+
+/** The folder of a database in the bucket, by which a rule limited to it names it. */
+export interface DatabaseFolder {
+  readonly agent: string;
+  readonly database: string;
+}
+
+/**
+ * What a rule of the bucket does wrong to the installation (docs/adr/0035), or to the database named, with a kept
+ * duration of its own (docs/adr/0063).
+ */
+export type RetentionProblem =
   | { readonly kind: "takes-chains" | "takes-documents" | "unread"; readonly rule: string }
   | { readonly kind: "kept-for-ever"; readonly places: readonly string[] }
-  | { readonly kind: "too-short"; readonly rule: string; readonly days: number; readonly needed: number }
-  | { readonly kind: "versions-kept" };
+  | {
+      readonly kind: "too-short";
+      readonly rule: string;
+      readonly days: number;
+      readonly needed: number;
+      readonly folder?: DatabaseFolder;
+    }
+  | {
+      readonly kind: "kept-too-long";
+      readonly folder: DatabaseFolder;
+      readonly places: readonly string[];
+      /** The days they stay; left out when no rule expires them. */
+      readonly days?: number;
+      readonly needed: number;
+    }
+  | { readonly kind: "versions-kept"; readonly folder?: DatabaseFolder }
+  | { readonly kind: "kept-past"; readonly folder: DatabaseFolder; readonly objects: number };
+
+/** How long a database is kept, and after how long what it deleted has left its backups (docs/adr/0063). */
+export interface DatabaseRetention extends DatabaseFolder {
+  readonly name: string | null;
+  readonly place: readonly string[];
+  readonly host: string | null;
+  /** Its own kept duration, as set, even once the general one is shorter; null when it follows the general one. */
+  readonly ownKeepDays: number | null;
+  /** The kept duration that applies to it; null when nothing is deleted. */
+  readonly keepDays: number | null;
+  /** The delay as the bucket stands; null when some of it never goes. */
+  readonly erasedAfterDays: number | null;
+  readonly margins: ErasureMargins | null;
+}
 
 /** What the last check of the storage's key and of the bucket's settings found; null where it could not tell. */
 export interface KeyCheck {
@@ -992,7 +1048,13 @@ export interface Retention {
   /** Why the history is unprotected, when it is. */
   readonly exposure: "pitrus-deletes" | "key-erases" | "key-unchecked" | "overwrites" | "versioning-unread" | null;
   readonly inspection: KeyCheck | null;
-  readonly problems: readonly LifecycleProblem[] | null;
+  readonly problems: readonly RetentionProblem[] | null;
+  /** What makes the delay of a general duration, for each way to let go of old backups; null when some never goes. */
+  readonly margins: Readonly<Record<Exclude<RetentionMode, "keep_everything">, ErasureMargins | null>>;
+  /** That delay as the bucket stands; null when some of the backups never go. */
+  readonly erasedAfterDays: number | null;
+  /** Every database Pitrus protects, or protected. */
+  readonly databases: readonly DatabaseRetention[];
   /** Until when Pitrus deletes nothing, after a change of the choice or of the kept duration. */
   readonly deletingFrom: string | null;
   readonly lastRunAt: string | null;
@@ -1222,6 +1284,7 @@ export const api = {
       ref: string;
       version: string;
       restoreRiskAccepted: boolean;
+      keepDays: number | null;
       manual?: { details: ManualDetails; mainPassword: string };
     },
     confirmation: string | undefined,
@@ -1408,6 +1471,13 @@ export const api = {
     bucket?: string;
     prefix?: string;
   }) => request<RetentionPreview>("POST", "/api/retention/preview", proposed),
+  previewDatabaseRetention: (id: string, keepDays: number | null) =>
+    request<RetentionPreview>("POST", `/api/retention/databases/${encodeURIComponent(id)}/preview`, { keepDays }),
+  setDatabaseRetention: (
+    id: string,
+    value: { keepDays: number | null; deletionConfirmation?: string[] },
+    confirmation: string,
+  ) => request<undefined>("PUT", `/api/retention/databases/${encodeURIComponent(id)}`, value, confirmation),
   setAlertChannel: (value: { format: AlertFormat; url?: string }, confirmation: string | undefined) =>
     request<undefined>("PUT", "/api/settings/alert-channel", value, confirmation),
   /** Sends a trial message, to the address typed or to the one saved. */

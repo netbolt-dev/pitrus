@@ -1041,6 +1041,15 @@ The tool can read all the data of the databases and replace it: it is treated as
     themselves: every chain goes once no instant of the kept duration needs it
     ([ADR 0035](adr/0035-protect-the-history-with-keys-checked-and-rules-guided.md));
   - or nothing is deleted.
+  - A database may be kept for less than the others
+    ([ADR 0063](adr/0063-keep-a-database-for-less-than-the-others.md)): a kept duration of its own, shorter than the
+    general one, attached to the folder of its backups, which holds after a deactivation and is proposed again at the
+    next protection. With lifecycle rules, the guide adds rules limited to its folder, the soonest expiration winning;
+    with Pitrus deleting, each database follows its own. Wherever a duration is chosen or shown, the screens say after
+    how many days at most what is deleted from the database has left its backups, computed from the same values as the
+    rules: the segment that stays open until the next backup, the days of the rule, the versions the bucket keeps, and
+    a day for each step of the bucket. When a bucket does not keep such a database as set for 24 hours, the interface
+    alerts `retention-mismatch`.
   - A change of settings deletes nothing by itself: what the new setting would delete beyond the old one is shown, with
     the window it would lose (including when moving to lifecycle rules), then confirmed by a typed confirmation. A
     deletion by the retention is told apart from an attack: the interface knows whether an absent object was meant to be
@@ -1064,7 +1073,8 @@ The tool can read all the data of the databases and replace it: it is treated as
       with the reason.
     - **Rules guide.** One rule per place that can expire (backup, basis, segment, current segment, and the agents'
       states), under the installation's folder, after the kept duration, one interval between full backups and one
-      day; versions no longer current go after seven days. A rule on the `restores/` folder, without a tag, expires after seven days the restore
+      day; versions no longer current go after seven days. A database kept for less has the rules of its chains again,
+      under its own folder, with its own days ([ADR 0063](adr/0063-keep-a-database-for-less-than-the-others.md)). A rule on the `restores/` folder, without a tag, expires after seven days the restore
       inputs that a restore could not delete for lack of the right
       ([ADR 0040](adr/0040-give-a-restore-s-lists-through-the-repository.md)), and a last rule abandons multipart
       uploads left incomplete after three days, which a key without the right to delete cannot abandon. Pitrus gives the
@@ -1095,7 +1105,8 @@ The tool can read all the data of the databases and replace it: it is treated as
       its server for a new agent. An old chain left open, a blocking chain, which blocks every deletion after it, is
       shown on the overview.
     - **Absences explained.** Only the chains Pitrus recorded and, with lifecycle rules, the objects the rules may have
-      expired, computed from the first round after a start on the chains the indexes still list. An object counts as
+      expired, computed from the first round after a start on the chains the indexes still list. The rules the bucket
+      held before count too, so that a longer duration does not turn what the shorter one expired into damage. An object counts as
       expired by a rule only once its latest possible creation is older than the rule's age (the time the index part
       that listed it was written, plus one hour of clock skew); the window that remains, on the other hand, is foreseen
       with the earliest dates.

@@ -1257,6 +1257,9 @@ export const es: Messages = {
     retentionNoneHint: "El bucket crece sin fin.",
     keepDays: "Duración conservada",
     keepDaysUnit: "días",
+    keptForLess: "Bases de datos conservadas menos tiempo",
+    keptForLessHint: "La duración conservada de una base de datos se cambia desde su menú, en Bases de datos.",
+    keptForLessWaits: "Sin efecto mientras no se elimine nada.",
     keepDaysHint: "Cualquier minuto de esta duración sigue siendo restaurable.",
     retentionConfirmTitle: "Eliminar copias que los ajustes actuales conservan",
     retentionConfirmIntro:
@@ -1453,6 +1456,8 @@ export const es: Messages = {
     notProtected: "Sin proteger",
     deactivate: "Desactivar",
     rename: "Renombrar",
+    changeKept: "Cambiar la duración conservada",
+    keptAll: "Todo se conserva",
     renameTitle: "Renombrar {name}",
     renameIntro:
       "{platform} también mostrará este nombre. La base de datos no se reinicia, y sus aplicaciones se conectan a ella como antes.",
@@ -2375,6 +2380,9 @@ export const es: Messages = {
       chainKeysHandedOver: "Claves de cadena de una restauración entregadas hasta el {date}",
       restoredDatabaseKept: "Base de datos restaurada conservada hasta el {date}",
       unknown: "Acción desconocida: {action}",
+      databaseRetentionChanged: "Duración conservada de {name} fijada en {days} días",
+      databaseRetentionOneDay: "Duración conservada de {name} fijada en 1 día",
+      databaseRetentionGeneral: "{name} sigue la duración conservada general",
       storageChangedPitrusDeletesConfirmed:
         "Almacenamiento cambiado, copias antiguas eliminadas por Pitrus, confirmado escribiendo los nombres de lo que elimina",
       accountRecovered:
@@ -2427,7 +2435,52 @@ export const es: Messages = {
     keepAddress: "Conserve después esa dirección: las llaves de acceso están ligadas a ella.",
     leavesPlace: "Esta página da paso a Pitrus en cuanto arranca.",
   },
+  ownRetention: {
+    title: "Duración conservada de {name}",
+    intro:
+      "Cualquier minuto de esta duración sigue siendo restaurable. Solo puede ser más corta que la duración general.",
+    general: "La duración general",
+    generalHint: "Restaurable durante {days}, {erased}.",
+    shorter: "Una duración más corta",
+    shorterHint: "Solo para esta base de datos: las demás conservan la suya.",
+    daysHint: "Menos que la duración general, {days}.",
+    rulesToSet: "El bucket necesita entonces otras reglas: Pitrus las da una vez guardado.",
+    seeLoss: "Ver lo que se perderá",
+    save: "Guardar",
+    back: "Volver",
+    loss: "Estos minutos dejarán de ser restaurables a partir de 24 horas después de guardar.",
+    lossRules: "Estos minutos dejarán de ser restaurables una vez configuradas las reglas en el bucket.",
+    lossUnknown: "Pitrus no ha leído el bucket desde que arrancó: aún no sabe lo que se perderá.",
+    rulesNow:
+      "Guardado. Configure ahora las nuevas reglas en el bucket: hasta entonces, conserva esta base de datos como antes.",
+    seeRules: "Ver las reglas que configurar",
+    protectLabel: "Duración conservada de esta base de datos",
+    protectHint: "Déjelo vacío para la duración general, {days}. Solo puede ser más corta.",
+    protectRules: "Su duración conservada necesita reglas en el bucket: los ajustes las dan.",
+  },
   retention: {
+    /** Cuánto se conserva una base de datos, y cuándo lo borrado ha salido de sus copias (docs/adr/0063). */
+    dayOne: "1 día",
+    days: "{days} días",
+    erasedAfter: "Lo que se borra de una base de datos ha salido de sus copias de seguridad tras {days} como máximo.",
+    erasedNever:
+      "Lo que se borra de una base de datos nunca sale de sus copias de seguridad: el bucket guarda las versiones antiguas, y ninguna regla las elimina.",
+    erasedAfterShort: "borrado tras {days} como máximo",
+    erasedNeverShort: "nunca borrado del todo",
+    problemTooShortOf:
+      "{database}: la regla {rule} hace expirar los objetos tras {days} días, y su duración conservada necesita {needed}.",
+    problemKeptTooLong:
+      "{database}: ninguna regla a los {needed} días para estos lugares, que se quedan {days} días: {places}.",
+    problemKeptForEverOf:
+      "{database}: ninguna regla a los {needed} días para estos lugares, que se conservan para siempre: {places}.",
+    problemVersionsKeptOf:
+      "{database}: el bucket guarda las versiones antiguas, y ninguna regla las elimina a tiempo: lo que se borró de ella sigue en sus copias de seguridad.",
+    problemKeptPast:
+      "{database}: en el bucket quedan copias más antiguas de lo que permiten sus reglas ({count}). Quizá les falte la etiqueta por la que seleccionan las reglas.",
+    ownProblemsNotice:
+      "El bucket no conserva las copias de estas bases de datos durante la duración configurada: {databases}.",
+    versionRulesHint:
+      "En el formato de put-bucket-lifecycle-configuration. Cuando el bucket guarda versiones, lo que Pitrus elimina se queda allí como versión antigua hasta que una regla la elimina, y solo el propietario del bucket puede configurarla.",
     title: "Protección del historial",
     intro:
       "Lo que puede hacer la clave de almacenamiento, tal como Pitrus lo comprueba, y lo que hay que configurar en el proveedor.",
@@ -2591,6 +2644,9 @@ export const es: Messages = {
     platform_rate_limited:
       "La plataforma rechazó la clave: alcanzó su límite de solicitudes. Selle o entregue una clave sin límite en los ajustes de acceso a la plataforma y vuelva a intentarlo.",
     storage_missing: "Configure primero el almacenamiento de objetos.",
+    own_retention_not_shorter:
+      "La duración conservada de una base de datos solo puede ser más corta que la duración general.",
+    own_retention_unused: "Por ahora no se elimina nada: una duración propia no tendría ningún efecto.",
     retention_confirmation_required:
       "Este cambio elimina copias que los ajustes actuales conservan: guárdelo de nuevo y escriba el nombre de cada base de datos que perdería alguna.",
     manual_mode_not_supported: "Esta acción aún no está disponible en modo manual.",

@@ -6,7 +6,8 @@
 import { computed, onMounted, ref, useTemplateRef } from "vue";
 import { useRouter } from "vue-router";
 
-import { api, type ErrorCode, type StorageSettings } from "../api.js";
+import { api, type ErasureMargins, type ErrorCode, type StorageSettings } from "../api.js";
+import ErasureDelay from "../components/ErasureDelay.vue";
 import ErrorMessage from "../components/ErrorMessage.vue";
 import { type FieldCodes, useFieldErrors } from "../components/field-errors.js";
 import { type StoragePlace, storagePlace } from "../components/settings/places.js";
@@ -34,6 +35,8 @@ const secret = useTemplateRef<FieldApi>("secret");
 const saved = ref<StorageSettings | null>();
 const form = ref<StoragePlace>(storagePlace(null));
 const keepDays = ref<number | undefined>(30);
+/** What makes the delay of a kept duration, under its field (docs/adr/0063). */
+const margins = ref<ErasureMargins | null>();
 const advanced = ref(false);
 const busy = ref(false);
 const error = ref<ErrorCode>();
@@ -69,7 +72,13 @@ const facts = computed(() => [
 
 onMounted(async () => {
   try {
-    const { storage } = await api.settings();
+    const [{ storage }, retention] = await Promise.all([
+      api.settings(),
+      // The delay only adds to the field: without it, the storage is entered as before.
+      api.retention().catch(() => undefined),
+    ]);
+    const mode = storage?.retention ?? "lifecycle_rules";
+    margins.value = mode === "keep_everything" ? undefined : retention?.margins[mode];
     form.value = { ...storagePlace(storage), region: storage?.region ?? "" };
     keepDays.value = storage?.keepDays ?? 30;
     saved.value = storage;
@@ -199,6 +208,7 @@ async function submit(): Promise<void> {
             :min="1"
             :max="3650"
           />
+          <ErasureDelay :keep-days="keepDays" :margins="margins" />
         </div>
       </UiDisclosure>
       <UiBanner>{{ t("visit.storage.outside") }}</UiBanner>

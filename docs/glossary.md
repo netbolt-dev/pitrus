@@ -1441,6 +1441,14 @@ A chain Pitrus deletes or deleted for the retention, recorded in the tool data w
 first object goes, so that a deletion cut short resumes and the monitoring does not take its absence for damage.
 Forgotten once done and its agent's state, read, no longer names it.
 
+### Erasure delay
+
+French: _délai d'effacement_. Spanish: _plazo de borrado_.
+
+After how many days at most what is deleted from a database has left its backups, counted from its deletion in the
+database. Longer than the kept duration: it adds the log not yet stored, the full backup the log needs, the versions the
+bucket keeps and the steps of the bucket. Computed from the rules, and shown beside every kept duration.
+
 ### History unprotected
 
 French: _historique non protégé_. Spanish: _historial sin proteger_.
@@ -1463,7 +1471,9 @@ check that failed, and on demand. A check that failed proves nothing.
 French: _durée gardée_. Spanish: _duración conservada_.
 
 When Pitrus deletes, the time before now to any instant of which a restore stays possible. Pitrus deletes the oldest
-chains, whole, that no restore within it needs, never the newest, an open one, nor the newest that restores.
+chains, whole, that no restore within it needs, never the newest, an open one, nor the newest that restores. With
+lifecycle rules, what the days of the rules are computed from. One for the installation, the general duration; a database
+may have one of its own (_durée propre_, _duración propia_), only shorter.
 
 ### Lifecycle rules
 

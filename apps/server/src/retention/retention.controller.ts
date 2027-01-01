@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Inject, Post, UseGuards } from "@nestjs/common";
+import { Body, Controller, Get, HttpCode, Inject, Param, Post, Put, Req, UseGuards } from "@nestjs/common";
 import { Throttle } from "@nestjs/throttler";
 import type { StorageInspection, TimeRange } from "@pitrus/core";
 import { accessPolicy, lifecycleConfiguration } from "@pitrus/storage-s3";
@@ -8,14 +8,16 @@ import { z } from "zod";
 import type { Database } from "../database/database.js";
 import { DATABASE } from "../database/database.module.js";
 import { agents } from "../database/schema.js";
-import { WithoutConfirmation } from "../keys/confirmations.js";
+import { Confirmed, WithoutConfirmation } from "../keys/confirmations.js";
 import { labelOf } from "../registry/labels.js";
+import { agentIdParameter } from "../registry/registry.controller.js";
 import { ApiError } from "../security/api-error.js";
+import type { SignedInRequest } from "../security/request.js";
 import { SignedInGuard } from "../security/signed-in.guard.js";
 import { parse } from "../security/validation.js";
-import { RETENTION_MODES } from "../settings/settings.js";
+import { deletionConfirmation, namesTyped, RETENTION_MODES, storageInput } from "../settings/settings.js";
 import { SettingsService } from "../settings/settings.service.js";
-import { RetentionService, type RetentionStatus } from "./retention.service.js";
+import { type RetentionPreview, RetentionService, type RetentionStatus } from "./retention.service.js";
 
 const proposal = z.strictObject({
   retention: z.enum(RETENTION_MODES),
@@ -27,6 +29,11 @@ const proposal = z.strictObject({
   bucket: z.string().max(200).optional(),
   prefix: z.string().max(1024).optional(),
 });
+
+/** A database's own kept duration, or none: `null` for the general one (docs/adr/0063). */
+export const ownKeepDays = storageInput.shape.keepDays.unwrap().nullable();
+const ownProposal = z.strictObject({ keepDays: ownKeepDays });
+const ownChange = ownProposal.extend({ deletionConfirmation });
 
 function iso(date: Date | undefined): string | null {
   return date === undefined ? null : date.toISOString();
@@ -57,7 +64,9 @@ function statusView(status: RetentionStatus) {
     historyUnprotected: status.historyUnprotected,
     exposure: status.exposure ?? null,
     inspection: inspectionView(status.inspection),
-    problems: status.review?.problems ?? null,
+    problems: status.problems ?? null,
+    margins: status.margins,
+    erasedAfterDays: status.erasedAfterDays,
     deletingFrom: iso(status.deletingFrom),
     lastRunAt: iso(status.lastRunAt),
     failure: status.failure ?? null,
@@ -82,7 +91,12 @@ export class RetentionController {
   @Get()
   read() {
     const storage = this.settings.storage();
-    const status = statusView(this.retention.status());
+    const read = this.retention.status();
+    const databases = read.databases.map((database) => {
+      const label = labelOf(this.database, database.database);
+      return { ...database, name: label?.name ?? null, place: label?.place ?? [], host: label?.host ?? null };
+    });
+    const status = { ...statusView(read), databases };
     if (storage === undefined) return { ...status, guide: null };
     const prefix = `${storage.prefix}/`;
     const deletes = storage.retention === "pitrus_deletes";
@@ -130,10 +144,42 @@ export class RetentionController {
   @HttpCode(200)
   preview(@Body() body: unknown) {
     const proposed = parse(proposal, body);
-    const { known, changes } = this.retention.preview(proposed);
+    // The names to type, each one (docs/adr/0035, amended on 21/12/2026): none when nothing is to confirm.
+    return this.previewView(this.retention.preview(proposed), this.retention.confirmationNames(proposed));
+  }
+
+  /** What keeping a database for a duration of its own, or for the general one, would delete, or stop restoring. */
+  @Post("databases/:id/preview")
+  @WithoutConfirmation("computes what a change would delete: it changes nothing")
+  @HttpCode(200)
+  previewOwn(@Param("id") id: string, @Body() body: unknown) {
+    const { keepDays } = parse(ownProposal, body);
+    const preview = this.retention.previewOwn({ databaseId: parse(agentIdParameter, id), keepDays });
+    return this.previewView(preview, preview.names);
+  }
+
+  /**
+   * Gives a database a kept duration of its own, or none (docs/adr/0063), confirmed by its name typed when Pitrus
+   * deletes and it would lose backups.
+   */
+  @Put("databases/:id")
+  @Confirmed()
+  @HttpCode(204)
+  setOwn(@Param("id") id: string, @Body() body: unknown, @Req() request: SignedInRequest): void {
+    const { keepDays, deletionConfirmation: typed } = parse(ownChange, body);
+    const change = { databaseId: parse(agentIdParameter, id), keepDays };
+    const { names } = this.retention.previewOwn(change);
+    if (!namesTyped(names, typed)) throw new ApiError("retention_confirmation_required");
+    this.retention.setOwn(
+      { account: { id: request.account.id, name: request.account.name }, ipAddress: request.ip },
+      change,
+      names.length > 0,
+    );
+  }
+
+  private previewView({ known, changes }: RetentionPreview, confirmation: readonly string[]) {
     return {
-      // The names to type, each one (docs/adr/0035, amended on 21/12/2026): none when nothing is to confirm.
-      confirmation: this.retention.confirmationNames(proposed),
+      confirmation,
       known,
       databases: changes.map((change) => {
         const label = labelOf(this.database, change.database);

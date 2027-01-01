@@ -19,7 +19,7 @@ import {
 } from "../../kit/index.js";
 import { errorCode } from "../../passkeys.js";
 import ErrorMessage from "../ErrorMessage.vue";
-import { problemText } from "../retention.js";
+import { folderNames, problemText } from "../retention.js";
 
 const { t, dateTime } = useTexts();
 const retention = ref<Retention>();
@@ -39,7 +39,19 @@ const versioningKey = computed<MessageKey>(() => {
     ? "retention.unknown"
     : (VERSIONING[versioning] ?? "retention.unknown");
 });
-const problems = computed(() => (retention.value?.problems ?? []).map((problem) => problemText(problem, t)));
+const problems = computed(() => {
+  const read = retention.value;
+  if (read === undefined) return [];
+  const nameOf = folderNames(read);
+  return (read.problems ?? []).map((problem) => problemText(problem, t, nameOf));
+});
+/** With Pitrus deleting, a bucket that keeps versions needs a rule too: what Pitrus deletes stays there otherwise. */
+const rulesHint = computed<MessageKey | undefined>(() => {
+  if (retention.value?.mode === "lifecycle_rules") return "retention.rulesHint";
+  return retention.value?.mode === "pitrus_deletes" && check.value?.versioning !== "off"
+    ? "retention.versionRulesHint"
+    : undefined;
+});
 
 async function load(): Promise<void> {
   try {
@@ -132,11 +144,13 @@ defineExpose({ load });
           </UiStatus>
         </div>
         <template v-if="retention.guide">
-          <div v-if="retention.mode === 'lifecycle_rules'" class="stack-sm">
-            <p class="subtle small">{{ t("retention.rulesHint") }}</p>
-            <UiCodeBlock :label="t('retention.rulesTitle')" :code="retention.guide.lifecycleConfiguration" />
-          </div>
-          <!-- The rules stay in view while they are the choice; the key's policy, set once, folds away. -->
+          <!-- Both documents fold away: they are long, and set once, or when what is wrong above asks for it. -->
+          <UiDisclosure v-if="rulesHint" :label="t('retention.rulesTitle')" data-testid="rules-to-set">
+            <div class="stack-sm">
+              <p class="subtle small">{{ t(rulesHint) }}</p>
+              <UiCodeBlock :label="t('retention.rulesTitle')" :code="retention.guide.lifecycleConfiguration" />
+            </div>
+          </UiDisclosure>
           <UiDisclosure :label="t('retention.policyTitle')">
             <div class="stack-sm">
               <p class="subtle small">{{ t("retention.policyHint") }}</p>

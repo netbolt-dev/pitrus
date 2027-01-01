@@ -1,5 +1,5 @@
 ---
-sourceHash: 4e00fba9a65d4b70
+sourceHash: dc14900223875c6a
 ---
 
 # Protéger une base {#protect-a-database}
@@ -83,9 +83,11 @@ clair.
 
 1. **Version du moteur** : lue dans l'étiquette de l'image quand elle en donne une. Corrigez-la si besoin : le premier
    travail la vérifie.
-2. Cliquez sur **Protéger la base**. Tant que la case ci-dessus n'est pas cochée, quand la page le demande, le bouton
+2. **Durée gardée de cette base** : laissez vide pour garder cette base aussi longtemps que les autres. Voir
+   [garder une base moins longtemps](#keep-a-database-for-less).
+3. Cliquez sur **Protéger la base**. Tant que la case ci-dessus n'est pas cochée, quand la page le demande, le bouton
    reste indisponible, avec la raison à côté.
-3. La confirmation dit tout ce qui va se passer : l'agent installé d'abord s'il n'y en a pas, et **la base redémarre une
+4. La confirmation dit tout ce qui va se passer : l'agent installé d'abord s'il n'y en a pas, et **la base redémarre une
    fois** : ses connexions tombent un instant. Choisissez votre moment, puis cliquez sur **Protéger**. Si Pitrus ne garde
    pas la clé maîtresse, fournissez le fichier de secours à cet endroit : il certifie la clé de l'agent.
 
@@ -142,6 +144,63 @@ ne bouge pas, tandis que le retard affiché sous **Envois** reste proche de zér
 Quand le geste de protection est **Terminé**, **Retour aux bases** ramène à **Bases** ; la fenêtre se trouve dans la
 **Vue d'ensemble**.
 
+## Garder une base moins longtemps {#keep-a-database-for-less}
+
+Une base peut être gardée moins longtemps que la durée générale des réglages, par exemple quand vous avez promis que ce
+qui en est effacé quitte les sauvegardes en 30 jours. Les autres gardent la leur. Sa durée ne peut être que plus courte.
+
+1. Dans **Bases**, ouvrez le menu **Autres actions** (les trois points) sur sa ligne, et choisissez **Changer la durée
+   gardée**. Une base désactivée l'a aussi : ses copies restent aussi longtemps que le dit sa durée.
+2. Choisissez **Une durée plus courte** et saisissez les jours. Sous le champ, Pitrus indique après combien de jours au
+   plus une donnée effacée de la base a quitté ses sauvegardes. C'est ce chiffre qu'il faut comparer à votre promesse,
+   pas la durée gardée : voir [comment il se calcule](#after-how-long-deleted-data-is-really-gone).
+3. Cliquez sur **Voir ce qui sera perdu** : Pitrus montre les minutes qui ne seront plus restaurables, s'il y en a.
+   Quand Pitrus supprime lui-même les anciennes copies, vous tapez le nom de la base pour confirmer, et rien n'est
+   supprimé dans les 24 heures qui suivent.
+4. Avec les **Règles d'expiration du bucket**, posez les nouvelles règles dans le bucket : **Voir les règles à poser** y
+   mène, dans **Réglages**, **Protection de l'historique**. D'ici là, le bucket garde la base comme avant. Les règles
+   remplacent tout le document : copiez-le en entier, pas seulement les règles de la base.
+
+Avec le planning par défaut et un bucket qui garde des versions, 12 jours gardés tiennent une promesse de 30 jours sur
+PostgreSQL 17 et suivants, et 6 jours sur PostgreSQL 15 et 16.
+
+La colonne **Durée gardée** de **Bases** montre, pour chaque base, sa durée et le délai que donnent vraiment les règles
+du bucket. Quand elles ne correspondent pas à la durée réglée, **Protection de l'historique** et la **Vue d'ensemble**
+le disent, et Pitrus [envoie une alerte](alerts.md#retention-mismatch) au bout de 24 heures.
+
+Si vous protégez de nouveau la base plus tard, ou si vous branchez les applications sur une copie restaurée de cette
+base, sa durée la suit.
+
+### Au bout de combien de temps une donnée effacée disparaît vraiment {#after-how-long-deleted-data-is-really-gone}
+
+Sous la **Durée gardée**, Pitrus indique après combien de jours au plus une donnée effacée d'une base a quitté ses
+sauvegardes. C'est plus long que la durée gardée, parce qu'une restauration à la minute la plus ancienne demande une
+copie complète plus vieille que cette minute, et parce que le bucket prend son temps. Pour 30 jours gardés, avec les
+règles que donne Pitrus et un bucket qui garde des versions :
+
+| Ce qui s'ajoute                                                            | PostgreSQL 17 et suivants | PostgreSQL 15 et 16 |
+| -------------------------------------------------------------------------- | ------------------------- | ------------------- |
+| Le journal pas encore déposé, jusqu'à la copie suivante sur une base calme | 1 jour                    | 7 jours             |
+| La durée gardée                                                            | 30 jours                  | 30 jours            |
+| La copie complète qui la précède, avec un jour de marge                    | 8 jours                   | 8 jours             |
+| L'ancienne version que garde le bucket                                     | 7 jours                   | 7 jours             |
+| Le bucket, qui agit une fois par jour, deux fois de suite                  | 2 jours                   | 2 jours             |
+| **Au plus**                                                                | **48 jours**              | **54 jours**        |
+
+Pitrus calcule ce délai à partir des règles, et il suit la valeur que vous saisissez.
+
+Le délai ne couvre pas :
+
+- un agent arrêté ou en retard, ni un fournisseur qui supprime en retard ;
+- une base que vous avez restaurée à côté de l'originale : elle garde ses données jusqu'à ce que vous la rangiez ;
+- les autres sauvegardes de la base, comme celles que Dokploy fait lui-même : elles gardent ce qui a été supprimé aussi
+  longtemps que leurs propres réglages le disent ;
+- ce que PostgreSQL laisse d'une ligne supprimée dans ses propres fichiers, que les copies complètes suivantes
+  reprennent. Aucune restauration ne la montre. Si toute trace doit disparaître, lancez `VACUUM FULL` sur la table après
+  la suppression : il verrouille la table pendant qu'il tourne ;
+- les index et les clés scellées des copies, qui restent : des dates, des tailles et des noms, jamais le contenu d'une
+  base.
+
 ## Renommer une base {#rename-a-database}
 
 Dokploy propose le même nom, `database`, à chaque nouvelle base. Pour en donner un à l'une d'elles, ouvrez le menu
@@ -170,4 +229,4 @@ de connexion, ce qui redémarre la base ; sinon ils restent, inoffensifs, prêt
 ## Sur un téléphone {#on-a-phone}
 
 Protéger une base installe un agent et demande des clés : sur un téléphone, la page indique que cela se fait sur un
-ordinateur. Renommer une base aussi. La liste des bases y reste lisible.
+ordinateur. Renommer une base et changer sa durée gardée aussi. La liste des bases y reste lisible.
