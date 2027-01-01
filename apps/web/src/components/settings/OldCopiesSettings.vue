@@ -146,7 +146,7 @@ async function save(deletionConfirmation?: string[]): Promise<void> {
             {{ database.text }}
           </UiProperty>
         </UiProperties>
-        <p class="subtle small">
+        <p class="muted small">
           <template v-if="choice === 'keep_everything'">{{ t("settings.keptForLessWaits") }}</template>
           <template v-else>{{ t("settings.keptForLessHint") }}</template>
         </p>

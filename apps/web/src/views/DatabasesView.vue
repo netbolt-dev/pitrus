@@ -773,7 +773,7 @@ function selectCopy(key: string): void {
           <template #cell-kept="{ row }">
             <span v-if="keptOf(row)" data-testid="kept">
               {{ keptOf(row)?.kept }}
-              <span v-if="keptOf(row)?.erased" class="subtle small block">{{ keptOf(row)?.erased }}</span>
+              <span v-if="keptOf(row)?.erased" class="muted small block">{{ keptOf(row)?.erased }}</span>
             </span>
           </template>
           <template #cell-since="{ row }">

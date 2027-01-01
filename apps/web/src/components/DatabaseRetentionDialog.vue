@@ -156,7 +156,7 @@ async function write(id: string, deletionConfirmation?: string[]): Promise<void>
           />
           <ErasureDelay :keep-days="days" :margins="margins" />
         </template>
-        <p v-if="rules" class="subtle small">{{ t("ownRetention.rulesToSet") }}</p>
+        <p v-if="rules" class="muted small">{{ t("ownRetention.rulesToSet") }}</p>
       </template>
       <template v-else-if="step === 'loss'">
         <p>{{ lossText }}</p>
