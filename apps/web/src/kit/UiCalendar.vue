@@ -189,7 +189,7 @@ const marked = (day: DateValue) => props.isMarked?.(day) === true;
 }
 
 .ui-calendar__day[data-outside-view] {
-  color: var(--subtle);
+  color: var(--muted);
 }
 
 .ui-calendar__day[data-selected] {
