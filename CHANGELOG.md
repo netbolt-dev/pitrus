@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.4.0](https://github.com/netbolt-dev/pitrus/compare/v1.3.1...v1.4.0) (2027-01-01)
+
+
+### Features
+
+* keep a database for less than the others ([#26](https://github.com/netbolt-dev/pitrus/issues/26)) ([14dacd2](https://github.com/netbolt-dev/pitrus/commit/14dacd2226ba2d271d4ab6b5a1acb61567193c50))
+
 ## [1.3.1](https://github.com/netbolt-dev/pitrus/compare/v1.3.0...v1.3.1) (2026-12-29)
 
 
